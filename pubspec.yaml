@@ -1,0 +1,37 @@
+name: refuge_powersync_demo
+description: >-
+  Public MIT Sanctuary demo on self-hosted Postgres 16 and PowerSync Open
+  Edition with postgresql bucket storage. Zero Supabase. Zero MongoDB.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.6
+  flutter_hooks: ^0.21.2
+  hooks_riverpod: ^2.6.1
+  http: ^1.3.0
+  powersync: ^2.6.3
+  refuge_core:
+    hosted: https://pub.refugesite.com/api/packages/refuge/pub
+    version: ^0.1.0
+  refuge_ui:
+    hosted: https://pub.refugesite.com/api/packages/refuge/pub
+    version: ^0.1.0
+  sqlite_async: ^0.14.8
+
+dev_dependencies:
+  bdd_widget_test: ^3.0.5
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  marionette_flutter: ^0.7.0
+  patrol_finders: ^3.6.0
+
+flutter:
+  uses-material-design: true
