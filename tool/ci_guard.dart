@@ -552,9 +552,23 @@ Future<void> _publishStaged({
       stdout.writeln('Published ${source.path} to ephemeral Forgejo.');
       return;
     }
-    final duplicate =
+    final name = pubspecField(raw, 'name');
+    final version = pubspecField(raw, 'version');
+    final textSaysDuplicate =
         output.contains('409') || output.toLowerCase().contains('already');
-    if (allowDuplicate && duplicate) {
+    var listed = false;
+    if (allowDuplicate && name != null && version != null) {
+      try {
+        final status = await exchangeStatus(
+          Uri.parse('$baseUrl/api/packages/$name/versions/$version'),
+          bearer: token,
+        );
+        listed = status == 200;
+      } on TimeoutException {
+        listed = false;
+      }
+    }
+    if (allowDuplicate && (textSaysDuplicate || listed)) {
       stdout.writeln('Idempotent duplicate publish accepted.');
       return;
     }
@@ -563,6 +577,17 @@ Future<void> _publishStaged({
   } finally {
     if (stage.existsSync()) await stage.delete(recursive: true);
   }
+}
+
+/// Reads a top-level `name:` or `version:` field from a pubspec.
+String? pubspecField(String raw, String field) {
+  for (final line in const LineSplitter().convert(raw)) {
+    final trimmed = line.trim();
+    if (trimmed.startsWith('$field:')) {
+      return trimmed.substring(field.length + 1).trim();
+    }
+  }
+  return null;
 }
 
 String _rewritePubspecForPublish(String raw, {required String baseUrl}) {

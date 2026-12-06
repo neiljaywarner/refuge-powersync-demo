@@ -38,6 +38,11 @@ void main() {
     'metadata body read is bounded by the deadline',
     _metadataBodyIsBounded,
   );
+  t.test('pubspec field reads the package version', () {
+    const raw = 'name: refuge_core\nversion: 0.1.0\n';
+    t.expect(pubspecField(raw, 'name'), 'refuge_core');
+    t.expect(pubspecField(raw, 'version'), '0.1.0');
+  });
 }
 
 Future<Directory> _fixture() {
