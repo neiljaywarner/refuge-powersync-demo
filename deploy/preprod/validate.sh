@@ -46,6 +46,10 @@ has "$preprod/compose.yaml" "infra/postgres/01-init.sql"
 has "$preprod/compose.yaml" "POWERSYNC_CONFIG_PATH"
 has "$preprod/compose.yaml" "/probes/liveness"
 has "$preprod/compose.yaml" "GATEWAY_IMAGE"
+has "$preprod/compose.yaml" "POSTGRES_PASSWORD_URI"
+if grep -F -q '${POSTGRES_PASSWORD}@' "$preprod/compose.yaml"; then
+  fail "database URLs must not embed the literal POSTGRES_PASSWORD"
+fi
 
 if grep -qi 'mongo' "$preprod/compose.yaml"; then
   fail "compose.yaml must not declare a second bucket-storage service"
@@ -79,6 +83,7 @@ fi
 has "$preprod/.gitignore" ".env"
 has "$preprod/.env.example" "COMPOSE_PROJECT_NAME=refuge_ps_live"
 has "$preprod/.env.example" "POSTGRES_PASSWORD=replace-me"
+has "$preprod/.env.example" "POSTGRES_PASSWORD_URI=replace-me"
 has "$preprod/.env.example" "PS_JWK_K=replace-me"
 has "$preprod/.env.example" "GATEWAY_IMAGE=refuge-powersync-gateway:m2"
 if grep -Eq '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' "$preprod/.env.example"; then
@@ -96,6 +101,11 @@ has "$preprod/RUNBOOK.md" "Psalm 46:1"
 has "$preprod/RUNBOOK.md" "Tiny Prayer"
 has "$preprod/RUNBOOK.md" "belong-qa.refugesite.com"
 has "$preprod/RUNBOOK.md" "bemademo.refugesite.com"
+has "$preprod/RUNBOOK.md" "POSTGRES_PASSWORD_URI"
+has "$preprod/RUNBOOK.md" "before every site block"
+if grep -F -q 'append only the `(refuge_ps_live_routes)` block, then add `import refuge_ps_live_routes` inside' "$preprod/RUNBOOK.md"; then
+  fail "runbook imports refuge_ps_live_routes before that snippet is defined"
+fi
 python3 - "$preprod/RUNBOOK.md" "$preprod/.env.example" <<'PY'
 import re
 import sys
@@ -134,6 +144,8 @@ fi
 rendered="$tmp/compose-config.json"
 M2_POWERSYNC_DIR="$tmp/powersync" \
 M2_POSTGRES_INIT="$tmp/init.sql" \
+POSTGRES_PASSWORD='alpha#beta' \
+POSTGRES_PASSWORD_URI='alpha%23beta' \
   "${compose_bin[@]}" \
   --project-name refuge_ps_live \
   --env-file "$preprod/.env.example" \
@@ -193,6 +205,33 @@ volumes = doc.get("volumes") or {}
 volume_names = {item.get("name") for item in volumes.values()}
 if "refuge_ps_live_pgdata" not in volume_names:
     raise SystemExit(f"volumes are {volume_names!r}")
+
+
+def env_map(service):
+    env = service.get("environment") or {}
+    if isinstance(env, dict):
+        return {str(key): "" if value is None else str(value) for key, value in env.items()}
+    parsed = {}
+    for item in env:
+        if isinstance(item, str) and "=" in item:
+            key, value = item.split("=", 1)
+            parsed[key] = value
+    return parsed
+
+
+raw_password = "alpha#beta"
+encoded_password = "alpha%23beta"
+if env_map(postgres).get("POSTGRES_PASSWORD") != raw_password:
+    raise SystemExit("postgres must keep the literal password")
+for service_name, keys in (
+    ("powersync", ("PS_REPLICATION_URI", "PS_STORAGE_URI")),
+    ("gateway", ("DATABASE_URL",)),
+):
+    env = env_map(services[service_name])
+    for key in keys:
+        value = env.get(key, "")
+        if encoded_password not in value or raw_password in value:
+            raise SystemExit(f"{service_name} {key} must use the URI-encoded password")
 PY
 
 caddyfile="$tmp/Caddyfile"

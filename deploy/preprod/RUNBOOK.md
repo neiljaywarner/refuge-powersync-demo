@@ -51,7 +51,7 @@ docker build -t refuge-powersync-gateway:m2 -f server/Dockerfile /opt/refuge-pow
 
 The server must listen on port 8080 when `PORT=8080`. The signing key env name is `PS_JWK_K`. The database env name is `DATABASE_URL`.
 
-Copy the example env file and replace each `replace-me` on the server. Keep the password free of `@`, `:`, and `/`, or percent-encode it in the URIs. The key is the base64url HMAC secret the gateway and PowerSync both use. Do not commit `deploy/preprod/.env`.
+Copy the example env file and replace each `replace-me` on the server. `POSTGRES_PASSWORD` is the literal password Postgres stores. `POSTGRES_PASSWORD_URI` is that same password percent-encoded, and it is the only password value placed in the database URLs. When the password uses only letters, digits, `.`, `_`, `~`, and `-`, the two values are identical. Do not percent-encode `POSTGRES_PASSWORD` itself. A `#` inside a URI starts a fragment, so the password `alpha#beta` stays `alpha#beta` in `POSTGRES_PASSWORD` and becomes `alpha%23beta` in `POSTGRES_PASSWORD_URI`. The key is the base64url HMAC secret the gateway and PowerSync both use. Do not commit `deploy/preprod/.env`.
 
 ```bash
 cp deploy/preprod/.env.example deploy/preprod/.env
@@ -126,7 +126,15 @@ cat /opt/refuge-powersync-demo/deploy/preprod/Caddyfile.snippet \
   >> /opt/refuge-demo/infra/Caddyfile
 ```
 
-If you are not ready to serve `bemademo.refugesite.com`, append only the `(refuge_ps_live_routes)` block, then add `import refuge_ps_live_routes` inside the existing `belong-qa.refugesite.com` block. Do not add a second `belong-qa.refugesite.com` block. Do not remove the handlers that already serve belong-beta.
+Appending the whole snippet is the path for `bemademo.refugesite.com`. In that file, `(refuge_ps_live_routes)` already stands above the site block.
+
+If you are not serving `bemademo.refugesite.com`, do not append the snippet below the existing site and then import it from inside that site. Caddy reads `import` in file order. An import that appears before the definition is treated as a file name, and validation fails.
+
+Put the definition first:
+
+1. Insert only the `(refuge_ps_live_routes)` block at the top of `/opt/refuge-demo/infra/Caddyfile`, before every site block.
+2. Inside the existing `belong-qa.refugesite.com` block, after the handlers that already serve belong-beta, add `import refuge_ps_live_routes`.
+3. Do not add a second `belong-qa.refugesite.com` block. Do not append the `bemademo.refugesite.com` site block.
 
 5. Validate the on-disk file before reload. Mount the directory that holds any files the live Caddyfile imports. If this command fails, restore the backup (see Rollback) and do not reload.
 
