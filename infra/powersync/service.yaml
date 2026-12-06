@@ -1,0 +1,34 @@
+# PowerSync Open Edition. Key material comes from PS_JWK_K at runtime.
+
+telemetry:
+  disable_telemetry_sharing: true
+
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_DATA_SOURCE_URI
+      sslmode: disable
+
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE_SOURCE_URI
+  sslmode: disable
+
+port: !env PS_PORT::number
+
+sync_config:
+  path: sync-config.yaml
+
+client_auth:
+  audience: ['powersync']
+  jwks:
+    keys:
+      - kty: oct
+        alg: HS256
+        k: !env PS_JWK_K
+        kid: demo
+
+system:
+  logging:
+    level: info
+    format: text
