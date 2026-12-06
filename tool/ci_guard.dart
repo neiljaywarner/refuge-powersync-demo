@@ -74,13 +74,18 @@ Future<List<GuardFinding>> _scanFile(
     findings.add(GuardFinding(relative, 0, 'scan-error'));
     return findings;
   }
-  if (text.contains('\u0000')) return findings;
   final lines = const LineSplitter().convert(text);
   for (var i = 0; i < lines.length; i++) {
     final rule = _lineRule(lines[i]);
-    if (rule != null) {
-      findings.add(GuardFinding(relative, i + 1, rule));
+    if (rule == null) continue;
+    // A NUL means the file is not plain text. Report secret markers only,
+    // and leave an unmarked binary out of the result.
+    if (text.contains('\u0000') &&
+        rule != 'token-prefix' &&
+        rule != 'private-key') {
+      continue;
     }
+    findings.add(GuardFinding(relative, i + 1, rule));
   }
   return findings;
 }
@@ -376,7 +381,8 @@ Future<void> _forgejoFallback(Directory root) async {
       );
       await _proveMetadata(baseUrl: base, token: token, package: 'refuge_core');
     } finally {
-      if (source.existsSync()) await source.delete(recursive: true);
+      final parent = source.parent;
+      if (parent.existsSync()) await parent.delete(recursive: true);
     }
 
     final mintedToken = token;
@@ -515,38 +521,78 @@ Future<bool> waitForHttp(
   }
 }
 
-Future<Directory> _checkoutPackagesFixed() async {
+/// Checks out the pinned package commit under a temp directory.
+///
+/// [run] replaces the process runner in tests. A failure deletes the temp
+/// directory before rethrowing. Success leaves it for the caller to remove
+/// after publication.
+Future<Directory> preparePackageCheckout({
+  Future<ProcessResult> Function(
+    String executable,
+    List<String> args, {
+    String? cwd,
+    Duration? timeout,
+  })?
+  run,
+}) async {
   final parent = await Directory.systemTemp.createTemp('refuge_demo_src_');
   final dest = Directory('${parent.path}/src');
-  final clone = await _run('git', [
-    'clone',
-    '--filter=blob:none',
-    '--no-checkout',
-    'https://github.com/neiljaywarner/refuge-demo.git',
-    dest.path,
-  ], timeout: const Duration(minutes: 3));
-  if (clone.exitCode != 0) {
-    throw StateError('git clone failed: ${clone.stderr}');
+  Future<ProcessResult> execute(
+    String executable,
+    List<String> args, {
+    String? cwd,
+    Duration? timeout,
+  }) {
+    final runner = run;
+    if (runner != null) {
+      return runner(executable, args, cwd: cwd, timeout: timeout);
+    }
+    return _run(
+      executable,
+      args,
+      cwd: cwd,
+      timeout: timeout ?? const Duration(minutes: 2),
+    );
   }
-  final fetch = await _run(
-    'git',
-    ['fetch', '--depth', '1', 'origin', _packageCommit],
-    cwd: dest.path,
-    timeout: const Duration(minutes: 3),
-  );
-  if (fetch.exitCode != 0) {
-    throw StateError('git fetch failed: ${fetch.stderr}');
+
+  try {
+    final clone = await execute('git', [
+      'clone',
+      '--filter=blob:none',
+      '--no-checkout',
+      'https://github.com/neiljaywarner/refuge-demo.git',
+      dest.path,
+    ], timeout: const Duration(minutes: 3));
+    if (clone.exitCode != 0) {
+      throw StateError('git clone failed: ${clone.stderr}');
+    }
+    final fetch = await execute(
+      'git',
+      ['fetch', '--depth', '1', 'origin', _packageCommit],
+      cwd: dest.path,
+      timeout: const Duration(minutes: 3),
+    );
+    if (fetch.exitCode != 0) {
+      throw StateError('git fetch failed: ${fetch.stderr}');
+    }
+    final checkout = await execute('git', [
+      'checkout',
+      '--detach',
+      'FETCH_HEAD',
+    ], cwd: dest.path);
+    if (checkout.exitCode != 0) {
+      throw StateError('git checkout failed: ${checkout.stderr}');
+    }
+    return dest;
+  } catch (_) {
+    if (parent.existsSync()) {
+      await parent.delete(recursive: true);
+    }
+    rethrow;
   }
-  final checkout = await _run('git', [
-    'checkout',
-    '--detach',
-    'FETCH_HEAD',
-  ], cwd: dest.path);
-  if (checkout.exitCode != 0) {
-    throw StateError('git checkout failed: ${checkout.stderr}');
-  }
-  return dest;
 }
+
+Future<Directory> _checkoutPackagesFixed() => preparePackageCheckout();
 
 Future<void> _publishStaged({
   required Directory source,
@@ -794,6 +840,22 @@ Future<ProcessResult> _run(
   String? cwd,
   Map<String, String>? env,
   Duration timeout = const Duration(minutes: 2),
+}) {
+  return runBounded(executable, args, cwd: cwd, env: env, timeout: timeout);
+}
+
+/// Runs a process and returns even when it ignores SIGTERM.
+///
+/// After [timeout], the process gets SIGTERM. If it is still alive after
+/// [killGrace], it gets SIGKILL. Output waits are bounded by the same grace
+/// so a stuck pipe cannot block registry or fallback cleanup.
+Future<ProcessResult> runBounded(
+  String executable,
+  List<String> args, {
+  String? cwd,
+  Map<String, String>? env,
+  Duration timeout = const Duration(minutes: 2),
+  Duration killGrace = const Duration(seconds: 2),
 }) async {
   final process = await Process.start(
     executable,
@@ -815,16 +877,35 @@ Future<ProcessResult> _run(
   var code = -1;
   try {
     code = await process.exitCode.timeout(timeout);
+    await stdoutDone;
+    await stderrDone;
   } on TimeoutException {
-    process.kill();
+    await _stopProcess(process, grace: killGrace);
     code = -1;
+    try {
+      await Future.wait<void>([stdoutDone, stderrDone]).timeout(killGrace);
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+    }
   }
-  await stdoutDone;
-  await stderrDone;
   return ProcessResult(
     process.pid,
     code,
     stdoutBuffer.toString(),
     stderrBuffer.toString(),
   );
+}
+
+Future<void> _stopProcess(Process process, {required Duration grace}) async {
+  process.kill();
+  try {
+    await process.exitCode.timeout(grace);
+  } on TimeoutException {
+    process.kill(ProcessSignal.sigkill);
+    try {
+      await process.exitCode.timeout(grace);
+    } on TimeoutException {
+      // The caller still returns so its cleanup can run.
+    }
+  }
 }

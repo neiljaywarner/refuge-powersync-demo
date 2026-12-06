@@ -17,6 +17,10 @@ void main() {
   t.test('nested build is scanned', _nestedBuildIsScanned);
   t.test('root build stays skipped', _rootBuildStaysSkipped);
   t.test('invalid utf-8 is not a clean scan', _invalidUtf8IsNotClean);
+  t.test(
+    'a token marker before a NUL is still reported',
+    _nulFileWithTokenIsReported,
+  );
   t.test('EC private key header is detected', _ecPrivateKeyIsDetected);
   t.test(
     'GitHub App token prefixes are detected',
@@ -51,6 +55,19 @@ void main() {
     t.expect(budgetLeft(past), t.isNull);
   });
   t.test('a hosted token is exported for later steps', _hostedTokenIsExported);
+  t.test(
+    'a failed checkout deletes its temp dir',
+    _failedCheckoutDeletesTempDir,
+  );
+  t.test(
+    'a finished checkout is kept until the caller deletes it',
+    _finishedCheckoutIsKept,
+  );
+  t.test(
+    'a command that ignores SIGTERM is killed',
+    _timedOutCommandIsKilled,
+    timeout: const t.Timeout(Duration(seconds: 15)),
+  );
   t.test('the test step follows the hosted token export', () {
     final yaml = File('.github/workflows/ci.yml').readAsStringSync();
     final forgejo = yaml.indexOf('forgejo-fallback');
@@ -113,6 +130,103 @@ Future<void> _rootBuildStaysSkipped() async {
   } finally {
     await root.delete(recursive: true);
   }
+}
+
+Future<void> _nulFileWithTokenIsReported() async {
+  final root = await _fixture();
+  try {
+    final marked = File('${root.path}/secret.bin');
+    await marked.writeAsBytes([...utf8.encode('${'gh'}p_example'), 0x00, 0xFF]);
+    final quiet = File('${root.path}/quiet.bin');
+    await quiet.writeAsBytes([0x00, 0x01, 0x02]);
+    final findings = await scanWorkspace(root);
+    expect(
+      findings.any(
+        (finding) =>
+            finding.rule == 'token-prefix' &&
+            finding.path.endsWith('secret.bin'),
+      ),
+      'a token before NUL must not scan clean, got $findings',
+    );
+    expect(
+      findings.every((finding) => !finding.path.endsWith('quiet.bin')),
+      'an unmarked NUL file stays excluded, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _failedCheckoutDeletesTempDir() async {
+  String? parentPath;
+  Object? error;
+  try {
+    await preparePackageCheckout(
+      run: (executable, args, {cwd, timeout}) async {
+        if (args.contains('clone')) {
+          final dest = args.last;
+          parentPath = Directory(dest).parent.path;
+          await Directory(dest).create(recursive: true);
+          await File('$dest/populated.txt').writeAsString('kept');
+          return ProcessResult(0, 0, '', '');
+        }
+        return ProcessResult(0, 1, '', 'fetch failed');
+      },
+    );
+  } catch (caught) {
+    error = caught;
+  }
+  expect(error is StateError, 'fetch failure must throw, got $error');
+  expect(
+    parentPath != null && !Directory(parentPath!).existsSync(),
+    'checkout temp dir leaked at $parentPath',
+  );
+}
+
+Future<void> _finishedCheckoutIsKept() async {
+  final dest = await preparePackageCheckout(
+    run: (executable, args, {cwd, timeout}) async {
+      if (args.contains('clone')) {
+        await Directory(args.last).create(recursive: true);
+      }
+      return ProcessResult(0, 0, '', '');
+    },
+  );
+  try {
+    expect(
+      dest.existsSync(),
+      'a successful checkout must stay until publication finishes',
+    );
+  } finally {
+    if (dest.parent.existsSync()) {
+      await dest.parent.delete(recursive: true);
+    }
+  }
+}
+
+Future<void> _timedOutCommandIsKilled() async {
+  final started = DateTime.now();
+  var cleanedUp = false;
+  late ProcessResult result;
+  try {
+    result = await runBounded(
+      '/bin/sh',
+      ['-c', 'trap "" TERM; echo up; while :; do :; done'],
+      timeout: const Duration(milliseconds: 300),
+      killGrace: const Duration(milliseconds: 500),
+    );
+  } finally {
+    cleanedUp = true;
+  }
+  final elapsed = DateTime.now().difference(started);
+  expect(cleanedUp, 'fallback cleanup must run after a timed out command');
+  expect(result.exitCode == -1, 'timeout must not look like success: $result');
+  expect(
+    elapsed < const Duration(seconds: 4),
+    'SIGTERM alone left the command running for $elapsed',
+  );
+  final alive = await Process.run('kill', ['-0', '${result.pid}']);
+  expect(alive.exitCode != 0, 'pid ${result.pid} survived the timeout');
 }
 
 Future<void> _invalidUtf8IsNotClean() async {
@@ -290,6 +404,7 @@ Future<HttpServer> _hangingBodyAfter(Duration headerDelay) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((request) async {
     await Future<void>.delayed(headerDelay);
+    request.response.bufferOutput = false;
     request.response.statusCode = 200;
     request.response.write('x');
   });
@@ -356,6 +471,7 @@ Future<void> _hostedTokenIsExported() async {
 Future<void> _healthBodyIsBounded() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((request) {
+    request.response.bufferOutput = false;
     request.response.statusCode = 200;
     request.response.write('x');
   });
@@ -373,6 +489,7 @@ Future<void> _healthBodyIsBounded() async {
 Future<void> _metadataBodyIsBounded() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((request) {
+    request.response.bufferOutput = false;
     request.response.statusCode = 200;
     request.response.write('x');
   });
