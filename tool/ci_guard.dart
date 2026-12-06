@@ -559,11 +559,18 @@ Future<void> _publishStaged({
     var listed = false;
     if (allowDuplicate && name != null && version != null) {
       try {
-        final status = await exchangeStatus(
+        final packageStatus = await exchangeStatus(
+          Uri.parse('$baseUrl/api/packages/$name'),
+          bearer: token,
+        );
+        final versionStatus = await exchangeStatus(
           Uri.parse('$baseUrl/api/packages/$name/versions/$version'),
           bearer: token,
         );
-        listed = status == 200;
+        stdout.writeln(
+          'duplicate probe $name $version package=$packageStatus version=$versionStatus',
+        );
+        listed = packageStatus == 200 || versionStatus == 200;
       } on TimeoutException {
         listed = false;
       }
