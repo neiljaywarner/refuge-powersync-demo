@@ -35,9 +35,33 @@ void main() {
   );
   t.test('health body read is bounded by the deadline', _healthBodyIsBounded);
   t.test(
+    'health header and body waits share one budget',
+    _healthWaitsShareOneBudget,
+  );
+  t.test(
     'metadata body read is bounded by the deadline',
     _metadataBodyIsBounded,
   );
+  t.test(
+    'metadata header and body waits share one budget',
+    _metadataWaitsShareOneBudget,
+  );
+  t.test('an exhausted budget is rejected', () {
+    final past = DateTime.now().subtract(const Duration(seconds: 1));
+    t.expect(budgetLeft(past), t.isNull);
+  });
+  t.test('a hosted token is exported for later steps', _hostedTokenIsExported);
+  t.test('the test step follows the hosted token export', () {
+    final yaml = File('.github/workflows/ci.yml').readAsStringSync();
+    final forgejo = yaml.indexOf('forgejo-fallback');
+    final testStep = yaml.indexOf('name: Test');
+    expect(forgejo >= 0 && testStep > forgejo, 'Test must follow forgejo');
+    final between = yaml.substring(forgejo, testStep);
+    expect(
+      between.contains('GITHUB_ENV') && between.contains('FORGEJO_PUB_TOKEN'),
+      'the hosted token must be exported before Test, got $between',
+    );
+  });
   t.test('pubspec field reads the package version', () {
     const raw = 'name: refuge_core\nversion: 0.1.0\n';
     t.expect(pubspecField(raw, 'name'), 'refuge_core');
@@ -256,6 +280,73 @@ Future<void> _ephemeralPubspecKeepsRewriteWhenAsked() async {
     expect(
       kept.contains('http://127.0.0.1:9/api/packages/refuge/pub'),
       'Actions should keep the ephemeral resolution, got $kept',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<HttpServer> _hangingBodyAfter(Duration headerDelay) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((request) async {
+    await Future<void>.delayed(headerDelay);
+    request.response.statusCode = 200;
+    request.response.write('x');
+  });
+  return server;
+}
+
+Future<void> _healthWaitsShareOneBudget() async {
+  final server = await _hangingBodyAfter(const Duration(milliseconds: 700));
+  final started = DateTime.now();
+  final ok = await waitForHttp(
+    'http://127.0.0.1:${server.port}/healthz',
+    budget: const Duration(milliseconds: 1000),
+  );
+  final elapsed = DateTime.now().difference(started);
+  await server.close(force: true);
+  expect(!ok, 'a hanging health body must not count as healthy');
+  expect(
+    elapsed < const Duration(milliseconds: 1400),
+    'health waits did not share one budget: $elapsed',
+  );
+}
+
+Future<void> _metadataWaitsShareOneBudget() async {
+  final server = await _hangingBodyAfter(const Duration(milliseconds: 700));
+  final started = DateTime.now();
+  Object? error;
+  try {
+    await exchangeStatus(
+      Uri.parse('http://127.0.0.1:${server.port}/api/packages/refuge_core'),
+      budget: const Duration(milliseconds: 1000),
+    );
+  } catch (caught) {
+    error = caught;
+  }
+  final elapsed = DateTime.now().difference(started);
+  await server.close(force: true);
+  expect(error is TimeoutException, 'expected TimeoutException, got $error');
+  expect(
+    elapsed < const Duration(milliseconds: 1400),
+    'metadata waits did not share one budget: $elapsed',
+  );
+}
+
+Future<void> _hostedTokenIsExported() async {
+  final root = await _fixture();
+  try {
+    final envFile = File('${root.path}/github.env');
+    await envFile.writeAsString('EXISTING=1\n');
+    await exportTokenForLaterSteps(
+      'hosted-example-token',
+      githubEnvPath: envFile.path,
+    );
+    final written = await envFile.readAsString();
+    expect(written.startsWith('EXISTING=1\n'), 'must append, got $written');
+    expect(
+      written.contains('FORGEJO_PUB_TOKEN=hosted-example-token\n'),
+      'later steps, including Test, need the hosted token, got $written',
     );
   } finally {
     await root.delete(recursive: true);

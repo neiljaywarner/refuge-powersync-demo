@@ -229,6 +229,7 @@ const forgejoImageCandidates = [
 Future<void> _forgejoFallback(Directory root) async {
   final provided = Platform.environment['FORGEJO_PUB_TOKEN'] ?? '';
   if (provided.isNotEmpty) {
+    await exportTokenForLaterSteps(provided);
     await _addPubToken(url: _hostedUrl, envVar: 'FORGEJO_PUB_TOKEN');
     stdout.writeln(
       'forgejo-fallback: FORGEJO_PUB_TOKEN is set; using $_hostedUrl',
@@ -383,7 +384,7 @@ Future<void> _forgejoFallback(Directory root) async {
       pubspec: File('${root.path}/pubspec.yaml'),
       ephemeralBase: base,
       body: () async {
-        await _exportToken(mintedToken);
+        await exportTokenForLaterSteps(mintedToken);
         await _addPubToken(url: base, envVar: 'FORGEJO_PUB_TOKEN');
         final pubGet = await _run(
           'flutter',
@@ -464,10 +465,18 @@ Future<int> _freePort() async {
   return port;
 }
 
+/// Time left until [deadline], or null when the budget is already spent.
+Duration? budgetLeft(DateTime deadline) {
+  final left = deadline.difference(DateTime.now());
+  if (left <= Duration.zero) return null;
+  return left;
+}
+
 /// Polls [url] until it answers or [budget] elapses.
 ///
-/// Header and body reads share the remaining budget. A body that never
-/// finishes ends the wait and closes the client so callers can clean up.
+/// Connecting, reading headers, and reading the body each get only the
+/// time still left on one deadline. An exhausted budget is a failed check.
+/// The client is closed on the way out, including after a timeout.
 Future<bool> waitForHttp(
   String url, {
   Duration budget = const Duration(minutes: 2),
@@ -475,13 +484,17 @@ Future<bool> waitForHttp(
   final client = HttpClient();
   final deadline = DateTime.now().add(budget);
   try {
-    while (DateTime.now().isBefore(deadline)) {
-      final remaining = deadline.difference(DateTime.now());
-      if (remaining <= Duration.zero) break;
+    while (budgetLeft(deadline) != null) {
       try {
-        final request = await client.getUrl(Uri.parse(url)).timeout(remaining);
-        final response = await request.close().timeout(remaining);
-        await response.drain<void>().timeout(remaining);
+        final connect = budgetLeft(deadline);
+        if (connect == null) return false;
+        final request = await client.getUrl(Uri.parse(url)).timeout(connect);
+        final headers = budgetLeft(deadline);
+        if (headers == null) return false;
+        final response = await request.close().timeout(headers);
+        final body = budgetLeft(deadline);
+        if (body == null) return false;
+        await response.drain<void>().timeout(body);
         if (response.statusCode >= 200 && response.statusCode < 500) {
           return true;
         }
@@ -489,8 +502,8 @@ Future<bool> waitForHttp(
         client.close(force: true);
         return false;
       } catch (_) {}
-      final left = deadline.difference(DateTime.now());
-      if (left <= Duration.zero) break;
+      final left = budgetLeft(deadline);
+      if (left == null) break;
       final pause = left < const Duration(seconds: 2)
           ? left
           : const Duration(seconds: 2);
@@ -684,21 +697,35 @@ Future<void> _proveMetadata({
 
 /// Reads one metadata response, including its body, within [budget].
 ///
-/// Closes the client and rethrows when the deadline expires so the proof
-/// can fail and remove its container.
+/// One deadline covers the connection, the headers, and the body. Each wait
+/// receives only the time still left. An exhausted budget throws, and the
+/// client is closed either way so the proof can remove its container.
 Future<int> exchangeStatus(
   Uri uri, {
   String? bearer,
   Duration budget = const Duration(seconds: 30),
 }) async {
   final client = HttpClient();
+  final deadline = DateTime.now().add(budget);
   try {
-    final request = await client.getUrl(uri).timeout(budget);
+    final connect = budgetLeft(deadline);
+    if (connect == null) {
+      throw TimeoutException('metadata exchange exceeded $budget', budget);
+    }
+    final request = await client.getUrl(uri).timeout(connect);
     if (bearer != null) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
     }
-    final response = await request.close().timeout(budget);
-    await response.drain<void>().timeout(budget);
+    final headers = budgetLeft(deadline);
+    if (headers == null) {
+      throw TimeoutException('metadata exchange exceeded $budget', budget);
+    }
+    final response = await request.close().timeout(headers);
+    final body = budgetLeft(deadline);
+    if (body == null) {
+      throw TimeoutException('metadata exchange exceeded $budget', budget);
+    }
+    await response.drain<void>().timeout(body);
     return response.statusCode;
   } on TimeoutException {
     client.close(force: true);
@@ -722,12 +749,21 @@ Future<void> _addPubToken({required String url, required String envVar}) async {
   }
 }
 
-Future<void> _exportToken(String token) async {
+/// Appends [token] to the Actions env file so later steps, including Test,
+/// can resolve an env-backed pub credential.
+///
+/// [githubEnvPath] overrides `GITHUB_ENV` in tests. An empty token or a
+/// missing env file is a no-op, which is the local run.
+Future<void> exportTokenForLaterSteps(
+  String token, {
+  String? githubEnvPath,
+}) async {
   _mask(token);
-  final githubEnv = Platform.environment['GITHUB_ENV'];
-  if (githubEnv == null || githubEnv.isEmpty) return;
+  if (token.isEmpty) return;
+  final path = githubEnvPath ?? Platform.environment['GITHUB_ENV'];
+  if (path == null || path.isEmpty) return;
   await File(
-    githubEnv,
+    path,
   ).writeAsString('FORGEJO_PUB_TOKEN=$token\n', mode: FileMode.append);
 }
 

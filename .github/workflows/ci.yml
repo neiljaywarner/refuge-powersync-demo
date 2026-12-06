@@ -20,7 +20,11 @@ jobs:
       - name: Forgejo hosted resolution or ephemeral publish proof
         env:
           FORGEJO_PUB_TOKEN: ${{ secrets.FORGEJO_PUB_TOKEN }}
-        run: dart tool/ci_guard.dart forgejo-fallback
+        run: |
+          dart tool/ci_guard.dart forgejo-fallback
+          if [ -n "${FORGEJO_PUB_TOKEN:-}" ]; then
+            printf 'FORGEJO_PUB_TOKEN=%s\n' "$FORGEJO_PUB_TOKEN" >> "$GITHUB_ENV"
+          fi
       - name: Format
         run: dart format --output=none --set-exit-if-changed .
       - name: Analyze
