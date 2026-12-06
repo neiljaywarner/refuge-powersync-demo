@@ -17,12 +17,12 @@ jobs:
           cache: true
       - name: Privacy guard
         run: dart tool/ci_guard.dart
-      - name: Format
-        run: dart format --output=none --set-exit-if-changed .
       - name: Forgejo hosted resolution or ephemeral publish proof
         env:
           FORGEJO_PUB_TOKEN: ${{ secrets.FORGEJO_PUB_TOKEN }}
         run: dart tool/ci_guard.dart forgejo-fallback
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed .
       - name: Analyze
         run: dart analyze --fatal-infos
       - name: Test
