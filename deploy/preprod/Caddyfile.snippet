@@ -1,0 +1,31 @@
+# APPEND THIS FILE. Do not replace the live Caddyfile.
+# Do not paste these routes into the demo.refugesite.com site block.
+# belong-qa.refugesite.com already has a site block. To use that hostname,
+# import refuge_ps_live_routes inside the existing block. Do not add a
+# second site block for that name.
+
+(refuge_ps_live_routes) {
+	handle /sync* {
+		reverse_proxy refuge_ps_live_powersync:8080
+	}
+	handle /write-checkpoint* {
+		reverse_proxy refuge_ps_live_powersync:8080
+	}
+	handle /probes* {
+		reverse_proxy refuge_ps_live_powersync:8080
+	}
+	handle /powersync* {
+		reverse_proxy refuge_ps_live_powersync:8080
+	}
+	handle /api/* {
+		reverse_proxy refuge_ps_live_gateway:8080
+	}
+	handle /healthz {
+		reverse_proxy refuge_ps_live_gateway:8080
+	}
+}
+
+bemademo.refugesite.com {
+	encode zstd gzip
+	import refuge_ps_live_routes
+}
