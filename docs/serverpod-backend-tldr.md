@@ -1,0 +1,5 @@
+# Serverpod backend, in brief
+
+This work adds a second server, built with Serverpod, beside the Dart gateway that already checks sign-in and saves community data. Serverpod keeps the app and the server in Dart, with typed endpoints, generated client code, and database migrations included. The current gateway stays in place, including its tests and CI, and both servers have to keep working side by side. Sign-in still comes from Firebase: the server checks a Firebase token, then gives the app a PowerSync token for that same person. The new server is for preprod only, on the self-hosted Postgres 16 and PowerSync stack, and it must leave production and the live site config alone. Tickets follow this order: record this decision, scaffold Serverpod and a separate CI job, add Firebase checks and PowerSync tokens, add the save endpoint, run the same behavior tests against both servers, then add a separate preprod compose service and a runbook. Both servers stay until those shared tests pass on each and someone explicitly chooses one.
+
+The decision record is [ADR 0006](adr/0006-parallel-serverpod-backend.md). Tracking is issue #22.
