@@ -657,7 +657,7 @@ Future<void> _publishStaged({
     final tool = flutterPackage ? 'flutter' : 'dart';
     final result = await _run(
       tool,
-      ['pub', 'publish', '--force'],
+      ['pub', 'publish', '--force', '-v'],
       cwd: stage.path,
       env: {_m('FORGEJO_PUB_', 'TOKEN'): token},
       timeout: const Duration(minutes: 5),

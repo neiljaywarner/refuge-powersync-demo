@@ -96,10 +96,18 @@ void main() {
     t.expect(
       repeatPublishAccepted(
         exitCode: 1,
-        output: 'HTTP error 409: version already exists',
+        output: 'HTTP response 409 Conflict\nFailed to upload the package.',
         allowDuplicate: true,
       ),
       t.isTrue,
+    );
+    t.expect(
+      repeatPublishAccepted(
+        exitCode: 1,
+        output: 'Uploading...\nFailed to upload the package.',
+        allowDuplicate: true,
+      ),
+      t.isFalse,
     );
     t.expect(
       repeatPublishAccepted(exitCode: 0, output: '', allowDuplicate: true),
