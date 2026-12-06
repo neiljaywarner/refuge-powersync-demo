@@ -218,7 +218,13 @@ String? _lineRule(String line) {
 
 const _hostedUrl = 'https://pub.refugesite.com/api/packages/refuge/pub';
 const _packageCommit = '730231cf8869c401012f821b5fcd4210025badaf';
-const _forgejoImage = 'codeberg.org/forgejo/forgejo:15';
+
+/// Registries that publish the Forgejo 15 image. Codeberg’s registry
+/// sometimes answers 503, so the proof tries the data registry first.
+const forgejoImageCandidates = [
+  'data.forgejo.org/forgejo/forgejo:15',
+  'codeberg.org/forgejo/forgejo:15',
+];
 
 Future<void> _forgejoFallback(Directory root) async {
   final provided = Platform.environment['FORGEJO_PUB_TOKEN'] ?? '';
@@ -250,16 +256,12 @@ Future<void> _forgejoFallback(Directory root) async {
     return;
   }
 
-  final pull = await _run('docker', [
-    'pull',
-    _forgejoImage,
-  ], timeout: const Duration(minutes: 8));
-  if (pull.exitCode != 0) {
+  final image = await _pullForgejoImage();
+  if (image == null) {
     stderr.writeln(
-      'SKIPPED: $_forgejoImage is not pullable '
-      '(exit ${pull.exitCode}). This is not a passing proof.',
+      'SKIPPED: none of ${forgejoImageCandidates.join(', ')} is pullable. '
+      'This is not a passing proof.',
     );
-    stderr.writeln(pull.stderr);
     exitCode = 2;
     return;
   }
@@ -289,7 +291,7 @@ Future<void> _forgejoFallback(Directory root) async {
       'FORGEJO__packages__ENABLED=true',
       '-e',
       'FORGEJO__server__ROOT_URL=http://127.0.0.1:$port/',
-      _forgejoImage,
+      image,
     ]);
     if (started.exitCode != 0) {
       stderr.writeln(started.stderr);
@@ -430,6 +432,24 @@ Future<void> withEphemeralResolution({
       await pubspec.writeAsString(original);
     }
   }
+}
+
+Future<String?> _pullForgejoImage() async {
+  for (final image in forgejoImageCandidates) {
+    final pull = await _run('docker', [
+      'pull',
+      image,
+    ], timeout: const Duration(minutes: 8));
+    if (pull.exitCode == 0) {
+      stdout.writeln('forgejo-fallback: using $image');
+      return image;
+    }
+    stderr.writeln(
+      'forgejo image $image was not pullable (exit ${pull.exitCode}).',
+    );
+    stderr.writeln(pull.stderr);
+  }
+  return null;
 }
 
 Future<bool> _commandExists(String name) async {

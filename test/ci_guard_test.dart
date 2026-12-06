@@ -43,6 +43,16 @@ void main() {
     t.expect(pubspecField(raw, 'name'), 'refuge_core');
     t.expect(pubspecField(raw, 'version'), '0.1.0');
   });
+  t.test('forgejo image candidates start with the data registry', () {
+    t.expect(
+      forgejoImageCandidates.first,
+      'data.forgejo.org/forgejo/forgejo:15',
+    );
+    t.expect(
+      forgejoImageCandidates,
+      t.contains('codeberg.org/forgejo/forgejo:15'),
+    );
+  });
 }
 
 Future<Directory> _fixture() {
