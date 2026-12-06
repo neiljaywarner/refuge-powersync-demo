@@ -51,7 +51,7 @@ docker build -t refuge-powersync-gateway:m2 -f server/Dockerfile /opt/refuge-pow
 
 The server must listen on port 8080 when `PORT=8080`. The signing key env name is `PS_JWK_K`. The database env name is `DATABASE_URL`.
 
-Copy the example env file and replace each `replace-me` on the server. `POSTGRES_PASSWORD` is the literal password Postgres stores. `POSTGRES_PASSWORD_URI` is that same password percent-encoded, and it is the only password value placed in the database URLs. When the password uses only letters, digits, `.`, `_`, `~`, and `-`, the two values are identical. Do not percent-encode `POSTGRES_PASSWORD` itself. A `#` inside a URI starts a fragment, so the password `alpha#beta` stays `alpha#beta` in `POSTGRES_PASSWORD` and becomes `alpha%23beta` in `POSTGRES_PASSWORD_URI`. The key is the base64url HMAC secret the gateway and PowerSync both use. Do not commit `deploy/preprod/.env`.
+Copy the example env file and replace each `replace-me` on the server. Keep `POSTGRES_PASSWORD` and `POSTGRES_PASSWORD_URI` in single quotes. Compose expands `$` in unquoted and double-quoted env values, so an unquoted `$` makes the literal password and the URI-encoded password diverge. Single quotes keep both values literal. `POSTGRES_PASSWORD` is the literal password Postgres stores. `POSTGRES_PASSWORD_URI` is that same password percent-encoded, and it is the only password value placed in the database URLs. When the password uses only letters, digits, `.`, `_`, `~`, and `-`, the two values are identical. Do not percent-encode `POSTGRES_PASSWORD` itself. A `#` inside a URI starts a fragment, so the password `alpha#beta` stays `alpha#beta` in `POSTGRES_PASSWORD` and becomes `alpha%23beta` in `POSTGRES_PASSWORD_URI`. A `$` in the literal password is `%24` in `POSTGRES_PASSWORD_URI`. The key is the base64url HMAC secret the gateway and PowerSync both use. Do not commit `deploy/preprod/.env`.
 
 ```bash
 cp deploy/preprod/.env.example deploy/preprod/.env
@@ -89,25 +89,19 @@ docker compose \
   up -d
 ```
 
-2. Wait until the three containers are healthy:
+2. Wait until Postgres and PowerSync are healthy. The gateway image is built from the M2 server, and that checkout does not define an image, so do not assume it contains a shell or an HTTP client. Do not exec into `refuge_ps_live_gateway`. Probe it from `refuge_ps_live_net` with a separate curl image:
 
 ```bash
 docker inspect --format '{{.Name}} {{.State.Health.Status}}' \
   refuge_ps_live_postgres \
-  refuge_ps_live_powersync \
-  refuge_ps_live_gateway
-```
-
-Probe from inside the containers:
-
-```bash
+  refuge_ps_live_powersync
 docker exec refuge_ps_live_powersync \
   node -e "fetch('http://localhost:8080/probes/liveness').then((r) => { console.log(r.status); process.exit(r.ok ? 0 : 1); })"
-docker exec refuge_ps_live_gateway \
-  sh -c 'wget -qO- http://localhost:8080/healthz || curl -fsS http://localhost:8080/healthz'
+docker run --rm --network refuge_ps_live_net curlimages/curl:8.11.1 \
+  -fsS http://refuge_ps_live_gateway:8080/healthz
 ```
 
-PowerSync liveness should print `200`. The gateway should print a small JSON body with status ok. If either command fails, stop here. Do not edit Caddy.
+PowerSync liveness should print `200`. The gateway probe should print a small JSON body with status ok. If either command fails, stop here. Do not edit Caddy.
 
 3. Attach only the Caddy container to the new network. Do not attach the demo Postgres container or the demo PowerSync container.
 

@@ -50,6 +50,18 @@ has "$preprod/compose.yaml" "POSTGRES_PASSWORD_URI"
 if grep -F -q '${POSTGRES_PASSWORD}@' "$preprod/compose.yaml"; then
   fail "database URLs must not embed the literal POSTGRES_PASSWORD"
 fi
+python3 - "$preprod/compose.yaml" <<'PY'
+import sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+start = text.find("\n  gateway:\n")
+end = text.find("\nnetworks:\n", start)
+gateway = text[start:end]
+if "CMD-SHELL" in gateway or "wget" in gateway or "curl" in gateway or "bash" in gateway:
+    raise SystemExit(
+        "gateway service must not probe with a shell or an HTTP client inside the image"
+    )
+PY
 
 if grep -qi 'mongo' "$preprod/compose.yaml"; then
   fail "compose.yaml must not declare a second bucket-storage service"
@@ -82,8 +94,8 @@ fi
 
 has "$preprod/.gitignore" ".env"
 has "$preprod/.env.example" "COMPOSE_PROJECT_NAME=refuge_ps_live"
-has "$preprod/.env.example" "POSTGRES_PASSWORD=replace-me"
-has "$preprod/.env.example" "POSTGRES_PASSWORD_URI=replace-me"
+has "$preprod/.env.example" "POSTGRES_PASSWORD='replace-me'"
+has "$preprod/.env.example" "POSTGRES_PASSWORD_URI='replace-me'"
 has "$preprod/.env.example" "PS_JWK_K=replace-me"
 has "$preprod/.env.example" "GATEWAY_IMAGE=refuge-powersync-gateway:m2"
 if grep -Eq '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' "$preprod/.env.example"; then
@@ -103,6 +115,11 @@ has "$preprod/RUNBOOK.md" "belong-qa.refugesite.com"
 has "$preprod/RUNBOOK.md" "bemademo.refugesite.com"
 has "$preprod/RUNBOOK.md" "POSTGRES_PASSWORD_URI"
 has "$preprod/RUNBOOK.md" "before every site block"
+has "$preprod/RUNBOOK.md" "single quotes"
+has "$preprod/RUNBOOK.md" 'refuge_ps_live_net'
+if grep -F -q 'docker exec refuge_ps_live_gateway' "$preprod/RUNBOOK.md"; then
+  fail "runbook must not exec a shell inside the gateway image"
+fi
 if grep -F -q 'append only the `(refuge_ps_live_routes)` block, then add `import refuge_ps_live_routes` inside' "$preprod/RUNBOOK.md"; then
   fail "runbook imports refuge_ps_live_routes before that snippet is defined"
 fi

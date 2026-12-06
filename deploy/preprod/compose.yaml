@@ -92,21 +92,9 @@ services:
       PS_JWK_K: ${PS_JWK_K:?set PS_JWK_K}
       PS_JWK_KID: ${PS_JWK_KID:-demo}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD_URI:?set POSTGRES_PASSWORD_URI}@refuge_ps_live_postgres:5432/${POSTGRES_DB:-refuge_powersync}
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - |
-          if command -v wget >/dev/null 2>&1; then
-            wget -qO- http://127.0.0.1:8080/healthz
-          elif command -v curl >/dev/null 2>&1; then
-            curl -fsS http://127.0.0.1:8080/healthz
-          else
-            bash -c 'echo >/dev/tcp/127.0.0.1/8080'
-          fi
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 15s
+    # No in-container healthcheck. The M2 checkout ships the Dart server and
+    # no image definition, so a shell or HTTP client inside the image is not
+    # guaranteed. Probe /healthz from refuge_ps_live_net instead.
     networks:
       - live
 
