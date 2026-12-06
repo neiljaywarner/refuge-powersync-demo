@@ -1,0 +1,120 @@
+# Isolated preprod stack. Project, network, volume, and container names are
+# unique so they cannot attach to or replace the demo.refugesite.com stack.
+# Sync rules and the gateway image come from the M2 checkout. This file does
+# not copy them.
+name: refuge_ps_live
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    container_name: refuge_ps_live_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-refuge_powersync}
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_slot_wal_keep_size=1GB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - type: bind
+        source: ${M2_POSTGRES_INIT:-../../infra/postgres/01-init.sql}
+        target: /docker-entrypoint-initdb.d/01-init.sql
+        read_only: true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-refuge_powersync}
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - live
+
+  powersync:
+    image: ${POWERSYNC_IMAGE:-journeyapps/powersync-service:latest}
+    container_name: refuge_ps_live_powersync
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command:
+      - start
+      - -r
+      - unified
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      PS_PORT: "8080"
+      PS_JWK_K: ${PS_JWK_K:?set PS_JWK_K}
+      PS_JWK_KID: ${PS_JWK_KID:-demo}
+      PS_REPLICATION_URI: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@refuge_ps_live_postgres:5432/${POSTGRES_DB:-refuge_powersync}
+      PS_STORAGE_URI: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@refuge_ps_live_postgres:5432/${PS_STORAGE_DB:-powersync_storage}
+    volumes:
+      - type: bind
+        source: ${M2_POWERSYNC_DIR:-../../infra/powersync}/service.yaml
+        target: /config/service.yaml
+        read_only: true
+      - type: bind
+        source: ${M2_POWERSYNC_DIR:-../../infra/powersync}/sync-config.yaml
+        target: /config/sync-config.yaml
+        read_only: true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/probes/liveness').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks:
+      - live
+
+  gateway:
+    image: ${GATEWAY_IMAGE:?set GATEWAY_IMAGE}
+    container_name: refuge_ps_live_gateway
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      PS_JWK_K: ${PS_JWK_K:?set PS_JWK_K}
+      PS_JWK_KID: ${PS_JWK_KID:-demo}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@refuge_ps_live_postgres:5432/${POSTGRES_DB:-refuge_powersync}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          if command -v wget >/dev/null 2>&1; then
+            wget -qO- http://127.0.0.1:8080/healthz
+          elif command -v curl >/dev/null 2>&1; then
+            curl -fsS http://127.0.0.1:8080/healthz
+          else
+            bash -c 'echo >/dev/tcp/127.0.0.1/8080'
+          fi
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - live
+
+networks:
+  live:
+    name: refuge_ps_live_net
+    driver: bridge
+
+volumes:
+  pgdata:
+    name: refuge_ps_live_pgdata
