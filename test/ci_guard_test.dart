@@ -1,0 +1,290 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart' as t;
+
+import '../tool/ci_guard.dart';
+
+/// Fails the process when [condition] is false.
+void expect(bool condition, String message) {
+  if (!condition) {
+    throw StateError(message);
+  }
+}
+
+void main() {
+  t.test('nested build is scanned', _nestedBuildIsScanned);
+  t.test('root build stays skipped', _rootBuildStaysSkipped);
+  t.test('invalid utf-8 is not a clean scan', _invalidUtf8IsNotClean);
+  t.test('EC private key header is detected', _ecPrivateKeyIsDetected);
+  t.test(
+    'GitHub App token prefixes are detected',
+    _githubAppPrefixesAreDetected,
+  );
+  t.test('fixture env file is rejected', _fixtureEnvIsRejected);
+  t.test('help preempts forgejo fallback', _helpPreemptsFallback);
+  t.test('tracked scan ignores a local env file', _trackedScanIgnoresLocalEnv);
+  t.test(
+    'ephemeral pubspec is restored when a later step fails',
+    _ephemeralPubspecRestoresOnFailure,
+  );
+  t.test(
+    'ephemeral pubspec stays rewritten when the server is kept',
+    _ephemeralPubspecKeepsRewriteWhenAsked,
+  );
+  t.test('health body read is bounded by the deadline', _healthBodyIsBounded);
+  t.test(
+    'metadata body read is bounded by the deadline',
+    _metadataBodyIsBounded,
+  );
+}
+
+Future<Directory> _fixture() {
+  return Directory.systemTemp.createTemp('ci_guard_case_');
+}
+
+Future<void> _nestedBuildIsScanned() async {
+  final root = await _fixture();
+  try {
+    final nested = File('${root.path}/lib/build/config.txt');
+    await nested.parent.create(recursive: true);
+    await nested.writeAsString('${'gh'}p_example\n');
+    final findings = await scanWorkspace(root);
+    expect(
+      findings.any((finding) => finding.rule == 'token-prefix'),
+      'nested lib/build must still be scanned, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _rootBuildStaysSkipped() async {
+  final root = await _fixture();
+  try {
+    final generated = File('${root.path}/build/out.txt');
+    await generated.parent.create(recursive: true);
+    await generated.writeAsString('${'gh'}p_example\n');
+    final findings = await scanWorkspace(root);
+    expect(
+      findings.every((finding) => !finding.path.startsWith('build')),
+      'root build output must stay skipped, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _invalidUtf8IsNotClean() async {
+  final root = await _fixture();
+  try {
+    final marked = File('${root.path}/notes.txt');
+    await marked.writeAsBytes([...utf8.encode('${'gh'}p_example\n'), 0xFF]);
+    final unmarked = File('${root.path}/odd.txt');
+    await unmarked.writeAsBytes([0xFF, 0xFE]);
+    final findings = await scanWorkspace(root);
+    final rules = findings.map((finding) => finding.rule).toSet();
+    expect(
+      rules.contains('token-prefix'),
+      'malformed notes.txt must still report token-prefix, got $findings',
+    );
+    expect(
+      rules.contains('scan-error'),
+      'unreadable odd.txt must report scan-error, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _ecPrivateKeyIsDetected() async {
+  final root = await _fixture();
+  try {
+    final pem = File('${root.path}/server.pem');
+    final header = '-----${'BEGIN EC '}PRIVATE KEY-----';
+    await pem.writeAsString('$header\n');
+    final findings = await scanWorkspace(root);
+    expect(
+      findings.any((finding) => finding.rule == 'private-key'),
+      'server.pem EC header must be private-key, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _githubAppPrefixesAreDetected() async {
+  final root = await _fixture();
+  try {
+    final prefixes = <String>['${'gh'}u_', '${'gh'}s_', '${'gh'}r_'];
+    for (final prefix in prefixes) {
+      await File('${root.path}/$prefix.txt').writeAsString('$prefix example\n');
+    }
+    final findings = await scanWorkspace(root);
+    expect(
+      findings.where((finding) => finding.rule == 'token-prefix').length == 3,
+      'each GitHub App prefix must be token-prefix, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _fixtureEnvIsRejected() async {
+  final root = await _fixture();
+  try {
+    await File('${root.path}/.env').writeAsString('');
+    final findings = await scanWorkspace(root);
+    expect(
+      findings.any((finding) => finding.rule == 'forbidden-filename'),
+      'a fixture .env must be forbidden-filename, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _helpPreemptsFallback() async {
+  final temp = await Directory.systemTemp.createTemp('ci_guard_help_');
+  try {
+    await File('tool/ci_guard.dart').copy('${temp.path}/ci_guard.dart');
+    final result = await Process.run('dart', [
+      '${temp.path}/ci_guard.dart',
+      'forgejo-fallback',
+      '--help',
+    ]).timeout(const Duration(seconds: 15));
+    final out = '${result.stdout}';
+    expect(
+      result.exitCode == 0,
+      'help exit ${result.exitCode}: $out ${result.stderr}',
+    );
+    expect(out.contains('Usage'), 'help must print Usage, got $out');
+    expect(
+      !out.contains('SKIPPED'),
+      'help must not start the fallback, got $out',
+    );
+  } finally {
+    if (temp.existsSync()) await temp.delete(recursive: true);
+  }
+}
+
+Future<void> _trackedScanIgnoresLocalEnv() async {
+  final root = await _fixture();
+  try {
+    final init = await Process.run('git', [
+      'init',
+    ], workingDirectory: root.path);
+    expect(init.exitCode == 0, 'git init failed: ${init.stderr}');
+    await File('${root.path}/.gitignore').writeAsString('.env\n');
+    await File('${root.path}/.env').writeAsString('LOCAL=1\n');
+    await File('${root.path}/notes.txt').writeAsString('${'gh'}p_example\n');
+    final added = await Process.run('git', [
+      'add',
+      '-A',
+    ], workingDirectory: root.path);
+    expect(added.exitCode == 0, 'git add failed: ${added.stderr}');
+    final findings = await scanTracked(root);
+    expect(
+      findings.any((finding) => finding.rule == 'token-prefix'),
+      'tracked secret must be reported, got $findings',
+    );
+    expect(
+      findings.every((finding) => finding.rule != 'forbidden-filename'),
+      'ignored .env must stay out of the tracked scan, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _ephemeralPubspecRestoresOnFailure() async {
+  final root = await _fixture();
+  try {
+    final pubspec = File('${root.path}/pubspec.yaml');
+    const original =
+        '  hosted: https://pub.refugesite.com/api/packages/refuge/pub\n';
+    await pubspec.writeAsString(original);
+    try {
+      await withEphemeralResolution(
+        pubspec: pubspec,
+        ephemeralBase: 'http://127.0.0.1:9/api/packages/refuge/pub',
+        body: () async {
+          throw StateError('later step failed');
+        },
+      );
+    } on StateError {
+      // The helper must restore even when the body throws.
+    }
+    expect(
+      await pubspec.readAsString() == original,
+      'pubspec was left pointing at a removed server',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _ephemeralPubspecKeepsRewriteWhenAsked() async {
+  final root = await _fixture();
+  try {
+    final pubspec = File('${root.path}/pubspec.yaml');
+    const original =
+        '  hosted: https://pub.refugesite.com/api/packages/refuge/pub\n';
+    await pubspec.writeAsString(original);
+    await withEphemeralResolution(
+      pubspec: pubspec,
+      ephemeralBase: 'http://127.0.0.1:9/api/packages/refuge/pub',
+      body: () async => true,
+    );
+    final kept = await pubspec.readAsString();
+    expect(
+      kept.contains('http://127.0.0.1:9/api/packages/refuge/pub'),
+      'Actions should keep the ephemeral resolution, got $kept',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _healthBodyIsBounded() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((request) {
+    request.response.statusCode = 200;
+    request.response.write('x');
+  });
+  final started = DateTime.now();
+  final ok = await waitForHttp(
+    'http://127.0.0.1:${server.port}/healthz',
+    budget: const Duration(milliseconds: 400),
+  );
+  final elapsed = DateTime.now().difference(started);
+  await server.close(force: true);
+  expect(!ok, 'a hanging health body must not count as healthy');
+  expect(elapsed < const Duration(seconds: 3), 'health wait ran for $elapsed');
+}
+
+Future<void> _metadataBodyIsBounded() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((request) {
+    request.response.statusCode = 200;
+    request.response.write('x');
+  });
+  final started = DateTime.now();
+  Object? error;
+  try {
+    await exchangeStatus(
+      Uri.parse('http://127.0.0.1:${server.port}/api/packages/refuge_core'),
+      budget: const Duration(milliseconds: 400),
+    );
+  } catch (caught) {
+    error = caught;
+  }
+  final elapsed = DateTime.now().difference(started);
+  await server.close(force: true);
+  expect(error is TimeoutException, 'expected TimeoutException, got $error');
+  expect(
+    elapsed < const Duration(seconds: 3),
+    'metadata exchange ran for $elapsed',
+  );
+}

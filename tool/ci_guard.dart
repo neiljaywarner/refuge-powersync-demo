@@ -28,29 +28,58 @@ Future<List<GuardFinding>> scanWorkspace(Directory root) async {
   final skipDirs = {'.git', '.dart_tool', 'build', 'coverage'};
   await for (final entity in root.list(recursive: true, followLinks: false)) {
     if (entity is! File) continue;
-    final relative = _relative(root, entity.path);
-    if (_skipped(relative, skipDirs)) continue;
-    final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
-    if (name == '.env' || name == 'credentials.json' || name == 'id_rsa') {
-      findings.add(GuardFinding(relative, 0, 'forbidden-filename'));
-      continue;
-    }
-    if (_binaryExtension(name)) continue;
-    String text;
-    try {
-      text = await entity.readAsString();
-    } on FileSystemException {
-      continue;
-    } catch (_) {
-      continue;
-    }
-    if (text.contains('\u0000')) continue;
-    final lines = const LineSplitter().convert(text);
-    for (var i = 0; i < lines.length; i++) {
-      final rule = _lineRule(lines[i]);
-      if (rule != null) {
-        findings.add(GuardFinding(relative, i + 1, rule));
-      }
+    findings.addAll(await _scanFile(root, entity, skipDirs));
+  }
+  return findings;
+}
+
+/// Scans files Git already tracks under [root].
+///
+/// A local ignored `.env` is not part of the result. A tracked `.env` still
+/// reports `forbidden-filename`.
+Future<List<GuardFinding>> scanTracked(Directory root) async {
+  final listed = await Process.run('git', ['-C', root.path, 'ls-files', '-z']);
+  if (listed.exitCode != 0) {
+    throw StateError('git ls-files failed: ${listed.stderr}');
+  }
+  final findings = <GuardFinding>[];
+  final skipDirs = {'.git', '.dart_tool', 'build', 'coverage'};
+  final names = '${listed.stdout}'.split('\x00');
+  for (final name in names) {
+    if (name.isEmpty) continue;
+    final relative = name.replaceAll('/', Platform.pathSeparator);
+    final entity = File('${root.path}${Platform.pathSeparator}$relative');
+    if (!entity.existsSync()) continue;
+    findings.addAll(await _scanFile(root, entity, skipDirs));
+  }
+  return findings;
+}
+
+Future<List<GuardFinding>> _scanFile(
+  Directory root,
+  File entity,
+  Set<String> skipDirs,
+) async {
+  final findings = <GuardFinding>[];
+  final relative = _relative(root, entity.path);
+  if (_skipped(relative, skipDirs)) return findings;
+  final name = entity.uri.pathSegments.where((part) => part.isNotEmpty).last;
+  if (name == '.env' || name == 'credentials.json' || name == 'id_rsa') {
+    findings.add(GuardFinding(relative, 0, 'forbidden-filename'));
+    return findings;
+  }
+  if (_binaryExtension(name)) return findings;
+  final text = await _readScanText(entity);
+  if (text == null) {
+    findings.add(GuardFinding(relative, 0, 'scan-error'));
+    return findings;
+  }
+  if (text.contains('\u0000')) return findings;
+  final lines = const LineSplitter().convert(text);
+  for (var i = 0; i < lines.length; i++) {
+    final rule = _lineRule(lines[i]);
+    if (rule != null) {
+      findings.add(GuardFinding(relative, i + 1, rule));
     }
   }
   return findings;
@@ -58,10 +87,6 @@ Future<List<GuardFinding>> scanWorkspace(Directory root) async {
 
 Future<void> main(List<String> args) async {
   final root = _repoRoot();
-  if (args.contains('forgejo-fallback')) {
-    await _forgejoFallback(root);
-    return;
-  }
   if (args.contains('--help') || args.contains('-h')) {
     stdout.writeln(
       'Usage: dart tool/ci_guard.dart [forgejo-fallback]\n'
@@ -73,7 +98,11 @@ Future<void> main(List<String> args) async {
     );
     return;
   }
-  final findings = await scanWorkspace(root);
+  if (args.contains('forgejo-fallback')) {
+    await _forgejoFallback(root);
+    return;
+  }
+  final findings = await scanTracked(root);
   if (findings.isEmpty) {
     stdout.writeln('ci_guard: no findings');
     return;
@@ -98,9 +127,32 @@ String _relative(Directory root, String path) {
 
 bool _skipped(String relative, Set<String> skipDirs) {
   final parts = relative.split(Platform.pathSeparator);
-  if (parts.any(skipDirs.contains)) return true;
+  // Generated trees are skipped only at the workspace root so a nested
+  // source directory named build or coverage is still checked.
+  if (parts.isNotEmpty && skipDirs.contains(parts.first)) return true;
   final name = parts.last;
   return name == 'pubspec_overrides.yaml' || name == 'pubspec.lock';
+}
+
+/// Reads [entity] as text. Returns null when the file cannot be decoded or
+/// opened, so the caller records `scan-error` instead of a clean pass.
+/// ASCII markers in malformed UTF-8 are still visible to [_lineRule] because
+/// the bytes are decoded as Latin-1 in that case. The Latin-1 form is
+/// returned when it contains a rule hit; otherwise null signals scan-error.
+Future<String?> _readScanText(File entity) async {
+  List<int> bytes;
+  try {
+    bytes = await entity.readAsBytes();
+  } on FileSystemException {
+    return null;
+  }
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    final latin = latin1.decode(bytes);
+    if (_lineRule(latin) != null) return latin;
+    return null;
+  }
 }
 
 bool _binaryExtension(String name) {
@@ -125,14 +177,19 @@ String? _lineRule(String line) {
   final privateKey = _m('BEGIN ', 'PRIVATE KEY');
   final openssh = _m('BEGIN OPENSSH ', 'PRIVATE KEY');
   final rsa = _m('BEGIN RSA ', 'PRIVATE KEY');
+  final ec = _m('BEGIN EC ', 'PRIVATE KEY');
   if (line.contains(privateKey) ||
       line.contains(openssh) ||
-      line.contains(rsa)) {
+      line.contains(rsa) ||
+      line.contains(ec)) {
     return 'private-key';
   }
   final tokenMarkers = [
     _m('gh', 'p_'),
     _m('gh', 'o_'),
+    _m('gh', 'u_'),
+    _m('gh', 's_'),
+    _m('gh', 'r_'),
     _m('github_', 'pat_'),
     _m('AK', 'IA'),
   ];
@@ -240,7 +297,7 @@ Future<void> _forgejoFallback(Directory root) async {
       return;
     }
     final base = 'http://127.0.0.1:$port/api/packages/refuge/pub';
-    if (!await _waitForHttp('http://127.0.0.1:$port/api/healthz')) {
+    if (!await waitForHttp('http://127.0.0.1:$port/api/healthz')) {
       stderr.writeln('Forgejo health check failed for $name.');
       exitCode = 1;
       return;
@@ -319,35 +376,58 @@ Future<void> _forgejoFallback(Directory root) async {
       if (source.existsSync()) await source.delete(recursive: true);
     }
 
-    final pubspec = File('${root.path}/pubspec.yaml');
-    final rewritten = (await pubspec.readAsString()).replaceAll(
-      _hostedUrl,
-      base,
-    );
-    await pubspec.writeAsString(rewritten);
-    await _exportToken(token);
-    await _addPubToken(url: base, envVar: 'FORGEJO_PUB_TOKEN');
-    final pubGet = await _run(
-      'flutter',
-      ['pub', 'get'],
-      cwd: root.path,
-      env: {...Platform.environment, 'FORGEJO_PUB_TOKEN': token},
-      timeout: const Duration(minutes: 5),
-    );
-    if (pubGet.exitCode != 0) {
-      stderr.writeln(_redact('${pubGet.stdout}', token));
-      stderr.writeln(_redact('${pubGet.stderr}', token));
-      exitCode = 1;
-      return;
-    }
-    keepContainer = Platform.environment['GITHUB_ACTIONS'] == 'true';
-    stdout.writeln(
-      'forgejo-fallback: PASS ephemeral publish, duplicate, '
-      'anonymous 401/403, authenticated 200, flutter pub get',
+    final mintedToken = token;
+    await withEphemeralResolution(
+      pubspec: File('${root.path}/pubspec.yaml'),
+      ephemeralBase: base,
+      body: () async {
+        await _exportToken(mintedToken);
+        await _addPubToken(url: base, envVar: 'FORGEJO_PUB_TOKEN');
+        final pubGet = await _run(
+          'flutter',
+          ['pub', 'get'],
+          cwd: root.path,
+          env: {...Platform.environment, 'FORGEJO_PUB_TOKEN': mintedToken},
+          timeout: const Duration(minutes: 5),
+        );
+        if (pubGet.exitCode != 0) {
+          stderr.writeln(_redact('${pubGet.stdout}', mintedToken));
+          stderr.writeln(_redact('${pubGet.stderr}', mintedToken));
+          exitCode = 1;
+          return false;
+        }
+        keepContainer = Platform.environment['GITHUB_ACTIONS'] == 'true';
+        stdout.writeln(
+          'forgejo-fallback: PASS ephemeral publish, duplicate, '
+          'anonymous 401/403, authenticated 200, flutter pub get',
+        );
+        return keepContainer;
+      },
     );
   } finally {
     if (!keepContainer) {
       await _run('docker', ['rm', '-f', name]);
+    }
+  }
+}
+
+/// Points [pubspec] at [ephemeralBase] while [body] runs.
+///
+/// Restores the original hosted URL unless [body] returns true. A thrown
+/// body restores the file too, including when the temporary server is removed.
+Future<void> withEphemeralResolution({
+  required File pubspec,
+  required String ephemeralBase,
+  required Future<bool> Function() body,
+}) async {
+  final original = await pubspec.readAsString();
+  var keep = false;
+  try {
+    await pubspec.writeAsString(original.replaceAll(_hostedUrl, ephemeralBase));
+    keep = await body();
+  } finally {
+    if (!keep) {
+      await pubspec.writeAsString(original);
     }
   }
 }
@@ -364,22 +444,37 @@ Future<int> _freePort() async {
   return port;
 }
 
-Future<bool> _waitForHttp(String url) async {
+/// Polls [url] until it answers or [budget] elapses.
+///
+/// Header and body reads share the remaining budget. A body that never
+/// finishes ends the wait and closes the client so callers can clean up.
+Future<bool> waitForHttp(
+  String url, {
+  Duration budget = const Duration(minutes: 2),
+}) async {
   final client = HttpClient();
+  final deadline = DateTime.now().add(budget);
   try {
-    final deadline = DateTime.now().add(const Duration(minutes: 2));
     while (DateTime.now().isBefore(deadline)) {
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) break;
       try {
-        final request = await client.getUrl(Uri.parse(url));
-        final response = await request.close().timeout(
-          const Duration(seconds: 3),
-        );
-        await response.drain<void>();
+        final request = await client.getUrl(Uri.parse(url)).timeout(remaining);
+        final response = await request.close().timeout(remaining);
+        await response.drain<void>().timeout(remaining);
         if (response.statusCode >= 200 && response.statusCode < 500) {
           return true;
         }
+      } on TimeoutException {
+        client.close(force: true);
+        return false;
       } catch (_) {}
-      await Future<void>.delayed(const Duration(seconds: 2));
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) break;
+      final pause = left < const Duration(seconds: 2)
+          ? left
+          : const Duration(seconds: 2);
+      await Future<void>.delayed(pause);
     }
     return false;
   } finally {
@@ -524,28 +619,38 @@ Future<void> _proveMetadata({
   required String package,
 }) async {
   final uri = Uri.parse('$baseUrl/api/packages/$package');
+  final anon = await exchangeStatus(uri);
+  if (anon != 401 && anon != 403) {
+    throw StateError('Expected 401/403 for anonymous $uri, got $anon');
+  }
+  final auth = await exchangeStatus(uri, bearer: token);
+  if (auth != 200) {
+    throw StateError('Expected 200 for authenticated $uri, got $auth');
+  }
+  stdout.writeln('Verified $package metadata (anon=$anon, auth=200).');
+}
+
+/// Reads one metadata response, including its body, within [budget].
+///
+/// Closes the client and rethrows when the deadline expires so the proof
+/// can fail and remove its container.
+Future<int> exchangeStatus(
+  Uri uri, {
+  String? bearer,
+  Duration budget = const Duration(seconds: 30),
+}) async {
   final client = HttpClient();
   try {
-    final anonRequest = await client.getUrl(uri);
-    final anon = await anonRequest.close();
-    await anon.drain<void>();
-    if (anon.statusCode != 401 && anon.statusCode != 403) {
-      throw StateError(
-        'Expected 401/403 for anonymous $uri, got ${anon.statusCode}',
-      );
+    final request = await client.getUrl(uri).timeout(budget);
+    if (bearer != null) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
     }
-    final authRequest = await client.getUrl(uri);
-    authRequest.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-    final auth = await authRequest.close();
-    await auth.drain<void>();
-    if (auth.statusCode != 200) {
-      throw StateError(
-        'Expected 200 for authenticated $uri, got ${auth.statusCode}',
-      );
-    }
-    stdout.writeln(
-      'Verified $package metadata (anon=${anon.statusCode}, auth=200).',
-    );
+    final response = await request.close().timeout(budget);
+    await response.drain<void>().timeout(budget);
+    return response.statusCode;
+  } on TimeoutException {
+    client.close(force: true);
+    throw TimeoutException('metadata exchange exceeded $budget', budget);
   } finally {
     client.close(force: true);
   }

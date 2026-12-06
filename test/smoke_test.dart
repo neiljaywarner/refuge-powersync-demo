@@ -18,7 +18,7 @@ void main() {
   test(
     'privacy guard accepts this repo and rejects a secret fixture',
     () async {
-      final repoFindings = await scanWorkspace(_repoFromScript());
+      final repoFindings = await scanTracked(_repoFromScript());
       expect(repoFindings, isEmpty);
 
       final fixture = await Directory.systemTemp.createTemp(
