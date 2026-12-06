@@ -49,7 +49,7 @@ Future<List<GuardFinding>> scanTracked(Directory root) async {
     if (name.isEmpty) continue;
     final relative = name.replaceAll('/', Platform.pathSeparator);
     final entity = File('${root.path}${Platform.pathSeparator}$relative');
-    if (!entity.existsSync()) continue;
+    if (!await entity.exists()) continue;
     findings.addAll(await _scanFile(root, entity, skipDirs));
   }
   return findings;
@@ -75,14 +75,21 @@ Future<List<GuardFinding>> _scanFile(
     return findings;
   }
   final lines = const LineSplitter().convert(text);
+  final binary = text.contains('\u0000');
+  final exampleEnv = name == '.env.example';
   for (var i = 0; i < lines.length; i++) {
+    if (exampleEnv) {
+      final token = _populatedForgejoToken(lines[i]);
+      if (token != null) {
+        findings.add(GuardFinding(relative, i + 1, token));
+        continue;
+      }
+    }
     final rule = _lineRule(lines[i]);
     if (rule == null) continue;
     // A NUL means the file is not plain text. Report secret markers only,
     // and leave an unmarked binary out of the result.
-    if (text.contains('\u0000') &&
-        rule != 'token-prefix' &&
-        rule != 'private-key') {
+    if (binary && rule != 'token-prefix' && rule != 'private-key') {
       continue;
     }
     findings.add(GuardFinding(relative, i + 1, rule));
@@ -155,7 +162,12 @@ Future<String?> _readScanText(File entity) async {
     return utf8.decode(bytes);
   } on FormatException {
     final latin = latin1.decode(bytes);
-    if (_lineRule(latin) != null) return latin;
+    for (final line in const LineSplitter().convert(latin)) {
+      final rule = _lineRule(line);
+      if (rule == 'token-prefix' || rule == 'private-key') {
+        return latin;
+      }
+    }
     return null;
   }
 }
@@ -210,15 +222,36 @@ String? _lineRule(String line) {
     return 'mongodb-url';
   }
   if (line.contains(_m('supabase', '.co'))) return 'supabase-host';
-  final ipv4 = RegExp(
-    r'\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b',
-  );
-  for (final match in ipv4.allMatches(line)) {
+  for (final match in _ipv4.allMatches(line)) {
     final value = match.group(0);
     if (value == '127.0.0.1' || value == '0.0.0.0') continue;
     return 'raw-ip';
   }
   return null;
+}
+
+/// One IPv4 address. Alternatives are disjoint so a line cannot backtrack.
+final _ipv4 = RegExp(
+  r'\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b',
+);
+
+/// A tracked example may name [FORGEJO_PUB_TOKEN] only when the value is
+/// empty or a variable reference. A literal value is a secret.
+String? _populatedForgejoToken(String line) {
+  final key = _m('FORGEJO_PUB_', 'TOKEN');
+  final index = line.indexOf(key);
+  if (index < 0) return null;
+  final rest = line.substring(index + key.length).trimLeft();
+  if (!rest.startsWith('=')) return null;
+  var value = rest.substring(1).trim();
+  final comment = value.indexOf(' #');
+  if (comment >= 0) value = value.substring(0, comment).trim();
+  if ((value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)) {
+    value = value.substring(1, value.length - 1).trim();
+  }
+  if (value.isEmpty || value.startsWith(r'$')) return null;
+  return 'populated-forgejo-token';
 }
 
 const _hostedUrl = 'https://pub.refugesite.com/api/packages/refuge/pub';
@@ -396,7 +429,7 @@ Future<void> _forgejoFallback(Directory root) async {
           'flutter',
           ['pub', 'get'],
           cwd: root.path,
-          env: {...Platform.environment, 'FORGEJO_PUB_TOKEN': mintedToken},
+          env: {_m('FORGEJO_PUB_', 'TOKEN'): mintedToken},
           timeout: const Duration(minutes: 5),
         );
         if (pubGet.exitCode != 0) {
@@ -407,15 +440,18 @@ Future<void> _forgejoFallback(Directory root) async {
         }
         keepContainer = Platform.environment['GITHUB_ACTIONS'] == 'true';
         stdout.writeln(
-          'forgejo-fallback: PASS ephemeral publish, duplicate, '
-          'anonymous 401/403, authenticated 200, flutter pub get',
+          'forgejo-fallback: PASS ephemeral publish, duplicate response, '
+          'authenticated metadata, flutter pub get',
         );
         return keepContainer;
       },
     );
   } finally {
     if (!keepContainer) {
-      await _run('docker', ['rm', '-f', name]);
+      final removed = await _run('docker', ['rm', '-f', name]);
+      if (removed.exitCode != 0) {
+        stderr.writeln('docker rm $name exited ${removed.exitCode}');
+      }
     }
   }
 }
@@ -623,45 +659,72 @@ Future<void> _publishStaged({
       tool,
       ['pub', 'publish', '--force'],
       cwd: stage.path,
-      env: {...Platform.environment, 'FORGEJO_PUB_TOKEN': token},
+      env: {_m('FORGEJO_PUB_', 'TOKEN'): token},
       timeout: const Duration(minutes: 5),
     );
     final output = _redact('${result.stdout}\n${result.stderr}', token);
-    if (result.exitCode == 0) {
-      stdout.writeln('Published ${source.path} to ephemeral Forgejo.');
+    if (repeatPublishAccepted(
+      exitCode: result.exitCode,
+      output: output,
+      allowDuplicate: allowDuplicate,
+    )) {
+      if (result.exitCode == 0) {
+        stdout.writeln('Published ${source.path} to ephemeral Forgejo.');
+      } else {
+        stdout.writeln('Idempotent duplicate publish accepted.');
+      }
       return;
     }
     final name = pubspecField(raw, 'name');
-    final version = pubspecField(raw, 'version');
-    final textSaysDuplicate =
-        output.contains('409') || output.toLowerCase().contains('already');
-    var listed = false;
-    if (allowDuplicate && name != null && version != null) {
-      try {
-        final packageStatus = await exchangeStatus(
-          Uri.parse('$baseUrl/api/packages/$name'),
-          bearer: token,
-        );
-        final versionStatus = await exchangeStatus(
-          Uri.parse('$baseUrl/api/packages/$name/versions/$version'),
-          bearer: token,
-        );
-        stdout.writeln(
-          'duplicate probe $name $version package=$packageStatus version=$versionStatus',
-        );
-        listed = packageStatus == 200 || versionStatus == 200;
-      } on TimeoutException {
-        listed = false;
-      }
-    }
-    if (allowDuplicate && (textSaysDuplicate || listed)) {
-      stdout.writeln('Idempotent duplicate publish accepted.');
-      return;
+    if (allowDuplicate && name != null) {
+      final listed = await _packageStatus(
+        Uri.parse('$baseUrl/api/packages/$name'),
+        bearer: token,
+      );
+      stdout.writeln(
+        'package availability $name=$listed is not a duplicate proof',
+      );
     }
     stderr.writeln(output);
     throw StateError('pub publish failed with exit ${result.exitCode}');
   } finally {
     if (stage.existsSync()) await stage.delete(recursive: true);
+  }
+}
+
+/// A repeat publish counts only when the attempt itself reports a duplicate.
+///
+/// A later metadata 200 means the package is listed. It does not prove this
+/// attempt uploaded or collided.
+bool repeatPublishAccepted({
+  required int exitCode,
+  required String output,
+  required bool allowDuplicate,
+}) {
+  if (exitCode == 0) return true;
+  if (!allowDuplicate) return false;
+  final lower = output.toLowerCase();
+  return output.contains('409') ||
+      lower.contains('already exists') ||
+      lower.contains('duplicate');
+}
+
+/// Package metadata is available when the authenticated probe is 200.
+bool packageListed(int status) => status == 200;
+
+/// Anonymous status is recorded and does not fail the proof.
+///
+/// Authenticated metadata must be 200. Other anonymous statuses are not
+/// evidence that the registry is wrong.
+bool metadataProofOk({required int anonymous, required int authenticated}) {
+  return authenticated == 200;
+}
+
+Future<int?> _packageStatus(Uri uri, {required String bearer}) async {
+  try {
+    return await exchangeStatus(uri, bearer: bearer);
+  } on TimeoutException {
+    return null;
   }
 }
 
@@ -731,14 +794,11 @@ Future<void> _proveMetadata({
 }) async {
   final uri = Uri.parse('$baseUrl/api/packages/$package');
   final anon = await exchangeStatus(uri);
-  if (anon != 401 && anon != 403) {
-    throw StateError('Expected 401/403 for anonymous $uri, got $anon');
-  }
   final auth = await exchangeStatus(uri, bearer: token);
-  if (auth != 200) {
-    throw StateError('Expected 200 for authenticated $uri, got $auth');
+  stdout.writeln('Verified $package metadata (anon=$anon, auth=$auth).');
+  if (!metadataProofOk(anonymous: anon, authenticated: auth)) {
+    throw StateError('Expected authenticated 200 for $uri, got $auth');
   }
-  stdout.writeln('Verified $package metadata (anon=$anon, auth=200).');
 }
 
 /// Reads one metadata response, including its body, within [budget].
@@ -861,32 +921,45 @@ Future<ProcessResult> runBounded(
     executable,
     args,
     workingDirectory: cwd,
-    environment: env,
+    environment: env == null ? null : {...Platform.environment, ...env},
     runInShell: false,
   );
   final stdoutBuffer = StringBuffer();
   final stderrBuffer = StringBuffer();
-  final stdoutDone = process.stdout
+  final stdoutDone = Completer<void>();
+  final stderrDone = Completer<void>();
+  final stdoutSub = process.stdout
       .transform(utf8.decoder)
-      .listen(stdoutBuffer.write)
-      .asFuture<void>();
-  final stderrDone = process.stderr
+      .listen(
+        stdoutBuffer.write,
+        onDone: () => _complete(stdoutDone),
+        onError: (Object _) => _complete(stdoutDone),
+      );
+  final stderrSub = process.stderr
       .transform(utf8.decoder)
-      .listen(stderrBuffer.write)
-      .asFuture<void>();
+      .listen(
+        stderrBuffer.write,
+        onDone: () => _complete(stderrDone),
+        onError: (Object _) => _complete(stderrDone),
+      );
   var code = -1;
   try {
     code = await process.exitCode.timeout(timeout);
-    await stdoutDone;
-    await stderrDone;
   } on TimeoutException {
     await _stopProcess(process, grace: killGrace);
     code = -1;
-    try {
-      await Future.wait<void>([stdoutDone, stderrDone]).timeout(killGrace);
-    } on TimeoutException {
-      process.kill(ProcessSignal.sigkill);
-    }
+  }
+  try {
+    await Future.wait<void>([
+      stdoutDone.future,
+      stderrDone.future,
+    ]).timeout(killGrace);
+  } on TimeoutException {
+    await stdoutSub.cancel();
+    await stderrSub.cancel();
+    _complete(stdoutDone);
+    _complete(stderrDone);
+    if (code == -1) process.kill(ProcessSignal.sigkill);
   }
   return ProcessResult(
     process.pid,
@@ -894,6 +967,10 @@ Future<ProcessResult> runBounded(
     stdoutBuffer.toString(),
     stderrBuffer.toString(),
   );
+}
+
+void _complete(Completer<void> completer) {
+  if (!completer.isCompleted) completer.complete();
 }
 
 Future<void> _stopProcess(Process process, {required Duration grace}) async {

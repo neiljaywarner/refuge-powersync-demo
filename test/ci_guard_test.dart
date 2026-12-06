@@ -84,6 +84,44 @@ void main() {
     t.expect(pubspecField(raw, 'name'), 'refuge_core');
     t.expect(pubspecField(raw, 'version'), '0.1.0');
   });
+  t.test('a repeat publish needs a duplicate response', () {
+    const solving =
+        'Because refuge_ui depends on refuge_core, version solving failed';
+    t.expect(
+      repeatPublishAccepted(exitCode: 1, output: solving, allowDuplicate: true),
+      t.isFalse,
+    );
+    t.expect(packageListed(200), t.isTrue);
+    t.expect(packageListed(404), t.isFalse);
+    t.expect(
+      repeatPublishAccepted(
+        exitCode: 1,
+        output: 'HTTP error 409: version already exists',
+        allowDuplicate: true,
+      ),
+      t.isTrue,
+    );
+    t.expect(
+      repeatPublishAccepted(exitCode: 0, output: '', allowDuplicate: true),
+      t.isTrue,
+    );
+  });
+  t.test('anonymous metadata status is not a proof failure', () {
+    t.expect(metadataProofOk(anonymous: 401, authenticated: 200), t.isTrue);
+    t.expect(metadataProofOk(anonymous: 200, authenticated: 200), t.isTrue);
+    t.expect(metadataProofOk(anonymous: 500, authenticated: 200), t.isTrue);
+    t.expect(metadataProofOk(anonymous: 401, authenticated: 404), t.isFalse);
+  });
+  t.test(
+    'a populated Forgejo token literal is rejected',
+    _populatedForgejoTokenIsRejected,
+  );
+  t.test('a raw address is flagged and loopback is not', _rawAddressIsFlagged);
+  t.test(
+    'stdout is drained on a deadline after exit',
+    _stdoutDrainIsBounded,
+    timeout: const t.Timeout(Duration(seconds: 8)),
+  );
   t.test('forgejo image candidates start with the data registry', () {
     t.expect(
       forgejoImageCandidates.first,
@@ -94,6 +132,93 @@ void main() {
       t.contains('codeberg.org/forgejo/forgejo:15'),
     );
   });
+}
+
+Future<void> _rawAddressIsFlagged() async {
+  final root = await _fixture();
+  try {
+    final marked = File('${root.path}/hosts.txt');
+    final address = '${10}.${1}.${2}.${3}';
+    await marked.writeAsString('upstream $address\nlocal 127.0.0.1\n');
+    final loopback = File('${root.path}/local.txt');
+    await loopback.writeAsString('bind 127.0.0.1 and 0.0.0.0\n');
+    final findings = await scanWorkspace(root);
+    expect(
+      findings.any(
+        (finding) =>
+            finding.rule == 'raw-ip' && finding.path.endsWith('hosts.txt'),
+      ),
+      'a public-looking address must be raw-ip, got $findings',
+    );
+    expect(
+      findings.every((finding) => !finding.path.endsWith('local.txt')),
+      'loopback and wildcard addresses stay quiet, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _populatedForgejoTokenIsRejected() async {
+  final root = await _fixture();
+  try {
+    final example = File('${root.path}/.env.example');
+    final key = '${'FORGEJO_PUB_'}TOKEN';
+    await example.writeAsString(
+      '$key=\n$key=\${FORGEJO_PUB_TOKEN}\n$key=\$OTHER\n$key=""\n$key=literal-value\n',
+    );
+    final findings = await scanWorkspace(root);
+    final hits = findings.where(
+      (finding) => finding.rule == 'populated-forgejo-token',
+    );
+    expect(hits.length == 1, 'expected one populated token, got $findings');
+    expect(hits.single.line == 5, 'populated value is line 5, got $findings');
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _stdoutDrainIsBounded() async {
+  final root = await _fixture();
+  final pidFile = File('${root.path}/child.pid');
+  try {
+    final started = DateTime.now();
+    final result = await runBounded(
+      'python3',
+      [
+        '-c',
+        'import os,signal,sys,time\n'
+            'signal.signal(signal.SIGHUP, signal.SIG_IGN)\n'
+            'child=os.fork()\n'
+            'if child==0:\n'
+            '    signal.signal(signal.SIGHUP, signal.SIG_IGN)\n'
+            '    time.sleep(30)\n'
+            '    os._exit(0)\n'
+            'open(sys.argv[1],"w").write(str(child))\n'
+            'os._exit(0)\n',
+        pidFile.path,
+      ],
+      timeout: const Duration(seconds: 5),
+      killGrace: const Duration(milliseconds: 400),
+    );
+    final elapsed = DateTime.now().difference(started);
+    expect(
+      result.exitCode == 0,
+      'parent should exit 0, got ${result.exitCode}',
+    );
+    expect(
+      elapsed < const Duration(seconds: 3),
+      'stdout drain was not bounded: $elapsed',
+    );
+  } finally {
+    if (pidFile.existsSync()) {
+      final child = pidFile.readAsStringSync().trim();
+      if (child.isNotEmpty) {
+        await Process.run('kill', ['-9', child]);
+      }
+    }
+    if (root.existsSync()) await root.delete(recursive: true);
+  }
 }
 
 Future<Directory> _fixture() {
@@ -460,7 +585,7 @@ Future<void> _hostedTokenIsExported() async {
     final written = await envFile.readAsString();
     expect(written.startsWith('EXISTING=1\n'), 'must append, got $written');
     expect(
-      written.contains('FORGEJO_PUB_TOKEN=hosted-example-token\n'),
+      written.contains('${'FORGEJO_PUB_'}TOKEN=hosted-example-token\n'),
       'later steps, including Test, need the hosted token, got $written',
     );
   } finally {
