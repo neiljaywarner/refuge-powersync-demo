@@ -89,9 +89,9 @@ Future<List<GuardFinding>> _scanFile(
   final exampleEnv = name == '.env.example';
   for (var i = 0; i < lines.length; i++) {
     if (exampleEnv) {
-      final token = _populatedForgejoToken(lines[i]);
-      if (token != null) {
-        findings.add(GuardFinding(relative, i + 1, token));
+      final secret = _populatedExampleSecret(lines[i]);
+      if (secret != null) {
+        findings.add(GuardFinding(relative, i + 1, secret));
         continue;
       }
     }
@@ -261,10 +261,9 @@ final _ipv4 = RegExp(
   r'\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b',
 );
 
-/// A tracked example may name [FORGEJO_PUB_TOKEN] only when the value is
-/// empty or a variable reference. A literal value is a secret.
-String? _populatedForgejoToken(String line) {
-  final key = _m('FORGEJO_PUB_', 'TOKEN');
+/// A tracked example may leave [key] empty or point it at a variable.
+/// A literal value is a secret.
+String? _populatedAssignment(String line, String key, String rule) {
   final index = line.indexOf(key);
   if (index < 0) return null;
   final rest = line.substring(index + key.length).trimLeft();
@@ -277,7 +276,21 @@ String? _populatedForgejoToken(String line) {
     value = value.substring(1, value.length - 1).trim();
   }
   if (value.isEmpty || value.startsWith(r'$')) return null;
-  return 'populated-forgejo-token';
+  return rule;
+}
+
+String? _populatedExampleSecret(String line) {
+  final token = _populatedAssignment(
+    line,
+    _m('FORGEJO_PUB_', 'TOKEN'),
+    'populated-forgejo-token',
+  );
+  if (token != null) return token;
+  return _populatedAssignment(
+    line,
+    _m('PS_JWK_', 'K'),
+    'populated-signing-key',
+  );
 }
 
 const _hostedUrl = 'https://pub.refugesite.com/api/packages/refuge/pub';
@@ -790,6 +803,10 @@ Future<int> exchangeStatus(
     final request = await client.getUrl(uri).timeout(connect);
     if (bearer != null) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
+      request.headers.set(
+        HttpHeaders.acceptHeader,
+        'application/vnd.pub.v2+json',
+      );
     }
     final headers = budgetLeft(deadline);
     if (headers == null) {

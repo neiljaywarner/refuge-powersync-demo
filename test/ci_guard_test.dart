@@ -55,6 +55,10 @@ void main() {
     'metadata header and body waits share one budget',
     _metadataWaitsShareOneBudget,
   );
+  t.test(
+    'authenticated metadata requests pub v2',
+    _authenticatedMetadataRequestsPubV2,
+  );
   t.test('an exhausted budget is rejected', () {
     final past = DateTime.now().subtract(const Duration(seconds: 1));
     t.expect(budgetLeft(past), t.isNull);
@@ -85,8 +89,8 @@ void main() {
     t.expect(metadataProofOk(anonymous: 401, authenticated: 404), t.isFalse);
   });
   t.test(
-    'a populated Forgejo token literal is rejected',
-    _populatedForgejoTokenIsRejected,
+    'populated example env literals are rejected',
+    _populatedExampleSecretsAreRejected,
   );
   t.test('a raw address is flagged and loopback is not', _rawAddressIsFlagged);
   t.test(
@@ -131,13 +135,16 @@ Future<void> _rawAddressIsFlagged() async {
   }
 }
 
-Future<void> _populatedForgejoTokenIsRejected() async {
+Future<void> _populatedExampleSecretsAreRejected() async {
   final root = await _fixture();
   try {
     final example = File('${root.path}/.env.example');
     final key = '${'FORGEJO_PUB_'}TOKEN';
+    final jwkKey = '${'PS_JWK_'}K';
     await example.writeAsString(
-      '$key=\n$key=\${FORGEJO_PUB_TOKEN}\n$key=\$OTHER\n$key=""\n$key=literal-value\n',
+      '$key=\n$key=\${FORGEJO_PUB_TOKEN}\n$key=\$OTHER\n$key=""\n'
+      '$key=literal-value\n'
+      '$jwkKey=\n$jwkKey=dGVzdGtleW1hdGVyaWFsCg\n',
     );
     final findings = await scanWorkspace(root);
     final hits = findings.where(
@@ -145,8 +152,35 @@ Future<void> _populatedForgejoTokenIsRejected() async {
     );
     expect(hits.length == 1, 'expected one populated token, got $findings');
     expect(hits.single.line == 5, 'populated value is line 5, got $findings');
+    final keys = findings.where(
+      (finding) => finding.rule == 'populated-signing-key',
+    );
+    expect(keys.length == 1, 'expected one signing key, got $findings');
+    expect(keys.single.line == 7, 'signing key is line 7, got $findings');
   } finally {
     await root.delete(recursive: true);
+  }
+}
+
+Future<void> _authenticatedMetadataRequestsPubV2() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  String? accept;
+  server.listen((request) {
+    accept = request.headers.value(HttpHeaders.acceptHeader);
+    request.response.statusCode = 200;
+    request.response.close();
+  });
+  try {
+    await exchangeStatus(
+      Uri.parse('http://127.0.0.1:${server.port}/api/packages/refuge_core'),
+      bearer: 'test-bearer',
+    );
+    expect(
+      accept == 'application/vnd.pub.v2+json',
+      'authenticated metadata must request pub v2, got $accept',
+    );
+  } finally {
+    await server.close(force: true);
   }
 }
 
