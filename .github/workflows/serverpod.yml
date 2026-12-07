@@ -1,0 +1,43 @@
+name: serverpod
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  serverpod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SERVERPOD_PASSWORD_database: test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.2
+      - name: Cache embedded PostgreSQL binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/serverpod/pg-binaries
+          key: serverpod-pg-binaries-${{ runner.os }}-4.2.0
+      - name: Install workspace dependencies
+        working-directory: serverpod
+        run: dart pub get
+      - name: Format
+        working-directory: serverpod
+        run: dart format --output=none --set-exit-if-changed .
+      - name: Analyze
+        working-directory: serverpod
+        run: dart analyze --fatal-infos
+      - name: Test server package
+        working-directory: serverpod/refuge_ps_server
+        run: dart test
+      - name: Scaffold check
+        working-directory: serverpod/scaffold_test
+        run: |
+          dart pub get
+          dart test
