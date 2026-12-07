@@ -1,0 +1,13 @@
+name: refuge_ps_contract_test
+publish_to: none
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  crypto: ^3.0.8
+  refuge_ps_server:
+    path: ../refuge_ps_server
+
+dev_dependencies:
+  test: ^1.26.0
