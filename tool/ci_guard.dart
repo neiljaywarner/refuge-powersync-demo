@@ -26,11 +26,30 @@ class GuardFinding {
 Future<List<GuardFinding>> scanWorkspace(Directory root) async {
   final findings = <GuardFinding>[];
   final skipDirs = {'.git', '.dart_tool', 'build', 'coverage'};
-  await for (final entity in root.list(recursive: true, followLinks: false)) {
-    if (entity is! File) continue;
-    findings.addAll(await _scanFile(root, entity, skipDirs));
-  }
+  await _walk(root, root, findings, skipDirs);
   return findings;
+}
+
+Future<void> _walk(
+  Directory root,
+  Directory dir,
+  List<GuardFinding> findings,
+  Set<String> skipDirs,
+) async {
+  await for (final entity in dir.list(followLinks: false)) {
+    if (entity is Directory) {
+      final name = entity.uri.pathSegments
+          .where((part) => part.isNotEmpty)
+          .last;
+      final atRoot = entity.parent.path == root.path;
+      if (atRoot && skipDirs.contains(name)) continue;
+      await _walk(root, entity, findings, skipDirs);
+      continue;
+    }
+    if (entity is File) {
+      findings.addAll(await _scanFile(root, entity, skipDirs));
+    }
+  }
 }
 
 /// Scans files Git already tracks under [root].
@@ -57,6 +76,11 @@ Future<List<GuardFinding>> scanTracked(Directory root) async {
           linkName == 'credentials.json' ||
           linkName == 'id_rsa') {
         findings.add(GuardFinding(relative, 0, 'forbidden-filename'));
+      }
+      final target = await Link(path).target();
+      final rule = _lineRule(target);
+      if (rule != null) {
+        findings.add(GuardFinding(relative, 1, rule));
       }
       continue;
     }
@@ -275,7 +299,12 @@ String? _populatedAssignment(String line, String key, String rule) {
       (value.startsWith("'") && value.endsWith("'") && value.length >= 2)) {
     value = value.substring(1, value.length - 1).trim();
   }
-  if (value.isEmpty || value.startsWith(r'$')) return null;
+  if (value.isEmpty ||
+      value.startsWith('#') ||
+      value.startsWith(r'$') ||
+      value == 'replace-me') {
+    return null;
+  }
   return rule;
 }
 
@@ -307,20 +336,25 @@ Future<void> _forgejoFallback(Directory root) async {
   final provided = Platform.environment['FORGEJO_PUB_TOKEN'] ?? '';
   if (provided.isNotEmpty) {
     await exportTokenForLaterSteps(provided);
-    await _addPubToken(url: _hostedUrl, envVar: 'FORGEJO_PUB_TOKEN');
     stdout.writeln(
       'forgejo-fallback: FORGEJO_PUB_TOKEN is set; using $_hostedUrl',
     );
-    final pubGet = await _run(
-      'flutter',
-      ['pub', 'get'],
-      cwd: root.path,
-      timeout: const Duration(minutes: 5),
-    );
-    if (pubGet.exitCode != 0) {
-      stderr.writeln(_redact(pubGet.stdout.toString(), provided));
-      stderr.writeln(_redact(pubGet.stderr.toString(), provided));
-      exitCode = pubGet.exitCode;
+    final isolate = !_inCi();
+    final checkout = isolate
+        ? await _pubspecSandbox(File('${root.path}/pubspec.yaml'))
+        : root;
+    try {
+      final ok = await _resolveFromRegistry(
+        checkout: checkout,
+        registry: _hostedUrl,
+        token: provided,
+        isolate: isolate,
+      );
+      if (!ok) exitCode = 1;
+    } finally {
+      if (isolate && checkout.existsSync()) {
+        await checkout.delete(recursive: true);
+      }
     }
     return;
   }
@@ -455,26 +489,32 @@ Future<void> _forgejoFallback(Directory root) async {
       ephemeralBase: base,
       body: () async {
         await exportTokenForLaterSteps(mintedToken);
-        await _addPubToken(url: base, envVar: 'FORGEJO_PUB_TOKEN');
-        final pubGet = await _run(
-          'flutter',
-          ['pub', 'get'],
-          cwd: root.path,
-          env: {_m('FORGEJO_PUB_', 'TOKEN'): mintedToken},
-          timeout: const Duration(minutes: 5),
-        );
-        if (pubGet.exitCode != 0) {
-          stderr.writeln(_redact('${pubGet.stdout}', mintedToken));
-          stderr.writeln(_redact('${pubGet.stderr}', mintedToken));
-          exitCode = 1;
-          return false;
+        final isolate = !_inCi();
+        final checkout = isolate
+            ? await _pubspecSandbox(File('${root.path}/pubspec.yaml'))
+            : root;
+        try {
+          final ok = await _resolveFromRegistry(
+            checkout: checkout,
+            registry: base,
+            token: mintedToken,
+            isolate: isolate,
+          );
+          if (!ok) {
+            exitCode = 1;
+            return false;
+          }
+          keepContainer = _inCi();
+          stdout.writeln(
+            'forgejo-fallback: PASS ephemeral publish, authenticated metadata, '
+            'flutter pub get',
+          );
+          return keepContainer;
+        } finally {
+          if (isolate && checkout.existsSync()) {
+            await checkout.delete(recursive: true);
+          }
         }
-        keepContainer = Platform.environment['GITHUB_ACTIONS'] == 'true';
-        stdout.writeln(
-          'forgejo-fallback: PASS ephemeral publish, authenticated metadata, '
-          'flutter pub get',
-        );
-        return keepContainer;
       },
     );
   } finally {
@@ -568,7 +608,7 @@ Future<bool> waitForHttp(
         final body = budgetLeft(deadline);
         if (body == null) return false;
         await response.drain<void>().timeout(body);
-        if (response.statusCode >= 200 && response.statusCode < 500) {
+        if (response.statusCode >= 200 && response.statusCode < 300) {
           return true;
         }
       } on TimeoutException {
@@ -671,6 +711,17 @@ Future<void> _publishStaged({
     throw StateError('Package directory missing: ${source.path}');
   }
   final stage = await Directory.systemTemp.createTemp('refuge_pub_stage_');
+  final isolate = !_inCi();
+  Directory? config;
+  if (isolate) {
+    config = await Directory.systemTemp.createTemp('refuge_pub_cfg_');
+  }
+  final env = proofPubEnv(
+    isolate: isolate,
+    token: token,
+    configHome: config?.path,
+    pubCache: isolate ? _realPubCache() : null,
+  );
   try {
     await _copyDirectory(source, stage);
     final stagedLicense = File('${stage.path}/LICENSE');
@@ -682,14 +733,14 @@ Future<void> _publishStaged({
     await pubspecFile.writeAsString(
       _rewritePubspecForPublish(raw, baseUrl: baseUrl),
     );
-    await _addPubToken(url: baseUrl, envVar: 'FORGEJO_PUB_TOKEN');
+    await _addPubToken(url: baseUrl, envVar: 'FORGEJO_PUB_TOKEN', env: env);
     final flutterPackage = raw.contains('sdk: flutter');
     final tool = flutterPackage ? 'flutter' : 'dart';
     final result = await _run(
       tool,
       ['pub', 'publish', '--force'],
       cwd: stage.path,
-      env: {_m('FORGEJO_PUB_', 'TOKEN'): token},
+      env: env,
       timeout: const Duration(minutes: 5),
     );
     if (result.exitCode != 0) {
@@ -698,6 +749,9 @@ Future<void> _publishStaged({
     }
     stdout.writeln('Published ${source.path} to ephemeral Forgejo.');
   } finally {
+    if (config != null && config.existsSync()) {
+      await config.delete(recursive: true);
+    }
     if (stage.existsSync()) await stage.delete(recursive: true);
   }
 }
@@ -713,12 +767,84 @@ bool metadataProofOk({required int anonymous, required int authenticated}) {
 /// Reads a top-level `name:` or `version:` field from a pubspec.
 String? pubspecField(String raw, String field) {
   for (final line in const LineSplitter().convert(raw)) {
-    final trimmed = line.trim();
-    if (trimmed.startsWith('$field:')) {
-      return trimmed.substring(field.length + 1).trim();
-    }
+    if (line.startsWith(' ') || line.startsWith('\t')) continue;
+    if (!line.startsWith('$field:')) continue;
+    return line.substring(field.length + 1).trim();
   }
   return null;
+}
+
+/// True when every [packages] entry in a pub lockfile is hosted at [registry].
+///
+/// Pub stores a custom hosted path with a trailing slash. `https://pub.dev`
+/// stays unsuffixed, so the comparison ignores one trailing slash.
+bool lockfileUsesRegistry(
+  String lock, {
+  required String registry,
+  required List<String> packages,
+}) {
+  final lines = const LineSplitter().convert(lock);
+  for (final name in packages) {
+    final start = lines.indexWhere((line) => line == '  $name:');
+    if (start < 0) return false;
+    final block = StringBuffer();
+    for (var i = start + 1; i < lines.length; i++) {
+      final line = lines[i];
+      if (line.startsWith('  ') && !line.startsWith('   ')) break;
+      block.writeln(line);
+    }
+    final text = block.toString();
+    if (!text.contains('source: hosted')) return false;
+    final found = _lockHostedUrl(text);
+    if (found == null || !_sameHostedUrl(found, registry)) return false;
+  }
+  return true;
+}
+
+String? _lockHostedUrl(String block) {
+  final quoted = RegExp(r'url:\s+"([^"]+)"').firstMatch(block);
+  if (quoted != null) return quoted.group(1);
+  return RegExp(r'url:\s+(\S+)').firstMatch(block)?.group(1);
+}
+
+bool _sameHostedUrl(String found, String registry) {
+  return _stripTrailingSlash(found) == _stripTrailingSlash(registry);
+}
+
+String _stripTrailingSlash(String url) {
+  if (url.length > 1 && url.endsWith('/')) {
+    return url.substring(0, url.length - 1);
+  }
+  return url;
+}
+
+/// Environment for a proof `pub` command.
+///
+/// [isolate] points Pub at a temporary config home so a local proof does
+/// not replace the developer's saved credential. CI keeps the shared store.
+Map<String, String> proofPubEnv({
+  required bool isolate,
+  required String token,
+  String? configHome,
+  String? pubCache,
+}) {
+  final env = <String, String>{_m('FORGEJO_PUB_', 'TOKEN'): token};
+  if (!isolate) return env;
+  if (configHome != null) {
+    env['XDG_CONFIG_HOME'] = configHome;
+    env['HOME'] = configHome;
+  }
+  if (pubCache != null) env['PUB_CACHE'] = pubCache;
+  return env;
+}
+
+bool _inCi() => Platform.environment['GITHUB_ACTIONS'] == 'true';
+
+String _realPubCache() {
+  final configured = Platform.environment['PUB_CACHE'];
+  if (configured != null && configured.isNotEmpty) return configured;
+  final home = Platform.environment['HOME'] ?? '';
+  return '$home/.pub-cache';
 }
 
 String _rewritePubspecForPublish(String raw, {required String baseUrl}) {
@@ -827,7 +953,69 @@ Future<int> exchangeStatus(
   }
 }
 
-Future<void> _addPubToken({required String url, required String envVar}) async {
+Future<Directory> _pubspecSandbox(File pubspec) async {
+  final dir = await Directory.systemTemp.createTemp('refuge_pub_get_');
+  await pubspec.copy('${dir.path}/pubspec.yaml');
+  return dir;
+}
+
+/// Runs `pub get` in [checkout] and requires both app packages to come from
+/// [registry]. [isolate] keeps that credential out of the developer store.
+Future<bool> _resolveFromRegistry({
+  required Directory checkout,
+  required String registry,
+  required String token,
+  required bool isolate,
+}) async {
+  Directory? config;
+  if (isolate) {
+    config = await Directory.systemTemp.createTemp('refuge_pub_cfg_');
+  }
+  try {
+    final env = proofPubEnv(
+      isolate: isolate,
+      token: token,
+      configHome: config?.path,
+      pubCache: isolate ? _realPubCache() : null,
+    );
+    await _addPubToken(url: registry, envVar: 'FORGEJO_PUB_TOKEN', env: env);
+    final pubGet = await _run(
+      'flutter',
+      ['pub', 'get'],
+      cwd: checkout.path,
+      env: env,
+      timeout: const Duration(minutes: 5),
+    );
+    if (pubGet.exitCode != 0) {
+      stderr.writeln(_redact('${pubGet.stdout}', token));
+      stderr.writeln(_redact('${pubGet.stderr}', token));
+      return false;
+    }
+    final lockFile = File('${checkout.path}/pubspec.lock');
+    if (!lockFile.existsSync()) return false;
+    final ok = lockfileUsesRegistry(
+      await lockFile.readAsString(),
+      registry: registry,
+      packages: const ['refuge_core', 'refuge_ui'],
+    );
+    if (!ok) {
+      stderr.writeln(
+        'pub get did not resolve refuge_core and refuge_ui from $registry',
+      );
+    }
+    return ok;
+  } finally {
+    if (config != null && config.existsSync()) {
+      await config.delete(recursive: true);
+    }
+  }
+}
+
+Future<void> _addPubToken({
+  required String url,
+  required String envVar,
+  Map<String, String>? env,
+}) async {
   final result = await _run('dart', [
     'pub',
     'token',
@@ -835,7 +1023,7 @@ Future<void> _addPubToken({required String url, required String envVar}) async {
     url,
     '--env-var',
     envVar,
-  ]);
+  ], env: env);
   if (result.exitCode != 0) {
     throw StateError('dart pub token add failed: ${result.stderr}');
   }

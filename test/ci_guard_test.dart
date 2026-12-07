@@ -43,6 +43,7 @@ void main() {
     _ephemeralPubspecKeepsRewriteWhenAsked,
   );
   t.test('health body read is bounded by the deadline', _healthBodyIsBounded);
+  t.test('a failed health status does not stop polling', _healthPollsUntilOk);
   t.test(
     'health header and body waits share one budget',
     _healthWaitsShareOneBudget,
@@ -81,6 +82,73 @@ void main() {
     const raw = 'name: refuge_core\nversion: 0.1.0\n';
     t.expect(pubspecField(raw, 'name'), 'refuge_core');
     t.expect(pubspecField(raw, 'version'), '0.1.0');
+    const nested =
+        'name: app\ndependencies:\n  name: nested\n  version: 9.9.9\n';
+    t.expect(pubspecField(nested, 'name'), 'app');
+    t.expect(pubspecField(nested, 'version'), t.isNull);
+  });
+  t.test('the lockfile must use the temporary registry for both packages', () {
+    const registry = 'http://127.0.0.1:9/api/packages/refuge/pub';
+    const lock =
+        '''
+  refuge_core:
+    description:
+      url: "$registry"
+    source: hosted
+  refuge_ui:
+    description:
+      url: "https://pub.dev"
+    source: hosted
+''';
+    t.expect(
+      lockfileUsesRegistry(
+        lock,
+        registry: registry,
+        packages: const ['refuge_core', 'refuge_ui'],
+      ),
+      t.isFalse,
+    );
+    const slashed =
+        '''
+  refuge_core:
+    dependency: "direct main"
+    description:
+      name: refuge_core
+      sha256: "abc"
+      url: "$registry/"
+    source: hosted
+    version: "0.1.0"
+  refuge_ui:
+    dependency: "direct main"
+    description:
+      name: refuge_ui
+      sha256: "def"
+      url: "$registry/"
+    source: hosted
+    version: "0.1.0"
+''';
+    t.expect(
+      lockfileUsesRegistry(
+        slashed,
+        registry: registry,
+        packages: const ['refuge_core', 'refuge_ui'],
+      ),
+      t.isTrue,
+    );
+  });
+  t.test('a local proof isolates the pub credential store', () {
+    final isolated = proofPubEnv(
+      isolate: true,
+      token: 't',
+      configHome: '/tmp/cfg',
+      pubCache: '/tmp/cache',
+    );
+    t.expect(isolated['XDG_CONFIG_HOME'], '/tmp/cfg');
+    t.expect(isolated['HOME'], '/tmp/cfg');
+    t.expect(isolated['PUB_CACHE'], '/tmp/cache');
+    final shared = proofPubEnv(isolate: false, token: 't');
+    t.expect(shared.containsKey('XDG_CONFIG_HOME'), t.isFalse);
+    t.expect(shared.containsKey('HOME'), t.isFalse);
   });
   t.test('anonymous metadata status is not a proof failure', () {
     t.expect(metadataProofOk(anonymous: 401, authenticated: 200), t.isTrue);
@@ -143,20 +211,21 @@ Future<void> _populatedExampleSecretsAreRejected() async {
     final jwkKey = '${'PS_JWK_'}K';
     await example.writeAsString(
       '$key=\n$key=\${FORGEJO_PUB_TOKEN}\n$key=\$OTHER\n$key=""\n'
+      '$key= # comment\n$key=# comment\n'
       '$key=literal-value\n'
-      '$jwkKey=\n$jwkKey=dGVzdGtleW1hdGVyaWFsCg\n',
+      '$jwkKey=\n$jwkKey=replace-me\n$jwkKey=not-empty\n',
     );
     final findings = await scanWorkspace(root);
     final hits = findings.where(
       (finding) => finding.rule == 'populated-forgejo-token',
     );
     expect(hits.length == 1, 'expected one populated token, got $findings');
-    expect(hits.single.line == 5, 'populated value is line 5, got $findings');
+    expect(hits.single.line == 7, 'populated value is line 7, got $findings');
     final keys = findings.where(
       (finding) => finding.rule == 'populated-signing-key',
     );
     expect(keys.length == 1, 'expected one signing key, got $findings');
-    expect(keys.single.line == 7, 'signing key is line 7, got $findings');
+    expect(keys.single.line == 10, 'signing key is line 10, got $findings');
   } finally {
     await root.delete(recursive: true);
   }
@@ -433,15 +502,26 @@ Future<void> _trackedSymlinkIsNotFollowed() async {
     await outside.writeAsString('${'gh'}p_secret\n');
     final link = Link('${root.path}/notes.txt');
     await link.create(outside.path);
+    final homeLink = Link('${root.path}/home-link.txt');
+    await homeLink.create('/${'home'}/ci-guard/notes');
     final added = await Process.run('git', [
       'add',
       'notes.txt',
+      'home-link.txt',
     ], workingDirectory: root.path);
     expect(added.exitCode == 0, 'git add failed: ${added.stderr}');
     final findings = await scanTracked(root);
     expect(
       findings.every((finding) => finding.rule != 'token-prefix'),
       'a symlink target must not be scanned, got $findings',
+    );
+    expect(
+      findings.any(
+        (finding) =>
+            finding.rule == 'home-path' &&
+            finding.path.endsWith('home-link.txt'),
+      ),
+      'symlink text must be scanned, got $findings',
     );
   } finally {
     await root.delete(recursive: true);
@@ -651,6 +731,26 @@ Future<void> _hostedTokenIsExported() async {
     );
   } finally {
     await root.delete(recursive: true);
+  }
+}
+
+Future<void> _healthPollsUntilOk() async {
+  var calls = 0;
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((request) {
+    calls += 1;
+    request.response.statusCode = calls == 1 ? 404 : 200;
+    request.response.close();
+  });
+  try {
+    final ok = await waitForHttp(
+      'http://127.0.0.1:${server.port}/healthz',
+      budget: const Duration(seconds: 8),
+    );
+    expect(ok, 'a later 200 must count as healthy');
+    expect(calls >= 2, 'a failed status must not end the poll, calls=$calls');
+  } finally {
+    await server.close(force: true);
   }
 }
 
