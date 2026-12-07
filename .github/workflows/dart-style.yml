@@ -1,0 +1,38 @@
+name: dart-style
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  format-changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Format Dart files this pull request adopted
+        run: |
+          set -eu
+          base="${{ github.event.pull_request.base.sha }}"
+          # Milestone pull requests keep the default formatter. Only a pull
+          # request that itself adds page_width: 100 is checked, and only
+          # the Dart files that pull request changes. The repo-wide apply
+          # removes this gate.
+          if ! git diff --unified=0 "$base" HEAD -- analysis_options.yaml \
+            | grep -q '^+.*page_width: 100'; then
+            echo "page_width 100 was not adopted in this pull request. Skipping."
+            exit 0
+          fi
+          mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.dart')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No Dart files changed."
+            exit 0
+          fi
+          dart format --page-width 100 --output=none --set-exit-if-changed "${files[@]}"

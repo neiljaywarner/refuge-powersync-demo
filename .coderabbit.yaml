@@ -1,0 +1,14 @@
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "**/*.dart"
+      instructions: |
+        Flag a Dart function or method whose body is a single expression
+        written as a block. It should be expression-bodied (`=>`).
+        Flag a name that can be a Dart 3.10 dot shorthand when the context
+        type allows it, such as `MainAxisAlignment.center` instead of
+        `.center`. There is no analyzer lint for this.
+        Flag a line longer than 100 characters. The formatter page width
+        is 100.
