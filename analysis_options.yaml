@@ -1,0 +1,9 @@
+# Dart style for this repo. The repo-wide apply is a later pull request.
+formatter:
+  page_width: 100
+
+linter:
+  rules:
+    # Single-expression bodies use `=>`. There is no SDK lint for Dart 3.10
+    # dot shorthands; CodeRabbit flags those.
+    prefer_expression_function_bodies: true
