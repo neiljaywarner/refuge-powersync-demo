@@ -5,6 +5,7 @@ import 'package:serverpod_cloud_storage/serverpod_cloud_storage.dart';
 import 'src/auth/firebase_certificates.dart';
 import 'src/cache_busting.dart';
 import 'src/generated/serverpod.dart';
+import 'src/web/routes/crud_route.dart';
 import 'src/web/routes/root.dart';
 import 'src/web/routes/token_route.dart';
 
@@ -25,6 +26,10 @@ void run(List<String> args) async {
       loadCertificates: fetchSecureTokenCertificates,
     ),
     '/api/auth/token',
+  );
+  pod.webServer.addRoute(
+    CrudRoute(jwtKeyB64Url: Platform.environment['PS_JWK_K'] ?? ''),
+    '/api/crud/:table/:id',
   );
 
   // Serve all files in the web/static relative directory under /web.
