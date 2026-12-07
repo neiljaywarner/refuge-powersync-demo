@@ -26,6 +26,22 @@ No host ports are published. Caddy reaches the new containers only after it is a
 
 `bemademo.refugesite.com` is the new hostname. If it does not already resolve to this VPS, add one A record for that name only, aimed at the same IPv4 address `belong-qa` already uses. Do not promote `belong-qa` to production.
 
+## Prerequisites and known gaps (Phase 1, Dec 2026)
+
+These notes record a read-only check on `refuge-vps` and the git tree on `main`. They do not change compose behavior.
+
+**Repository on `main` (`deploy/preprod/` from PR #9).** The preprod compose file mounts `infra/powersync/*`, `infra/postgres/01-init.sql`, and image `refuge-powersync-gateway:m2` built from `server/Dockerfile`. Those paths are **not** on `main` today. They exist on the open M2 branch `cursor/m2-powersync-roundtrip-4c65` (PR #10) together with `server/` source, but that branch does **not** include `deploy/preprod/`, and it still had **no** `server/Dockerfile` at handoff time. No single merged commit satisfies every `test -f` in the next section. Pick and document the checkout ref before `compose up`.
+
+**Server checkout.** Phase 1 found **no** `/opt/refuge-powersync-demo` directory on the VPS. Create a separate clone there. Never `git pull` inside `/opt/refuge-demo`.
+
+**Caddy / `bemademo`.** The live `/opt/refuge-demo/infra/Caddyfile` may already define `bemademo.refugesite.com` (for example an SPA site block). Do **not** append `Caddyfile.snippet` unchanged if that would open a second block for the same hostname. Prefer the RUNBOOK belong-qa `import refuge_ps_live_routes` path, or get owner approval to replace or retire the existing bemademo block first.
+
+**Demo baselines.** Before editing Caddy, record live status codes. On Phase 1, `https://demo.refugesite.com/` returned `200` and `https://demo.refugesite.com/sync/stream` returned **`404`**, not the `401` called out in older notes. After reload, answers must match whatever you wrote down before the change.
+
+**ADR 0006.** `main` also carries a decision to replace the plain Dart gateway with Serverpod under `serverpod/` (different Dockerfile and compose project `refuge_ps_serverpod`). That path is **not** what this RUNBOOK’s `refuge_ps_live` compose file wires today. Do not mix projects without an explicit owner decision.
+
+Repo status hub: `status.md` at the repository root.
+
 ## Before you change Caddy
 
 Work in `/opt/refuge-powersync-demo` (a separate checkout). Confirm the M2 files and the filled env file exist:
