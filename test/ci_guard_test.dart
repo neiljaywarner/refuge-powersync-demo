@@ -144,7 +144,8 @@ Future<void> _populatedExampleSecretsAreRejected() async {
     await example.writeAsString(
       '$key=\n$key=\${FORGEJO_PUB_TOKEN}\n$key=\$OTHER\n$key=""\n'
       '$key=literal-value\n'
-      '$jwkKey=\n$jwkKey=dGVzdGtleW1hdGVyaWFsCg\n',
+      '$jwkKey=\n$jwkKey=dGVzdGtleW1hdGVyaWFsCg\n'
+      '$jwkKey=replace-me\n$jwkKey=\'replace-me\'\n',
     );
     final findings = await scanWorkspace(root);
     final hits = findings.where(
