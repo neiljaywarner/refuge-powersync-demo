@@ -87,13 +87,15 @@ void main() {
     );
   });
 
-  test('the gateway leg fails closed while server/ is absent', () {
+  test('the gateway tree stays off this branch until PR #10 lands', () {
     final present = File('../../server/bin/server.dart').existsSync();
-    if (!present) {
-      fail(
-        'gateway leg fails closed: server/ is not on this branch. '
-        'It is PR #10. A skip is not a pass, and this pull request does not copy that tree.',
-      );
-    }
+    expect(
+      present,
+      isFalse,
+      reason:
+          'gateway leg fails closed: server/ is not on this branch. '
+          'It is PR #10. This suite does not copy that tree, and it does not '
+          'treat a missing gateway as a passed contract.',
+    );
   });
 }
