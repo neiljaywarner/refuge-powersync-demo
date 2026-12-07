@@ -261,8 +261,8 @@ final _ipv4 = RegExp(
   r'\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b',
 );
 
-/// A tracked example may leave [key] empty or point it at a variable.
-/// A literal value is a secret.
+/// A tracked example may leave [key] empty, use the replace-me placeholder,
+/// or point it at a variable. Any other literal value is a secret.
 String? _populatedAssignment(String line, String key, String rule) {
   final index = line.indexOf(key);
   if (index < 0) return null;
@@ -275,7 +275,9 @@ String? _populatedAssignment(String line, String key, String rule) {
       (value.startsWith("'") && value.endsWith("'") && value.length >= 2)) {
     value = value.substring(1, value.length - 1).trim();
   }
-  if (value.isEmpty || value.startsWith(r'$')) return null;
+  if (value.isEmpty || value == 'replace-me' || value.startsWith(r'$')) {
+    return null;
+  }
   return rule;
 }
 
