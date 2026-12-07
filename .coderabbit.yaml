@@ -1,0 +1,8 @@
+reviews:
+  path_filters:
+    - "!serverpod/refuge_ps_client/lib/src/protocol/**"
+    - "!**/generated/**"
+    - "!**/pubspec.lock"
+    - "!serverpod/**/CHANGELOG.md"
+    - "!.vscode/**"
+    - "!**/.vscode/**"
