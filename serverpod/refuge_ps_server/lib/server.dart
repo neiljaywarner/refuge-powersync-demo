@@ -6,6 +6,7 @@ import 'src/auth/firebase_certificates.dart';
 import 'src/cache_busting.dart';
 import 'src/generated/serverpod.dart';
 import 'src/web/routes/crud_route.dart';
+import 'src/web/routes/health_route.dart';
 import 'src/web/routes/root.dart';
 import 'src/web/routes/token_route.dart';
 
@@ -17,6 +18,7 @@ void run(List<String> args) async {
 
   // Setup a default page at the web root.
   // These are used by the default page.
+  pod.webServer.addRoute(HealthRoute(), '/healthz');
   pod.webServer.addRoute(RootRoute(), '/');
   pod.webServer.addRoute(RootRoute(), '/index.html');
   pod.webServer.addRoute(

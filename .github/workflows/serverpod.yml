@@ -41,3 +41,8 @@ jobs:
         run: |
           dart pub get
           dart test
+      - name: Shared contract
+        working-directory: serverpod/contract_test
+        run: |
+          dart pub get
+          dart test
