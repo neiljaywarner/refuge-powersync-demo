@@ -704,9 +704,16 @@ bool repeatPublishAccepted({
   if (exitCode == 0) return true;
   if (!allowDuplicate) return false;
   final lower = output.toLowerCase();
-  return output.contains('409') ||
+  // Status token only. A port such as :40937 or a header value of 409 does
+  // not count.
+  final uploadStatus = RegExp(
+    r'(?:http response\s+409\b|status code:?\s*409\b|\(\s*409\b)',
+  ).hasMatch(lower);
+  final duplicateError =
       lower.contains('already exists') ||
-      lower.contains('duplicate');
+      lower.contains('duplicate version') ||
+      lower.contains('duplicate package');
+  return uploadStatus || duplicateError;
 }
 
 /// Package metadata is available when the authenticated probe is 200.

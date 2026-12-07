@@ -104,6 +104,34 @@ void main() {
     t.expect(
       repeatPublishAccepted(
         exitCode: 1,
+        output: 'Failed to upload the package. (409 Conflict)',
+        allowDuplicate: true,
+      ),
+      t.isTrue,
+    );
+    t.expect(
+      repeatPublishAccepted(
+        exitCode: 1,
+        output: 'status code: 409\nmessage: version already exists',
+        allowDuplicate: true,
+      ),
+      t.isTrue,
+    );
+    t.expect(
+      repeatPublishAccepted(
+        exitCode: 1,
+        output:
+            'POST http://127.0.0.1:40937/api/packages/refuge/pub\n'
+            'Content-Length: 409\n'
+            'HTTP response 500 Internal Server Error\n'
+            'Failed to upload the package.',
+        allowDuplicate: true,
+      ),
+      t.isFalse,
+    );
+    t.expect(
+      repeatPublishAccepted(
+        exitCode: 1,
         output: 'Uploading...\nFailed to upload the package.',
         allowDuplicate: true,
       ),
