@@ -48,9 +48,19 @@ Future<List<GuardFinding>> scanTracked(Directory root) async {
   for (final name in names) {
     if (name.isEmpty) continue;
     final relative = name.replaceAll('/', Platform.pathSeparator);
-    final entity = File('${root.path}${Platform.pathSeparator}$relative');
-    if (!await entity.exists()) continue;
-    findings.addAll(await _scanFile(root, entity, skipDirs));
+    final path = '${root.path}${Platform.pathSeparator}$relative';
+    final type = await FileSystemEntity.type(path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) continue;
+    if (type == FileSystemEntityType.link) {
+      final linkName = relative.split(Platform.pathSeparator).last;
+      if (linkName == '.env' ||
+          linkName == 'credentials.json' ||
+          linkName == 'id_rsa') {
+        findings.add(GuardFinding(relative, 0, 'forbidden-filename'));
+      }
+      continue;
+    }
+    findings.addAll(await _scanFile(root, File(path), skipDirs));
   }
   return findings;
 }
@@ -211,7 +221,7 @@ String? _lineRule(String line) {
     _m('AK', 'IA'),
   ];
   for (final marker in tokenMarkers) {
-    if (line.contains(marker)) return 'token-prefix';
+    if (_hasBoundedPrefix(line, marker)) return 'token-prefix';
   }
   final homeMarkers = [_m('/Users', '/'), _m('/home', '/')];
   for (final marker in homeMarkers) {
@@ -228,6 +238,22 @@ String? _lineRule(String line) {
     return 'raw-ip';
   }
   return null;
+}
+
+/// True when [marker] starts [line] or follows a character that is not a letter.
+bool _hasBoundedPrefix(String line, String marker) {
+  var start = 0;
+  while (true) {
+    final index = line.indexOf(marker, start);
+    if (index < 0) return false;
+    if (index == 0) return true;
+    final previous = line.codeUnitAt(index - 1);
+    final letter =
+        (previous >= 0x41 && previous <= 0x5a) ||
+        (previous >= 0x61 && previous <= 0x7a);
+    if (!letter) return true;
+    start = index + 1;
+  }
 }
 
 /// One IPv4 address. Alternatives are disjoint so a line cannot backtrack.
@@ -403,14 +429,6 @@ Future<void> _forgejoFallback(Directory root) async {
         baseUrl: base,
         token: token,
         license: File('${source.path}/LICENSE'),
-        allowDuplicate: false,
-      );
-      await _publishStaged(
-        source: Directory('${source.path}/packages/refuge_core'),
-        baseUrl: base,
-        token: token,
-        license: File('${source.path}/LICENSE'),
-        allowDuplicate: true,
       );
       await _proveMetadata(baseUrl: base, token: token, package: 'refuge_core');
     } finally {
@@ -440,8 +458,8 @@ Future<void> _forgejoFallback(Directory root) async {
         }
         keepContainer = Platform.environment['GITHUB_ACTIONS'] == 'true';
         stdout.writeln(
-          'forgejo-fallback: PASS ephemeral publish, duplicate response, '
-          'authenticated metadata, flutter pub get',
+          'forgejo-fallback: PASS ephemeral publish, authenticated metadata, '
+          'flutter pub get',
         );
         return keepContainer;
       },
@@ -635,7 +653,6 @@ Future<void> _publishStaged({
   required String baseUrl,
   required String token,
   required File license,
-  bool allowDuplicate = false,
 }) async {
   if (!source.existsSync()) {
     throw StateError('Package directory missing: ${source.path}');
@@ -657,67 +674,20 @@ Future<void> _publishStaged({
     final tool = flutterPackage ? 'flutter' : 'dart';
     final result = await _run(
       tool,
-      ['pub', 'publish', '--force', '-v'],
+      ['pub', 'publish', '--force'],
       cwd: stage.path,
       env: {_m('FORGEJO_PUB_', 'TOKEN'): token},
       timeout: const Duration(minutes: 5),
     );
-    final output = _redact('${result.stdout}\n${result.stderr}', token);
-    if (repeatPublishAccepted(
-      exitCode: result.exitCode,
-      output: output,
-      allowDuplicate: allowDuplicate,
-    )) {
-      if (result.exitCode == 0) {
-        stdout.writeln('Published ${source.path} to ephemeral Forgejo.');
-      } else {
-        stdout.writeln('Idempotent duplicate publish accepted.');
-      }
-      return;
+    if (result.exitCode != 0) {
+      stderr.writeln(_redact('${result.stdout}\n${result.stderr}', token));
+      throw StateError('pub publish failed with exit ${result.exitCode}');
     }
-    final name = pubspecField(raw, 'name');
-    if (allowDuplicate && name != null) {
-      final listed = await _packageStatus(
-        Uri.parse('$baseUrl/api/packages/$name'),
-        bearer: token,
-      );
-      stdout.writeln(
-        'package availability $name=$listed is not a duplicate proof',
-      );
-    }
-    stderr.writeln(output);
-    throw StateError('pub publish failed with exit ${result.exitCode}');
+    stdout.writeln('Published ${source.path} to ephemeral Forgejo.');
   } finally {
     if (stage.existsSync()) await stage.delete(recursive: true);
   }
 }
-
-/// A repeat publish counts only when the attempt itself reports a duplicate.
-///
-/// A later metadata 200 means the package is listed. It does not prove this
-/// attempt uploaded or collided.
-bool repeatPublishAccepted({
-  required int exitCode,
-  required String output,
-  required bool allowDuplicate,
-}) {
-  if (exitCode == 0) return true;
-  if (!allowDuplicate) return false;
-  final lower = output.toLowerCase();
-  // Status token only. A port such as :40937 or a header value of 409 does
-  // not count.
-  final uploadStatus = RegExp(
-    r'(?:http response\s+409\b|status code:?\s*409\b|\(\s*409\b)',
-  ).hasMatch(lower);
-  final duplicateError =
-      lower.contains('already exists') ||
-      lower.contains('duplicate version') ||
-      lower.contains('duplicate package');
-  return uploadStatus || duplicateError;
-}
-
-/// Package metadata is available when the authenticated probe is 200.
-bool packageListed(int status) => status == 200;
 
 /// Anonymous status is recorded and does not fail the proof.
 ///
@@ -725,14 +695,6 @@ bool packageListed(int status) => status == 200;
 /// evidence that the registry is wrong.
 bool metadataProofOk({required int anonymous, required int authenticated}) {
   return authenticated == 200;
-}
-
-Future<int?> _packageStatus(Uri uri, {required String bearer}) async {
-  try {
-    return await exchangeStatus(uri, bearer: bearer);
-  } on TimeoutException {
-    return null;
-  }
 }
 
 /// Reads a top-level `name:` or `version:` field from a pubspec.

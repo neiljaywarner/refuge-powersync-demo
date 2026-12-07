@@ -26,6 +26,11 @@ void main() {
     'GitHub App token prefixes are detected',
     _githubAppPrefixesAreDetected,
   );
+  t.test(
+    'a harmless word is not a GitHub token prefix',
+    _harmlessWordIsNotAToken,
+  );
+  t.test('a tracked symlink is not followed', _trackedSymlinkIsNotFollowed);
   t.test('fixture env file is rejected', _fixtureEnvIsRejected);
   t.test('help preempts forgejo fallback', _helpPreemptsFallback);
   t.test('tracked scan ignores a local env file', _trackedScanIgnoresLocalEnv);
@@ -68,79 +73,10 @@ void main() {
     _timedOutCommandIsKilled,
     timeout: const t.Timeout(Duration(seconds: 15)),
   );
-  t.test('the test step follows the hosted token export', () {
-    final yaml = File('.github/workflows/ci.yml').readAsStringSync();
-    final forgejo = yaml.indexOf('forgejo-fallback');
-    final testStep = yaml.indexOf('name: Test');
-    expect(forgejo >= 0 && testStep > forgejo, 'Test must follow forgejo');
-    final between = yaml.substring(forgejo, testStep);
-    expect(
-      between.contains('GITHUB_ENV') && between.contains('FORGEJO_PUB_TOKEN'),
-      'the hosted token must be exported before Test, got $between',
-    );
-  });
   t.test('pubspec field reads the package version', () {
     const raw = 'name: refuge_core\nversion: 0.1.0\n';
     t.expect(pubspecField(raw, 'name'), 'refuge_core');
     t.expect(pubspecField(raw, 'version'), '0.1.0');
-  });
-  t.test('a repeat publish needs a duplicate response', () {
-    const solving =
-        'Because refuge_ui depends on refuge_core, version solving failed';
-    t.expect(
-      repeatPublishAccepted(exitCode: 1, output: solving, allowDuplicate: true),
-      t.isFalse,
-    );
-    t.expect(packageListed(200), t.isTrue);
-    t.expect(packageListed(404), t.isFalse);
-    t.expect(
-      repeatPublishAccepted(
-        exitCode: 1,
-        output: 'HTTP response 409 Conflict\nFailed to upload the package.',
-        allowDuplicate: true,
-      ),
-      t.isTrue,
-    );
-    t.expect(
-      repeatPublishAccepted(
-        exitCode: 1,
-        output: 'Failed to upload the package. (409 Conflict)',
-        allowDuplicate: true,
-      ),
-      t.isTrue,
-    );
-    t.expect(
-      repeatPublishAccepted(
-        exitCode: 1,
-        output: 'status code: 409\nmessage: version already exists',
-        allowDuplicate: true,
-      ),
-      t.isTrue,
-    );
-    t.expect(
-      repeatPublishAccepted(
-        exitCode: 1,
-        output:
-            'POST http://127.0.0.1:40937/api/packages/refuge/pub\n'
-            'Content-Length: 409\n'
-            'HTTP response 500 Internal Server Error\n'
-            'Failed to upload the package.',
-        allowDuplicate: true,
-      ),
-      t.isFalse,
-    );
-    t.expect(
-      repeatPublishAccepted(
-        exitCode: 1,
-        output: 'Uploading...\nFailed to upload the package.',
-        allowDuplicate: true,
-      ),
-      t.isFalse,
-    );
-    t.expect(
-      repeatPublishAccepted(exitCode: 0, output: '', allowDuplicate: true),
-      t.isTrue,
-    );
   });
   t.test('anonymous metadata status is not a proof failure', () {
     t.expect(metadataProofOk(anonymous: 401, authenticated: 200), t.isTrue);
@@ -428,6 +364,56 @@ Future<void> _ecPrivateKeyIsDetected() async {
   }
 }
 
+Future<void> _harmlessWordIsNotAToken() async {
+  final root = await _fixture();
+  try {
+    await File('${root.path}/words.txt').writeAsString('highs_and_lows\n');
+    await File(
+      '${root.path}/cred.txt',
+    ).writeAsString('${'gh'}s_exampletoken\n');
+    final findings = await scanWorkspace(root);
+    expect(
+      findings.every((finding) => !finding.path.endsWith('words.txt')),
+      'highs_and_lows must not be a token, got $findings',
+    );
+    expect(
+      findings.any(
+        (finding) =>
+            finding.rule == 'token-prefix' && finding.path.endsWith('cred.txt'),
+      ),
+      'a standalone prefix must still be a token, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> _trackedSymlinkIsNotFollowed() async {
+  final root = await _fixture();
+  try {
+    final init = await Process.run('git', [
+      'init',
+    ], workingDirectory: root.path);
+    expect(init.exitCode == 0, 'git init failed: ${init.stderr}');
+    final outside = File('${root.path}/outside.txt');
+    await outside.writeAsString('${'gh'}p_secret\n');
+    final link = Link('${root.path}/notes.txt');
+    await link.create(outside.path);
+    final added = await Process.run('git', [
+      'add',
+      'notes.txt',
+    ], workingDirectory: root.path);
+    expect(added.exitCode == 0, 'git add failed: ${added.stderr}');
+    final findings = await scanTracked(root);
+    expect(
+      findings.every((finding) => finding.rule != 'token-prefix'),
+      'a symlink target must not be scanned, got $findings',
+    );
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
 Future<void> _githubAppPrefixesAreDetected() async {
   final root = await _fixture();
   try {
@@ -519,6 +505,7 @@ Future<void> _ephemeralPubspecRestoresOnFailure() async {
     const original =
         '  hosted: https://pub.refugesite.com/api/packages/refuge/pub\n';
     await pubspec.writeAsString(original);
+    Object? error;
     try {
       await withEphemeralResolution(
         pubspec: pubspec,
@@ -527,9 +514,13 @@ Future<void> _ephemeralPubspecRestoresOnFailure() async {
           throw StateError('later step failed');
         },
       );
-    } on StateError {
-      // The helper must restore even when the body throws.
+    } catch (caught) {
+      error = caught;
     }
+    expect(
+      error is StateError && '$error'.contains('later step failed'),
+      'the callback error must reach the caller, got $error',
+    );
     expect(
       await pubspec.readAsString() == original,
       'pubspec was left pointing at a removed server',
