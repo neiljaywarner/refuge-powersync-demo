@@ -214,14 +214,19 @@ Future<void> _populatedExampleSecretsAreRejected() async {
       '$key= # comment\n$key=# comment\n'
       '$key=literal-value\n'
       '$jwkKey=\n$jwkKey=replace-me\n'
-      "$jwkKey='replace-me'\n$jwkKey=not-empty\n",
+      "$jwkKey='replace-me'\n$jwkKey=not-empty\n"
+      "$key='#private-value'\n",
     );
     final findings = await scanWorkspace(root);
-    final hits = findings.where(
-      (finding) => finding.rule == 'populated-forgejo-token',
+    final hits = findings
+        .where((finding) => finding.rule == 'populated-forgejo-token')
+        .toList();
+    expect(hits.length == 2, 'expected two populated tokens, got $findings');
+    expect(
+      hits.first.line == 7,
+      'first populated value is line 7, got $findings',
     );
-    expect(hits.length == 1, 'expected one populated token, got $findings');
-    expect(hits.single.line == 7, 'populated value is line 7, got $findings');
+    expect(hits.last.line == 12, 'quoted # literal is line 12, got $findings');
     final keys = findings.where(
       (finding) => finding.rule == 'populated-signing-key',
     );
@@ -327,6 +332,11 @@ Future<void> _rootBuildStaysSkipped() async {
     expect(
       findings.every((finding) => !finding.path.startsWith('build')),
       'root build output must stay skipped, got $findings',
+    );
+    final trailingFindings = await scanWorkspace(Directory('${root.path}/'));
+    expect(
+      trailingFindings.every((finding) => !finding.path.startsWith('build')),
+      'trailing-separator root build output must stay skipped, got $trailingFindings',
     );
   } finally {
     await root.delete(recursive: true);
@@ -740,7 +750,7 @@ Future<void> _healthPollsUntilOk() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((request) {
     calls += 1;
-    request.response.statusCode = calls == 1 ? 404 : 200;
+    request.response.statusCode = calls == 1 ? 404 : (calls == 2 ? 204 : 200);
     request.response.close();
   });
   try {
@@ -749,7 +759,10 @@ Future<void> _healthPollsUntilOk() async {
       budget: const Duration(seconds: 8),
     );
     expect(ok, 'a later 200 must count as healthy');
-    expect(calls >= 2, 'a failed status must not end the poll, calls=$calls');
+    expect(
+      calls >= 3,
+      'non-200 statuses including 204 must not end the poll, calls=$calls',
+    );
   } finally {
     await server.close(force: true);
   }
