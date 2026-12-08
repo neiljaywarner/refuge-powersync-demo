@@ -1,4 +1,4 @@
-name: _
+name: refuge_ps_workspace
 publish_to: none
 
 environment:
@@ -7,4 +7,3 @@ environment:
 workspace:
   - refuge_ps_client
   - refuge_ps_server
-
