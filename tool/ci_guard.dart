@@ -41,7 +41,9 @@ Future<void> _walk(
       final name = entity.uri.pathSegments
           .where((part) => part.isNotEmpty)
           .last;
-      final atRoot = entity.parent.path == root.path;
+      final atRoot =
+          entity.parent.path == root.path ||
+          entity.parent.path == root.path.replaceFirst(RegExp(r'[/\\]+$'), '');
       if (atRoot && skipDirs.contains(name)) continue;
       await _walk(root, entity, findings, skipDirs);
       continue;
@@ -295,14 +297,12 @@ String? _populatedAssignment(String line, String key, String rule) {
   var value = rest.substring(1).trim();
   final comment = value.indexOf(' #');
   if (comment >= 0) value = value.substring(0, comment).trim();
+  if (value.isEmpty || value.startsWith('#')) return null;
   if ((value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
       (value.startsWith("'") && value.endsWith("'") && value.length >= 2)) {
     value = value.substring(1, value.length - 1).trim();
   }
-  if (value.isEmpty ||
-      value.startsWith('#') ||
-      value.startsWith(r'$') ||
-      value == 'replace-me') {
+  if (value.isEmpty || value.startsWith(r'$') || value == 'replace-me') {
     return null;
   }
   return rule;
@@ -608,7 +608,7 @@ Future<bool> waitForHttp(
         final body = budgetLeft(deadline);
         if (body == null) return false;
         await response.drain<void>().timeout(body);
-        if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (response.statusCode == HttpStatus.ok) {
           return true;
         }
       } on TimeoutException {
