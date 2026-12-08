@@ -25,7 +25,7 @@ Index for the public MIT PowerSync demo.
 | #2 | Postgres 16 + PowerSync OE + Dart gateway | `dart tool/verify_powersync.dart` prints PASS |
 | #3 | `package:powersync`, WASM workers, DeterministicId | SQLite tests |
 | #4 | Sanctuary `HookConsumerWidget` UI | coverage of the new UI library, `flutter build web` |
-| #5 | Maestro offline roundtrip | the flow was executed, or it is tagged `[REQUIRES LOCAL MAC]` |
+| #5 | Maestro offline roundtrip | the Maestro flow executed and passed (use `[REQUIRES LOCAL MAC]` only to report a blocked run, never as a pass) |
 
 ## Out of scope here
 

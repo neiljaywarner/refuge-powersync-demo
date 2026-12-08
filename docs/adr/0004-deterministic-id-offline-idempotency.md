@@ -22,8 +22,10 @@ split one double-tap into two rows.
 The local write is `INSERT OR REPLACE` on that id. The gateway write is
 `INSERT ... ON CONFLICT (id) DO UPDATE`. Both paths keep a single row.
 
-The minute bucket is intentional. The same text in a later minute is a new
-reflection. Within one UTC minute, repeats coalesce.
+The minute bucket is intentional for separate submissions. Rapid
+double-taps or retries that cross a UTC minute boundary retain one shared
+operation identity so identical taps coalesce into one row, while a later
+intentional reflection receives a distinct identity.
 
 ## Consequences
 
