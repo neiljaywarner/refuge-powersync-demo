@@ -2,7 +2,14 @@
 
 Public MIT Sanctuary demo. It is a separate repository from
 [`neiljaywarner/refuge-demo`](https://github.com/neiljaywarner/refuge-demo)
-and must not write that project's production Caddyfile or sync config.
+(shared packages + VPS demos),
+[`neiljaywarner/refuge-salesdemo`](https://github.com/neiljaywarner/refuge-salesdemo)
+(static marketing site),
+[`neiljaywarner/refuge-club-demos`](https://github.com/neiljaywarner/refuge-club-demos)
+(club UI verticals), and
+[`neiljaywarner/refuge`](https://github.com/neiljaywarner/refuge)
+(the production Belong app), and must not write those repositories' configs
+or deploy targets.
 
 ## Architecture
 
@@ -48,7 +55,7 @@ flow and is not claimed passed unless that command was run.
 
 ## Layout
 
-- `docs/adr/` decisions 0001–0005
+- `docs/adr/` decisions 0001–0007 (including `0006` Serverpod migration and `0007` typed feature config)
 - `docs/wiki/Home.md` index
 - `GLOSSARY.md` terms
 - `status.md` current grade and the next three mini-milestones
