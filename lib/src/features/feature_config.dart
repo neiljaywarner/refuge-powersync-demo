@@ -77,7 +77,14 @@ class FeatureConfig {
     if (messagesEnabled) 'Messages',
   ];
 
-  /// PowerSync source tables this configuration is allowed to sync.
+  /// PowerSync source tables this client configuration includes in its local
+  /// schema (`schemaFor`) and upload allowlist (`planGatewayWrite` in M3).
+  ///
+  /// For strict courses-only deployments (`coursesOnly`), [syncTables] is empty
+  /// on the client so no community tables are subscribed locally, and the host
+  /// must also pair this flag with a server `sync-config.yaml` omitting
+  /// community buckets (the checked-in `infra/powersync/sync-config.yaml` is the
+  /// full community demo stream).
   List<String> get syncTables => [
     if (community) ...[
       'sanctuary_spaces',
