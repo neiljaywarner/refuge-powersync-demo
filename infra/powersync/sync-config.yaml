@@ -1,0 +1,14 @@
+config:
+  edition: 3
+
+streams:
+  community:
+    auto_subscribe: true
+    queries:
+      - SELECT id, slug, title, description, sort_order, created_at FROM sanctuary_spaces
+      - SELECT id, space_id, author_id, author_name, body, created_at FROM sanctuary_reflections
+      - SELECT id, reflection_id, parent_comment_id, author_id, author_name, body, created_at FROM sanctuary_comments
+  member_private:
+    auto_subscribe: true
+    queries:
+      - SELECT id, sender_id, recipient_id, sender_name, body, created_at FROM direct_messages WHERE sender_id = auth.user_id() OR recipient_id = auth.user_id()
