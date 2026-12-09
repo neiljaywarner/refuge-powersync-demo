@@ -142,19 +142,46 @@ Future<void> main() async {
       'sender_name': 'Maya',
       'body': 'Just between us',
     });
-    if (!await _bucketHas(project, env, _reflectionId)) {
-      stderr.writeln('PowerSync did not replicate the reflection.');
+    final mayaSynced = await _waitForSync(
+      psPort,
+      maya,
+      requireAll: {
+        'sanctuary_reflections:$_reflectionId',
+        'direct_messages:$_dmId',
+      },
+    );
+    if (!mayaSynced.contains('sanctuary_reflections:$_reflectionId') ||
+        !mayaSynced.contains('direct_messages:$_dmId')) {
+      stderr.writeln(
+        'PowerSync did not replicate Maya rows via /sync/stream: $mayaSynced',
+      );
       exitCode = 1;
       return;
     }
-    final buckets = await _bucketsFor(project, env, _dmId);
-    if (buckets.isEmpty || buckets.contains('alex')) {
-      stderr.writeln('Private message buckets were "$buckets".');
+    final alexSynced = await _waitForSync(
+      psPort,
+      alex,
+      requireAll: {'sanctuary_reflections:$_reflectionId'},
+    );
+    if (!alexSynced.contains('sanctuary_reflections:$_reflectionId')) {
+      stderr.writeln(
+        'Alex authenticated /sync/stream did not receive the reflection.',
+      );
+      exitCode = 1;
+      return;
+    }
+    final alexDms = alexSynced
+        .where((entry) => entry.startsWith('direct_messages:'))
+        .toList();
+    if (alexDms.isNotEmpty) {
+      stderr.writeln(
+        'Alex authenticated /sync/stream leaked private messages: $alexDms',
+      );
       exitCode = 1;
       return;
     }
     stdout.writeln(
-      'powersync-roundtrip: one reflection row, replicated, private message hidden',
+      'powersync-roundtrip: one reflection row, synced to Alex, private message hidden',
     );
   } finally {
     gateway?.kill();
@@ -273,59 +300,102 @@ Future<String> _psql(
   return result.out;
 }
 
-Future<bool> _bucketHas(
-  String project,
-  Map<String, String> env,
-  String id,
-) async {
+Future<Set<String>> _waitForSync(
+  int psPort,
+  String token, {
+  required Set<String> requireAll,
+}) async {
   final deadline = DateTime.now().add(const Duration(minutes: 2));
+  var lastSeen = <String>{};
   while (DateTime.now().isBefore(deadline)) {
     try {
-      final found = await _psql(
-        project,
-        env,
-        "SELECT count(*) FROM powersync.bucket_data WHERE row_id = '$id'",
-        database: 'powersync_storage',
-      );
-      if (found.trim() != '0' && found.trim().isNotEmpty) return true;
-    } catch (_) {}
+      final seen = await _syncOnce(psPort, token);
+      lastSeen = seen;
+      if (requireAll.every(seen.contains)) return seen;
+    } catch (error) {
+      stderr.writeln('sync stream poll retry: $error');
+    }
     await Future<void>.delayed(const Duration(seconds: 2));
   }
-  return false;
+  return lastSeen;
 }
 
-Future<String> _bucketsFor(
-  String project,
-  Map<String, String> env,
-  String id,
-) async {
-  final deadline = DateTime.now().add(const Duration(minutes: 1));
-  while (DateTime.now().isBefore(deadline)) {
-    final names = await _psql(
-      project,
-      env,
-      "SELECT coalesce(string_agg(bucket_name, ','), '') FROM powersync.bucket_data WHERE row_id = '$id'",
-      database: 'powersync_storage',
-    );
-    if (names.trim().isNotEmpty) return names.trim();
-    await Future<void>.delayed(const Duration(seconds: 2));
+Future<Set<String>> _syncOnce(int psPort, String token) async {
+  final client = HttpClient();
+  try {
+    return await () async {
+      final request = await client.postUrl(
+        Uri.parse('http://127.0.0.1:$psPort/sync/stream'),
+      );
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/x-ndjson');
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      request.write(
+        jsonEncode({
+          'buckets': const <Object?>[],
+          'include_checksum': true,
+          'parameters': const <String, Object?>{},
+          'streams': const {
+            'include_defaults': true,
+            'subscriptions': <Object?>[],
+          },
+        }),
+      );
+      final response = await request.close();
+      if (response.statusCode != 200) {
+        final body = await response.transform(utf8.decoder).join();
+        throw StateError('sync/stream returned ${response.statusCode}: $body');
+      }
+      final synced = <String>{};
+      await for (final line
+          in response.transform(utf8.decoder).transform(const LineSplitter())) {
+        if (line.trim().isEmpty) continue;
+        final decoded = jsonDecode(line);
+        if (decoded is! Map) continue;
+        final batch = decoded['data'];
+        if (batch is Map) {
+          final rows = batch['data'];
+          if (rows is List) {
+            for (final entry in rows) {
+              if (entry is! Map) continue;
+              final type = entry['object_type']?.toString();
+              final id = entry['object_id']?.toString();
+              if (type == null || id == null) continue;
+              final key = '$type:$id';
+              if (entry['op'] == 'REMOVE') {
+                synced.remove(key);
+              } else {
+                synced.add(key);
+              }
+            }
+          }
+        }
+        if (decoded.containsKey('checkpoint_complete')) {
+          return synced;
+        }
+      }
+      throw StateError('sync/stream closed before checkpoint_complete');
+    }().timeout(const Duration(seconds: 15));
+  } finally {
+    client.close(force: true);
   }
-  return '';
 }
 
 Future<bool> _waitHttp(String url) async {
   final deadline = DateTime.now().add(const Duration(seconds: 30));
   while (DateTime.now().isBefore(deadline)) {
+    final client = HttpClient();
     try {
-      final client = HttpClient();
-      final request = await client.getUrl(Uri.parse(url));
-      final response = await request.close().timeout(
-        const Duration(seconds: 2),
-      );
-      await response.drain<void>();
-      client.close();
-      if (response.statusCode == 200) return true;
-    } catch (_) {}
+      return await () async {
+        final request = await client.getUrl(Uri.parse(url));
+        final response = await request.close();
+        await response.drain<void>();
+        return response.statusCode == 200;
+      }().timeout(const Duration(seconds: 2));
+    } catch (_) {
+    } finally {
+      client.close(force: true);
+    }
     await Future<void>.delayed(const Duration(milliseconds: 400));
   }
   return false;
@@ -334,14 +404,16 @@ Future<bool> _waitHttp(String url) async {
 Future<_Http> _post(String url, Map<String, Object?> body) async {
   final client = HttpClient();
   try {
-    final request = await client.postUrl(Uri.parse(url));
-    request.headers.contentType = ContentType.json;
-    request.write(jsonEncode(body));
-    final response = await request.close();
-    final text = await response.transform(utf8.decoder).join();
-    return _Http(response.statusCode, text);
+    return await () async {
+      final request = await client.postUrl(Uri.parse(url));
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode(body));
+      final response = await request.close();
+      final text = await response.transform(utf8.decoder).join();
+      return _Http(response.statusCode, text);
+    }().timeout(const Duration(seconds: 15));
   } finally {
-    client.close();
+    client.close(force: true);
   }
 }
 
@@ -352,15 +424,17 @@ Future<_Http> _putJson(
 ) async {
   final client = HttpClient();
   try {
-    final request = await client.putUrl(Uri.parse(url));
-    request.headers.contentType = ContentType.json;
-    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-    request.write(jsonEncode(body));
-    final response = await request.close();
-    final text = await response.transform(utf8.decoder).join();
-    return _Http(response.statusCode, text);
+    return await () async {
+      final request = await client.putUrl(Uri.parse(url));
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      request.write(jsonEncode(body));
+      final response = await request.close();
+      final text = await response.transform(utf8.decoder).join();
+      return _Http(response.statusCode, text);
+    }().timeout(const Duration(seconds: 15));
   } finally {
-    client.close();
+    client.close(force: true);
   }
 }
 
