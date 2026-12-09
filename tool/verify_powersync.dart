@@ -312,12 +312,22 @@ Future<Set<String>> _waitForSync(
       final seen = await _syncOnce(psPort, token);
       lastSeen = seen;
       if (requireAll.every(seen.contains)) return seen;
+    } on _AuthSyncException {
+      rethrow;
     } catch (error) {
       stderr.writeln('sync stream poll retry: $error');
     }
     await Future<void>.delayed(const Duration(seconds: 2));
   }
   return lastSeen;
+}
+
+class _AuthSyncException implements Exception {
+  const _AuthSyncException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 Future<Set<String>> _syncOnce(int psPort, String token) async {
@@ -344,7 +354,11 @@ Future<Set<String>> _syncOnce(int psPort, String token) async {
       final response = await request.close();
       if (response.statusCode != 200) {
         final body = await response.transform(utf8.decoder).join();
-        throw StateError('sync/stream returned ${response.statusCode}: $body');
+        final message = 'sync/stream returned ${response.statusCode}: $body';
+        if (response.statusCode == 401 || response.statusCode == 403) {
+          throw _AuthSyncException(message);
+        }
+        throw StateError(message);
       }
       final synced = <String>{};
       await for (final line
