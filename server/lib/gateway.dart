@@ -106,6 +106,22 @@ const _columns = {
   'direct_messages': ['id', 'sender_id', 'recipient_id', 'sender_name', 'body'],
 };
 
+const _requiredColumns = {
+  'sanctuary_spaces': ['slug', 'title', 'description', 'sort_order'],
+  'sanctuary_reflections': ['space_id', 'author_id', 'author_name', 'body'],
+  'sanctuary_comments': ['reflection_id', 'author_id', 'author_name', 'body'],
+  'direct_messages': ['sender_id', 'recipient_id', 'sender_name', 'body'],
+};
+
+/// Returns true when [values] includes every non-null column needed for insert.
+bool isFullRow(String table, Map<String, Object?> values) {
+  final required = _requiredColumns[table];
+  if (required == null) {
+    throw ArgumentError('unknown table');
+  }
+  return required.every((column) => values[column] != null);
+}
+
 /// Encodes [password] as `pbkdf2-sha256$iterations$salt$hash`.
 String encodePassword(
   String password, {
@@ -175,10 +191,16 @@ JwtClaims verifyJwt({
     sha256,
     _b64Decode(keyB64Url),
   ).convert(utf8.encode('${parts[0]}.${parts[1]}'));
-  if (!_fixedEquals(mac.bytes, _b64Decode(parts[2]))) {
+  final signature = _decodeTokenPart(parts[2]);
+  if (!_fixedEquals(mac.bytes, signature)) {
     throw const JwtException('badSignature');
   }
-  final payload = jsonDecode(utf8.decode(_b64Decode(parts[1])));
+  final Object? payload;
+  try {
+    payload = jsonDecode(utf8.decode(_decodeTokenPart(parts[1])));
+  } on FormatException {
+    throw const JwtException('malformed');
+  }
   if (payload is! Map) throw const JwtException('malformed');
   final exp = payload['exp'];
   final current =
@@ -225,6 +247,44 @@ INSERT INTO $table (id, ${names.join(', ')})
 VALUES (@id, ${holders.join(', ')})
 ON CONFLICT (id) DO UPDATE SET ${updates.join(', ')}$ownerGuard
 ''';
+  return CrudPlan(sql, parameters);
+}
+
+/// Builds a partial update preserving omitted NOT NULL columns.
+CrudPlan planPatch({
+  required String table,
+  required String id,
+  required String subject,
+  required Map<String, Object?> values,
+}) {
+  final columns = _columns[table];
+  if (columns == null) {
+    throw ArgumentError('unknown table');
+  }
+  final ownerColumn = _ownedBy[table];
+  if (ownerColumn != null &&
+      values.containsKey(ownerColumn) &&
+      values[ownerColumn] != subject) {
+    throw OwnershipException('$ownerColumn must match the caller');
+  }
+  final parameters = <String, Object?>{'id': id};
+  if (ownerColumn != null) {
+    parameters['subject'] = subject;
+  }
+  final sets = <String>[];
+  for (final column in columns) {
+    if (column == 'id' || column == ownerColumn) continue;
+    if (!values.containsKey(column)) continue;
+    parameters[column] = values[column];
+    sets.add('$column = @$column');
+  }
+  if (sets.isEmpty) {
+    throw ArgumentError('no fields to update');
+  }
+  final ownerGuard = ownerColumn == null
+      ? ''
+      : ' AND $table.$ownerColumn = @subject';
+  final sql = 'UPDATE $table SET ${sets.join(', ')} WHERE id = @id$ownerGuard';
   return CrudPlan(sql, parameters);
 }
 
@@ -342,6 +402,14 @@ List<int> _randomBytes(int length) {
 }
 
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
+
+List<int> _decodeTokenPart(String value) {
+  try {
+    return _b64Decode(value);
+  } on FormatException {
+    throw const JwtException('malformed');
+  }
+}
 
 List<int> _b64Decode(String value) {
   final normalized = value.padRight(
