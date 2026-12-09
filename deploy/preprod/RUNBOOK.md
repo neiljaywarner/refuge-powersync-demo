@@ -2,7 +2,7 @@
 
 This package is the isolated PowerSync preprod stack for refuge-vps. Apply it by hand, on the server, from `/opt/refuge-powersync-demo`. Nothing in this repository connects to the server.
 
-The live demo stays in `/opt/refuge-demo`. Never run `git pull` inside `/opt/refuge-demo`. Never overwrite `/opt/refuge-demo/infra/Caddyfile` or `/opt/refuge-demo/infra/powersync/sync-config.yaml`. Append the Caddy snippet, or roll it back from the backup. Leave the demo sync config file untouched.
+The live demo stays in `/opt/refuge-demo`. Never run `git pull` inside `/opt/refuge-demo`. Never overwrite `/opt/refuge-demo/infra/Caddyfile` or `/opt/refuge-demo/infra/powersync/sync-config.yaml`. Append or insert only the scoped route snippet, or roll it back from the backup. Leave the demo sync config file untouched.
 
 M2 owns `infra/powersync/service.yaml`, `infra/powersync/sync-config.yaml`, `infra/postgres/01-init.sql`, and the gateway image. This directory only mounts those paths and names the image `refuge-powersync-gateway:m2`. Do not copy a second copy of those files into `deploy/preprod/`.
 
@@ -24,7 +24,23 @@ No host ports are published. Caddy reaches the new containers only after it is a
 
 `belong-qa.refugesite.com` already has one DNS A record and an existing site block. Do not add a second A record for that name. Do not append a second site block for it. Use it only by importing `refuge_ps_live_routes` inside the block that is already there, and only when those paths are free.
 
-`bemademo.refugesite.com` is the new hostname. If it does not already resolve to this VPS, add one A record for that name only, aimed at the same IPv4 address `belong-qa` already uses. Do not promote `belong-qa` to production.
+`bemademo.refugesite.com` is the target hostname for the snippet. If it does not already resolve to this VPS, add one A record for that name only, aimed at the same IPv4 address `belong-qa` already uses. Do not promote `belong-qa` to production.
+
+## Prerequisites and known gaps (Phase 1, Dec 2026)
+
+These notes record a read-only check on `refuge-vps` and the git tree on `main`. They do not change compose behavior.
+
+**Repository on `main` (`e3be8d15`, M1a + M1b + `deploy/preprod/` from `#9`).** The preprod compose file mounts `infra/powersync/*`, `infra/postgres/01-init.sql`, and image `refuge-powersync-gateway:m2` built from `server/Dockerfile`. Those M2 paths are pending landing via the clean M2 replacement PR (`#10` was conflicted and missed `server/Dockerfile` at Phase 1 handoff). No single merged commit satisfies every `test -f` in the next section until M2 lands with `server/Dockerfile`. Record the checked-out commit SHA before running `compose up`.
+
+**Server checkout.** Phase 1 found **no** `/opt/refuge-powersync-demo` directory on the VPS. Create a separate clone there. Never `git pull` inside `/opt/refuge-demo`.
+
+**Caddy / `bemademo`.** The live `/opt/refuge-demo/infra/Caddyfile` already defines `bemademo.refugesite.com` (an SPA site block observed in Phase 1). Do **not** append `Caddyfile.snippet` when `bemademo.refugesite.com` is already present, because a duplicate site block fails validation. Use **Path A** (`belong-qa.refugesite.com` snippet import) or stop for explicit owner approval to replace or retire the existing `bemademo.refugesite.com` block before running **Path B**.
+
+**Demo baseline consistency.** Phase 1 observed `https://demo.refugesite.com/` returning `200` and `https://demo.refugesite.com/sync/stream` returning **`404`**, not `401`. Treat `404` on `/sync/stream` as an unchanged baseline check rather than a healthy unauthenticated PowerSync `401`. If `401` is required, repair demo `/sync/stream` routing before any Caddy edit and record that new pre-edit baseline first. After reload or rollback, checks must match the pre-edit values you recorded.
+
+**Serverpod track (ADR 0006).** The Serverpod gateway replacement lives under `serverpod/` with a separate Dockerfile and compose project (`refuge_ps_serverpod`). Do not mix projects into `refuge_ps_live` without an explicit owner decision.
+
+Repo status hub: `status.md` at the repository root.
 
 ## Before you change Caddy
 
@@ -74,7 +90,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://demo.refugesite.com/sync/strea
 curl -sS -D - -o /dev/null https://belong-qa.refugesite.com/ | head -n 1
 ```
 
-Expect `200` for `https://demo.refugesite.com/` and `401` for `https://demo.refugesite.com/sync/stream`. `belong-qa` should stay `200` with the belong-beta page when you do not edit that site block.
+Expect `200` for `https://demo.refugesite.com/`. For `https://demo.refugesite.com/sync/stream`, record the actual live code as your baseline (Phase 1 observed `404`, which is an unchanged baseline check rather than a healthy unauthenticated PowerSync `401`; if `401` is required, fix demo routing before editing Caddy and re-record `401` as baseline). Never use `curl -f` for `/sync/stream` once `401` is active. `belong-qa.refugesite.com` should stay `200` when you do not alter its existing handlers.
 
 ## Apply
 
@@ -89,7 +105,7 @@ docker compose \
   up -d
 ```
 
-2. Wait until Postgres and PowerSync are healthy. The gateway image is built from the M2 server, and that checkout does not define an image, so do not assume it contains a shell or an HTTP client. Do not exec into `refuge_ps_live_gateway`. Probe it from `refuge_ps_live_net` with a separate curl image:
+2. Wait until Postgres and PowerSync are healthy. The gateway image is built from the M2 server, and that checkout does not define an image, so do not assume it contains a shell or an HTTP client. Do not probe inside `refuge_ps_live_gateway` with a shell or `docker exec`. Probe it from `refuge_ps_live_net` with a separate curl image:
 
 ```bash
 docker inspect --format '{{.Name}} {{.State.Health.Status}}' \
@@ -103,34 +119,37 @@ docker run --rm --network refuge_ps_live_net curlimages/curl:8.11.1 \
 
 PowerSync liveness should print `200`. The gateway probe should print a small JSON body with status ok. If either command fails, stop here. Do not edit Caddy.
 
-3. Attach only the Caddy container to the new network. Do not attach the demo Postgres container or the demo PowerSync container.
+3. Attach only the Caddy container to the new network. Do not attach the demo Postgres container or the demo PowerSync container:
 
 ```bash
 docker network connect refuge_ps_live_net "$CADDY_CONTAINER"
 ```
 
-4. Back up the live Caddyfile, then append. The `cp` target is a new backup file. The live file is only extended.
+4. Back up `/opt/refuge-demo/infra/Caddyfile` (`cp -a` to a timestamped `.bak.<ts>` file), then follow **exactly one** hostname path:
 
 ```bash
 ts=$(date +%Y%m%d%H%M%S)
 cp -a /opt/refuge-demo/infra/Caddyfile \
   "/opt/refuge-demo/infra/Caddyfile.bak.${ts}"
+```
+
+- **Path A — `belong-qa.refugesite.com` (do NOT append `Caddyfile.snippet`):**
+  1. Insert **only** the `(refuge_ps_live_routes)` snippet definition at the top of `/opt/refuge-demo/infra/Caddyfile`, **before every site block**. Caddy evaluates `import` in file order, so placing `import` before the definition fails validation.
+  2. Inside the existing `belong-qa.refugesite.com` block, after the handlers that already serve belong-beta, add `import refuge_ps_live_routes`.
+  3. Do not append `deploy/preprod/Caddyfile.snippet`, do not add a second `belong-qa.refugesite.com` block, and do not add `bemademo.refugesite.com`.
+
+- **Path B — `bemademo.refugesite.com` (append snippet ONLY when no `bemademo.refugesite.com` block exists):**
+  1. Check `/opt/refuge-demo/infra/Caddyfile` first (`grep -n 'bemademo.refugesite.com' /opt/refuge-demo/infra/Caddyfile`).
+  2. **If a `bemademo.refugesite.com` site block already exists (observed in Phase 1), STOP.** Do not run the append below; get explicit owner approval to replace or retire the existing `bemademo.refugesite.com` block first.
+  3. Only when no `bemademo.refugesite.com` site block exists, append the snippet (in which `(refuge_ps_live_routes)` stands above the site block):
+
+```bash
 printf '\n' >> /opt/refuge-demo/infra/Caddyfile
 cat /opt/refuge-powersync-demo/deploy/preprod/Caddyfile.snippet \
   >> /opt/refuge-demo/infra/Caddyfile
 ```
 
-Appending the whole snippet is the path for `bemademo.refugesite.com`. In that file, `(refuge_ps_live_routes)` already stands above the site block.
-
-If you are not serving `bemademo.refugesite.com`, do not append the snippet below the existing site and then import it from inside that site. Caddy reads `import` in file order. An import that appears before the definition is treated as a file name, and validation fails.
-
-Put the definition first:
-
-1. Insert only the `(refuge_ps_live_routes)` block at the top of `/opt/refuge-demo/infra/Caddyfile`, before every site block.
-2. Inside the existing `belong-qa.refugesite.com` block, after the handlers that already serve belong-beta, add `import refuge_ps_live_routes`.
-3. Do not add a second `belong-qa.refugesite.com` block. Do not append the `bemademo.refugesite.com` site block.
-
-5. Validate the on-disk file before reload. Mount the directory that holds any files the live Caddyfile imports. If this command fails, restore the backup (see Rollback) and do not reload.
+5. Validate the on-disk file before reload. Mount the directory that holds any files the live Caddyfile imports. If this command fails, restore the backup (see Rollback) and do not reload:
 
 ```bash
 docker run --rm \
@@ -146,7 +165,7 @@ docker exec "$CADDY_CONTAINER" \
   caddy validate --config "$CADDY_CONFIG" --adapter caddyfile
 ```
 
-6. Reload Caddy. Reload keeps the other sites up. Do not replace this with a recreate of the demo compose project.
+6. Reload Caddy. Reload keeps the other sites up. Do not replace this with a recreate of the demo compose project:
 
 ```bash
 docker exec "$CADDY_CONTAINER" \
@@ -155,7 +174,7 @@ docker exec "$CADDY_CONTAINER" \
 
 ## After reload
 
-Run the demo checks again. They must match the numbers you wrote down. `https://demo.refugesite.com/` stays `200`. `https://demo.refugesite.com/sync/stream` stays `401`. Do not use `curl -f` for the stream check: `401` is the healthy unauthenticated answer, and `-f` would treat it as a failure.
+Run the demo checks again. Every answer must match the pre-edit baseline you wrote down before modifying Caddy: `https://demo.refugesite.com/` stays `200`, and `https://demo.refugesite.com/sync/stream` stays at your recorded baseline (`404` in Phase 1 as an unchanged baseline, or `401` only if demo routing was repaired prior to this run). Do not use `curl -f` for `/sync/stream` when expecting `401`.
 
 ```bash
 curl -sS -D - -o /dev/null https://demo.refugesite.com/ | head -n 1
@@ -163,22 +182,22 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://demo.refugesite.com/sync/strea
 curl -sS -D - -o /dev/null https://belong-qa.refugesite.com/ | head -n 1
 ```
 
-If `belong-qa` was not edited, it still returns `200`. If you imported the routes into that existing block, `https://belong-qa.refugesite.com/` must still return `200`, and `https://belong-qa.refugesite.com/healthz` should reach the new gateway.
+If `belong-qa` was not edited, it still returns `200`. If you imported the routes into that existing block under **Path A**, `https://belong-qa.refugesite.com/` must still return `200`, and `https://belong-qa.refugesite.com/healthz` should reach the new gateway.
 
-For the new hostname, after its A record resolves to this VPS:
+For `bemademo.refugesite.com` under **Path B**, after its A record resolves and routes to this stack:
 
 ```bash
 curl -fsS https://bemademo.refugesite.com/healthz
 curl -sS -o /dev/null -w '%{http_code}\n' https://bemademo.refugesite.com/probes/liveness
 ```
 
-`/healthz` should succeed. `/probes/liveness` should be `200`. A request to `https://bemademo.refugesite.com/sync/stream` without a token should be rejected by PowerSync (not served by the demo stack).
+`/healthz` should succeed. `/probes/liveness` should be `200`. A request to `https://bemademo.refugesite.com/sync/stream` without a token should be rejected by PowerSync with `401` (not served by the demo stack).
 
-If any demo check differs from the baseline, roll Caddy back before debugging the new stack.
+If any demo check differs from the recorded baseline, roll Caddy back before debugging the new stack.
 
 ## Rollback
 
-1. Put the backup back. Use the timestamp from the apply step.
+1. Put the backup back. Use the timestamp from the apply step:
 
 ```bash
 cp -a "/opt/refuge-demo/infra/Caddyfile.bak.${ts}" \
@@ -191,9 +210,9 @@ docker exec "$CADDY_CONTAINER" \
   caddy reload --config "$CADDY_CONFIG" --adapter caddyfile
 ```
 
-2. Repeat the demo checks. `https://demo.refugesite.com/` is `200`. `https://demo.refugesite.com/sync/stream` is `401`.
+2. Repeat the demo checks: `https://demo.refugesite.com/` returns `200`, and `https://demo.refugesite.com/sync/stream` matches your recorded pre-edit baseline (`404` as observed in Phase 1, or `401` if demo routing had been repaired beforehand).
 
-3. Stop only this project. Omit `-v` so `refuge_ps_live_pgdata` is kept. Add `-v` only when you mean to delete that volume.
+3. Stop only this project. Omit `-v` so `refuge_ps_live_pgdata` is kept. Add `-v` only when you mean to delete that volume:
 
 ```bash
 cd /opt/refuge-powersync-demo
