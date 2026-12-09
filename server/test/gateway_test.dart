@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:refuge_powersync_gateway/gateway.dart';
@@ -30,6 +31,14 @@ void main() {
     expect(claims.subject, 'maya');
     expect(claims.audience, 'powersync');
     final parts = token.split('.');
+    final decodedPayload =
+        jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))))
+            as Map;
+    expect(decodedPayload['iat'], isA<int>());
+    expect(
+      decodedPayload['exp'] as int,
+      greaterThan(decodedPayload['iat'] as int),
+    );
     final tampered = '${parts[0]}.${parts[1]}.aaaa';
     expect(
       () => verifyJwt(token: tampered, keyB64Url: key),

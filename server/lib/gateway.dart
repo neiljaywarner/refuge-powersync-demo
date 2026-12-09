@@ -167,6 +167,7 @@ String signJwt({
   final payload = _b64Json({
     'sub': subject,
     'aud': 'powersync',
+    'iat': issued.millisecondsSinceEpoch ~/ 1000,
     'exp': issued.add(ttl).millisecondsSinceEpoch ~/ 1000,
   });
   final signingInput = '$header.$payload';
@@ -202,6 +203,8 @@ JwtClaims verifyJwt({
     throw const JwtException('malformed');
   }
   if (payload is! Map) throw const JwtException('malformed');
+  final iat = payload['iat'];
+  if (iat is! int) throw const JwtException('missingIat');
   final exp = payload['exp'];
   final current =
       (now ?? DateTime.now().toUtc()).millisecondsSinceEpoch ~/ 1000;
