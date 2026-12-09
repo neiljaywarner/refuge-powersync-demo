@@ -46,7 +46,7 @@
 | Serverpod stack (`#52`–`#56` draft split, `#35`–`#38`) | inherits `main` | target via `#33` | `serverpod/refuge_ps_server/Dockerfile` *(compose `refuge_ps_serverpod`)* | `#52`–`#56` all CI green after `- serverpod/**` + `name: refuge_ps_workspace` |
 
 **Blockers before VPS apply:**
-1. **Checkout ref:** Land M2 + `server/Dockerfile` (or explicit Serverpod `refuge_ps_serverpod` preprod compose under `#29`) before cloning `/opt/refuge-powersync-demo`.
+1. **Checkout ref for `refuge_ps_live`:** Land M2 + `server/Dockerfile` before cloning `/opt/refuge-powersync-demo`. *(The Serverpod `refuge_ps_serverpod` track uses its own compose project & runbook tracked separately in `#29`, not `deploy/preprod/RUNBOOK.md`.)*
 2. **Caddy strategy:** Use RUNBOOK **Path A** (`belong-qa` import after inserting `(refuge_ps_live_routes)` before every site block), or obtain explicit owner approval to replace/retire the existing `bemademo.refugesite.com` block before **Path B**.
 3. **Baseline check alignment:** Record and compare against live `404` on `/sync/stream` (unless demo routing is fixed beforehand and `401` is recorded pre-edit).
 
