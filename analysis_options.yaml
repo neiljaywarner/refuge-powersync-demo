@@ -5,3 +5,4 @@ analyzer:
     - build/**
     - server/**
     - serverpod/**
+    - web/**
