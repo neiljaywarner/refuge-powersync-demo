@@ -54,6 +54,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        key: const ValueKey('no-metrics'),
         home: Builder(
           builder: (context) {
             expect(() => RefugeMetrics.of(context), throwsStateError);
