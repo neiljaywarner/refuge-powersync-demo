@@ -5,6 +5,8 @@ Index for the public MIT PowerSync demo.
 ## Read first
 
 - [README](../../README.md) — how to resolve packages and which proofs exist
+- [Theme Tokens (Art, Product, Business & Technical)](./Theme-Tokens.md) — why `RefugeMetrics` & `SensoryMode` exist for visual craft, sensory safety, white-labeling, and Flutter `ThemeExtension`
+- [Proposed Offer & JSON Exporter (`refuge-demo`)](https://github.com/neiljaywarner/refuge-demo/blob/main/docs/wiki/Proposed-Offer-and-JSON-Exporter.md) — single-source `$49/mo (proposed)` & `Coming soon` contract shared across Dart and web
 - [Glossary](../../GLOSSARY.md) — Sanctuary, Edition 3, DeterministicId, personas
 - [Status](../../status.md) — grade, what is actually done, what is blocked
 - [Agent notes](../../AGENTS.md) — file cap, no Mongo, no Supabase, no production Caddy edits
@@ -16,6 +18,9 @@ Index for the public MIT PowerSync demo.
 3. [Forgejo hosted pub consumption](../adr/0003-forgejo-private-pub-consumption.md)
 4. [Deterministic client ids (#977)](../adr/0004-deterministic-id-offline-idempotency.md)
 5. [Pure-Dart auth/CRUD gateway and Dart-first proofs](../adr/0005-dart-first-tooling-and-bdd-verification.md)
+6. [Parallel Serverpod backend](../adr/0006-parallel-serverpod-backend.md)
+7. [Feature module configuration](../adr/0007-feature-module-config.md)
+8. [Demo screens take their paint from theme tokens](../adr/0008-theme-tokens.md)
 
 ## Milestones
 
