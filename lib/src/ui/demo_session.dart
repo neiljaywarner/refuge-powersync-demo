@@ -186,13 +186,16 @@ class DemoSession {
   }
 }
 
-/// Clock used for the minute bucket. Tests override it.
-final demoClockProvider = Provider<DateTime>((ref) => DateTime.now().toUtc());
+/// Optional fixed clock override for tests. When null, each post reads
+/// [DateTime.now] in UTC so minute buckets never go stale across a session.
+final demoClockProvider = Provider<DateTime?>((ref) => null);
 
 /// Mutates [DemoSession] and records gateway writes for enabled tables only.
 class DemoSessionNotifier extends Notifier<DemoSession> {
   @override
   DemoSession build() => DemoSession.initial;
+
+  DateTime _nowUtc() => ref.read(demoClockProvider) ?? DateTime.now().toUtc();
 
   /// Selects Maya, Alex, or Jordan.
   void selectPersona(String id) {
@@ -220,7 +223,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       authorId: author.id,
       parentOrSpaceId: 'space-notes',
       body: body,
-      at: ref.read(demoClockProvider),
+      at: _nowUtc(),
     );
     final note = ReflectionNote(
       id: id,
@@ -254,14 +257,20 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     if (!config.showsComments || state.reflections.isEmpty) return;
     if (!config.syncTables.contains(table)) return;
     final reflection = state.reflections.last;
-    final parent = state.comments.isEmpty ? null : state.comments.last.id;
+    String? parent;
+    for (final comment in state.comments.reversed) {
+      if (comment.reflectionId == reflection.id) {
+        parent = comment.id;
+        break;
+      }
+    }
     final author = state.persona;
     const body = 'A nested reply';
     final id = deterministicId(
       authorId: author.id,
       parentOrSpaceId: parent ?? reflection.id,
       body: body,
-      at: ref.read(demoClockProvider),
+      at: _nowUtc(),
     );
     final note = CommentNote(
       id: id,
@@ -296,18 +305,20 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     final config = ref.read(featureConfigProvider);
     if (!config.messagesEnabled || !config.syncTables.contains(table)) return;
     final author = state.persona;
-    final recipient = author.id == 'alex' ? 'maya' : 'alex';
-    const body = 'Hello Alex';
+    final recipient = author.id == 'alex'
+        ? demoPeople.firstWhere((person) => person.id == 'maya')
+        : demoPeople.firstWhere((person) => person.id == 'alex');
+    final body = 'Hello ${recipient.label}';
     final id = deterministicId(
       authorId: author.id,
-      parentOrSpaceId: recipient,
+      parentOrSpaceId: recipient.id,
       body: body,
-      at: ref.read(demoClockProvider),
+      at: _nowUtc(),
     );
     final note = DirectNote(
       id: id,
       senderId: author.id,
-      recipientId: recipient,
+      recipientId: recipient.id,
       body: body,
     );
     _put(
@@ -316,7 +327,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       id: id,
       data: {
         'sender_id': author.id,
-        'recipient_id': recipient,
+        'recipient_id': recipient.id,
         'sender_name': author.label,
         'body': body,
       },
