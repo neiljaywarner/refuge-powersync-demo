@@ -93,11 +93,43 @@ void main() {
     expect(session.messages, hasLength(2));
     expect(session.messages.first.body, 'Hello Alex');
     expect(session.messages.last.recipientId, 'maya');
+    expect(session.messages.last.body, 'Hello Maya');
     expect(
       session.crud.where((entry) => entry.table == 'direct_messages'),
       hasLength(2),
     );
   });
+
+  test(
+    'replies stay scoped per reflection and default clock advances live',
+    () {
+      final scope = container(FeatureConfig.communityOnly);
+      addTearDown(scope.dispose);
+      final notifier = scope.read(demoSessionProvider.notifier);
+      notifier.postReflection('First reflection');
+      notifier.addReply();
+      notifier.postReflection('Second reflection');
+      notifier.addReply();
+
+      final session = scope.read(demoSessionProvider);
+      expect(session.reflections, hasLength(2));
+      expect(session.comments, hasLength(2));
+      expect(session.comments.last.reflectionId, session.reflections.last.id);
+      expect(session.comments.last.parentCommentId, isNull);
+
+      final unoverridden = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+        ],
+      );
+      addTearDown(unoverridden.dispose);
+      expect(unoverridden.read(demoClockProvider), isNull);
+      unoverridden
+          .read(demoSessionProvider.notifier)
+          .postReflection('Live note');
+      expect(unoverridden.read(demoSessionProvider).reflections, hasLength(1));
+    },
+  );
 
   test('messages stay off when the module is off', () {
     final scope = container(FeatureConfig.communityWithoutDirectMessages);
