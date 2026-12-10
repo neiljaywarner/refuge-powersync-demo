@@ -9,7 +9,10 @@ Public MIT Sanctuary demo. It is a separate repository from
 (club UI verticals), and
 [`neiljaywarner/refuge`](https://github.com/neiljaywarner/refuge)
 (the production Belong app), and must not write those repositories' configs
-or deploy targets.
+or deploy targets. See
+[`refuge-demo` repo map](https://github.com/neiljaywarner/refuge-demo/blob/main/repositories.md)
+(or [`refuge-demo#122`](https://github.com/neiljaywarner/refuge-demo/issues/122))
+for how the repositories relate.
 
 ## Architecture
 
@@ -55,7 +58,7 @@ flow and is not claimed passed unless that command was run.
 
 ## Layout
 
-- `docs/adr/` decisions 0001–0007 (including `0006` Serverpod migration and `0007` typed feature config)
+- `docs/adr/` decisions 0001–0008 (including `0006` Serverpod migration, `0007` typed feature config, and `0008` theme tokens)
 - `docs/wiki/Home.md` index
 - `GLOSSARY.md` terms
 - `status.md` current grade and the next three mini-milestones
