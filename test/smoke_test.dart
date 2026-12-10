@@ -1,16 +1,19 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../tool/ci_guard.dart';
 
 void main() {
-  testWidgets('shell renders the shared sanctuary header', (tester) async {
-    await tester.pumpWidget(const RefugePowerSyncDemoApp());
+  testWidgets('shell renders the shared space header', (tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(child: RefugePowerSyncDemoApp()),
+    );
     expect(find.text('Text & Context Study Group'), findsOneWidget);
-    expect(find.text('Sanctuary'), findsOneWidget);
+    expect(find.text('Notes'), findsOneWidget);
     expect(find.byType(LiveSyncStatusChip), findsOneWidget);
     expect(find.byType(SanctuarySpaceHeader), findsOneWidget);
   });
