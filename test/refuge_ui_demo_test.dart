@@ -124,7 +124,9 @@ void main() {
 
   testWidgets('send a message shows the note', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
-    await tester.tap(find.text('Send a message'));
+    final sendButton = find.text('Send a message');
+    await tester.ensureVisible(sendButton);
+    await tester.tap(sendButton);
     await tester.pump();
     expect(find.text('Hello Alex'), findsOneWidget);
     expect(find.text('PUT direct_messages'), findsOneWidget);
