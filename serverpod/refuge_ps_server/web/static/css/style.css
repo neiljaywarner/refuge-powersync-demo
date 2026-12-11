@@ -41,11 +41,9 @@ hr {
 
 .content {
     min-width: 300px;
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    -webkit-transform: translate(-50%, -50%);
-    transform: translate(-50%, -50%);
+    width: 100%;
+    max-width: 560px;
+    margin: 2rem auto;
     background-color: white;
     border-radius: 8px;
     padding: 16px;

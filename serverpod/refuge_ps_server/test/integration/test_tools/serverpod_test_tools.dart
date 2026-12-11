@@ -26,10 +26,10 @@ export 'package:serverpod_test/serverpod_test_public_exports.dart';
 /// `sessionBuilder` is used to build a `Session` object that represents the server state during an endpoint call and is used to set up scenarios.
 /// `endpoints` contains all your Serverpod endpoints and lets you call them:
 /// ```dart
-/// withServerpod('Given Example endpoint', (sessionBuilder, endpoints) {
+/// withServerpod('Given Greeting endpoint', (sessionBuilder, endpoints) {
 ///   test('when calling `hello` then should return greeting', () async {
-///     final greeting = await endpoints.example.hello(sessionBuilder, 'Michael');
-///     expect(greeting, 'Hello Michael');
+///     final greeting = await endpoints.greeting.hello(sessionBuilder, 'Michael');
+///     expect(greeting.message, 'Hello Michael');
 ///   });
 /// });
 /// ```
