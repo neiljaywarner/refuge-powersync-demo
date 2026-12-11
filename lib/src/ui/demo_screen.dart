@@ -27,6 +27,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
         ? SensoryMode.sage
         : SensoryMode.contrast;
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
+    final tab = ref.watch(belongTabProvider);
+    final unread = ref.watch(unreadNotificationCountProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -76,6 +78,14 @@ class RefugeDemoScreen extends HookConsumerWidget {
             ),
             metrics.gapBox,
             const ModuleRail(),
+            if (tab == BelongTab.notifications) ...[
+              metrics.gapBox,
+              EmptyStateCard(
+                icon: Icons.notifications_none_rounded,
+                title: unread == 0 ? 'No notifications yet' : '$unread unread',
+                message: 'This demo keeps the count on the device.',
+              ),
+            ],
             metrics.gapBox,
             Text(
               'Writing as ${session.persona.label}',

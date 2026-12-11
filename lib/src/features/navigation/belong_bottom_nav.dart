@@ -37,10 +37,13 @@ List<BelongTab> belongTabsFor(FeatureConfig config) => [
 /// Which Belong tab is selected.
 final belongTabProvider = StateProvider<BelongTab>((ref) => BelongTab.home);
 
+/// Unread notifications kept on this device. Zero draws no badge.
+final unreadNotificationCountProvider = StateProvider<int>((ref) => 0);
+
 /// Four-tab bar matching production Belong. Paint follows the theme.
 ///
-/// This slice only stores the selected tab. The Home feed stays on screen.
-/// Notifications, Messages, and Search panels land in later slices.
+/// The selected tab is stored here. Notifications shows a local empty state.
+/// Messages and Search panels land in later slices.
 class BelongBottomNav extends ConsumerWidget {
   /// Creates the bar.
   const BelongBottomNav({super.key});
@@ -50,6 +53,7 @@ class BelongBottomNav extends ConsumerWidget {
     final tabs = belongTabsFor(ref.watch(featureConfigProvider));
     final chosen = ref.watch(belongTabProvider);
     final current = tabs.contains(chosen) ? chosen : BelongTab.home;
+    final unread = ref.watch(unreadNotificationCountProvider);
     final theme = Theme.of(context);
 
     return Material(
@@ -68,6 +72,7 @@ class BelongBottomNav extends ConsumerWidget {
                   child: _NavTab(
                     tab: tab,
                     selected: tab == current,
+                    unread: tab == BelongTab.notifications ? unread : 0,
                     onTap: () {
                       ref.read(belongTabProvider.notifier).state = tab;
                     },
@@ -85,11 +90,13 @@ class _NavTab extends StatelessWidget {
   const _NavTab({
     required this.tab,
     required this.selected,
+    required this.unread,
     required this.onTap,
   });
 
   final BelongTab tab;
   final bool selected;
+  final int unread;
   final VoidCallback onTap;
 
   @override
@@ -98,6 +105,17 @@ class _NavTab extends StatelessWidget {
     final color = selected
         ? theme.colorScheme.primary
         : theme.textTheme.bodyMedium?.color;
+    final label = Text(
+      tab.label,
+      key: Key('bottom_nav_label_${tab.name}'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+        color: color,
+      ),
+    );
     return Semantics(
       key: Key('bottom_nav_tab_${tab.name}'),
       button: true,
@@ -110,17 +128,13 @@ class _NavTab extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           child: Center(
             heightFactor: 1,
-            child: Text(
-              tab.label,
-              key: Key('bottom_nav_label_${tab.name}'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.bold : FontWeight.w600,
-                color: color,
-              ),
-            ),
+            child: unread > 0
+                ? Badge.count(
+                    key: const Key('bottom_nav_notifications_badge'),
+                    count: unread,
+                    child: label,
+                  )
+                : label,
           ),
         ),
       ),
