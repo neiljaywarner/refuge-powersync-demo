@@ -38,6 +38,9 @@ List<BelongTab> belongTabsFor(FeatureConfig config) => [
 final belongTabProvider = StateProvider<BelongTab>((ref) => BelongTab.home);
 
 /// Four-tab bar matching production Belong. Paint follows the theme.
+///
+/// This slice only stores the selected tab. The Home feed stays on screen.
+/// Notifications, Messages, and Search panels land in later slices.
 class BelongBottomNav extends ConsumerWidget {
   /// Creates the bar.
   const BelongBottomNav({super.key});
@@ -106,6 +109,7 @@ class _NavTab extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Center(
+            heightFactor: 1,
             child: Text(
               tab.label,
               key: Key('bottom_nav_label_${tab.name}'),

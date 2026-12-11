@@ -48,6 +48,19 @@ void main() {
     expect(semantics.hasFlag(SemanticsFlag.isSelected), isTrue);
   });
 
+  testWidgets('the bar stays a short strip and the body keeps height', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app(FeatureConfig.communityOnly));
+
+    final navHeight = tester
+        .getSize(find.byKey(const Key('belong_bottom_nav')))
+        .height;
+    final scaffoldHeight = tester.getSize(find.byType(Scaffold)).height;
+    expect(navHeight, lessThan(scaffoldHeight / 2));
+    expect(find.text('Sync inspector'), findsOneWidget);
+  });
+
   testWidgets('courses only hides the Messages tab', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.coursesOnly));
 
