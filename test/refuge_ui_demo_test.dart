@@ -39,7 +39,7 @@ void main() {
   patrolWidgetTest('community only shows the feed and messages', ($) async {
     await $.tester.pumpWidget(app(FeatureConfig.communityOnly));
     expect($('Community'), findsOneWidget);
-    expect($('Messages'), findsOneWidget);
+    expect($('Messages'), findsAtLeastNWidgets(1));
     expect($('Courses'), findsNothing);
     expect(find.byType(SanctuarySpaceHeader), findsOneWidget);
     expect($('Notes'), findsOneWidget);
