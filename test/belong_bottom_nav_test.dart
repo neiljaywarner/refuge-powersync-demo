@@ -42,10 +42,14 @@ void main() {
     await tester.tap(find.byKey(const Key('bottom_nav_tab_search')));
     await tester.pump();
 
-    final semantics = tester.getSemantics(
-      find.byKey(const Key('bottom_nav_tab_search')),
+    final search = tester.widget<Text>(
+      find.byKey(const Key('bottom_nav_label_search')),
     );
-    expect(semantics.hasFlag(SemanticsFlag.isSelected), isTrue);
+    final home = tester.widget<Text>(
+      find.byKey(const Key('bottom_nav_label_home')),
+    );
+    expect(search.style?.fontWeight, FontWeight.bold);
+    expect(home.style?.fontWeight, FontWeight.w600);
   });
 
   testWidgets('the bar stays a short strip and the body keeps height', (
