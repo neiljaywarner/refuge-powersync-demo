@@ -7,6 +7,7 @@ import 'package:refuge_ui/refuge_ui.dart';
 
 import '../features/feature_config.dart';
 import '../features/module_rail.dart';
+import '../features/navigation/belong_bottom_nav.dart';
 import 'demo_session.dart';
 import 'refuge_theme.dart';
 
@@ -157,6 +158,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
           ],
         ),
       ),
+      bottomNavigationBar: const BelongBottomNav(),
     );
   }
 }

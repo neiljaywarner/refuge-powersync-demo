@@ -1,0 +1,129 @@
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import '../feature_config.dart';
+
+/// Belong's primary tabs. Messages is omitted when direct messages are off.
+enum BelongTab {
+  /// Home feed.
+  home('Home'),
+
+  /// Notifications.
+  notifications('Notifications'),
+
+  /// Direct messages.
+  messages('Messages'),
+
+  /// Community search.
+  search('Search');
+
+  /// Creates a tab with its visible [label].
+  const BelongTab(this.label);
+
+  /// Short label drawn in the bar.
+  final String label;
+}
+
+/// Tabs visible for [config], in bar order.
+List<BelongTab> belongTabsFor(FeatureConfig config) => [
+  BelongTab.home,
+  BelongTab.notifications,
+  if (config.messagesEnabled) BelongTab.messages,
+  BelongTab.search,
+];
+
+/// Which Belong tab is selected.
+final belongTabProvider = StateProvider<BelongTab>((ref) => BelongTab.home);
+
+/// Four-tab bar matching production Belong. Paint follows the theme.
+///
+/// This slice only stores the selected tab. The Home feed stays on screen.
+/// Notifications, Messages, and Search panels land in later slices.
+class BelongBottomNav extends ConsumerWidget {
+  /// Creates the bar.
+  const BelongBottomNav({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tabs = belongTabsFor(ref.watch(featureConfigProvider));
+    final chosen = ref.watch(belongTabProvider);
+    final current = tabs.contains(chosen) ? chosen : BelongTab.home;
+    final theme = Theme.of(context);
+
+    return Material(
+      key: const Key('belong_bottom_nav'),
+      color: theme.scaffoldBackgroundColor,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: theme.colorScheme.primary)),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Row(
+            children: [
+              for (final tab in tabs)
+                Expanded(
+                  child: _NavTab(
+                    tab: tab,
+                    selected: tab == current,
+                    onTap: () {
+                      ref.read(belongTabProvider.notifier).state = tab;
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavTab extends StatelessWidget {
+  const _NavTab({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final BelongTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = selected
+        ? theme.colorScheme.primary
+        : theme.textTheme.bodyMedium?.color;
+    return Semantics(
+      key: Key('bottom_nav_tab_${tab.name}'),
+      button: true,
+      selected: selected,
+      container: true,
+      label: '${tab.label} tab',
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Center(
+            heightFactor: 1,
+            child: Text(
+              tab.label,
+              key: Key('bottom_nav_label_${tab.name}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
