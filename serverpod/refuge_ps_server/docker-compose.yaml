@@ -3,7 +3,7 @@ services:
   postgres:
     image: ghcr.io/serverpod/postgres:16
     ports:
-      - "8090:5432"
+      - "127.0.0.1:8090:5432"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: refuge_ps
@@ -16,7 +16,7 @@ services:
   postgres_test:
     image: ghcr.io/serverpod/postgres:16
     ports:
-      - "9090:5432"
+      - "127.0.0.1:9090:5432"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: refuge_ps_test
