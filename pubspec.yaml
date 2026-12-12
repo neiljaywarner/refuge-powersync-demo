@@ -26,6 +26,7 @@ dependencies:
   sqlite_async: ^0.14.8
 
 dev_dependencies:
+  material_ui: ^1.2.0
   bdd_widget_test: ^3.0.5
   build_runner: ^2.4.15
   flutter_lints: ^6.0.0

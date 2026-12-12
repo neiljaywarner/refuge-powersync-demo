@@ -1,4 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart'
+    hide MaterialApp, Theme, ThemeData;
+// App shell still builds MaterialApp from flutter/material.dart.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show MaterialApp, ThemeData;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
@@ -63,15 +67,17 @@ Future<void> _pumpLargestFont(WidgetTester tester) async {
   );
 }
 
+ThemeData _activeTheme(WidgetTester tester) =>
+    tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
+
 void main() {
   group('Sensory theme modes', () {
     testWidgets('Sage mode paints from theme tokens', (tester) async {
       await _pumpDefault(tester);
       await _pumpSage(tester);
       await tester.pumpAndSettle();
-      final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(
-        app.theme!.scaffoldBackgroundColor,
+        _activeTheme(tester).scaffoldBackgroundColor,
         refugeTheme(SensoryMode.sage).scaffoldBackgroundColor,
       );
       expect(SensoryLayoutGuard.demoScreenSource, isNot(contains('Color(')));
@@ -80,9 +86,8 @@ void main() {
     testWidgets('Tenant palette overrides mode colors', (tester) async {
       await _pumpAltTenant(tester);
       await tester.pumpAndSettle();
-      final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(
-        app.theme!.colorScheme.primary,
+        _activeTheme(tester).colorScheme.primary,
         TenantThemePalette.altDemo.sagePrimary,
       );
     });
