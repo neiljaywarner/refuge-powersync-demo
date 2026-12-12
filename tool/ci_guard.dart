@@ -1001,7 +1001,7 @@ List<String> parseWorkspaceMemberEntries(String pubspecText) {
   var inWorkspace = false;
   for (final line in const LineSplitter().convert(pubspecText)) {
     final trimmed = line.trim();
-    if (trimmed == 'workspace:') {
+    if (decodeWorkspaceEntry(trimmed) == 'workspace:') {
       inWorkspace = true;
       continue;
     }

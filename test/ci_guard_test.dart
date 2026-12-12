@@ -106,6 +106,20 @@ void main() {
       'plain path',
     );
   });
+  t.test('parseWorkspaceMemberEntries reads workspace header with comment', () {
+    const manifest = '''
+name: app
+workspace: # local member packages
+  - packages/demo_pkg
+environment:
+  sdk: ^3.11.0
+''';
+    final paths = parseWorkspaceMemberEntries(manifest);
+    expect(
+      paths.length == 1 && paths.first == 'packages/demo_pkg',
+      'workspace header comment must not block parsing, got $paths',
+    );
+  });
   t.test('parseWorkspaceMemberEntries reads quoted workspace paths', () {
     const manifest = '''
 name: app
