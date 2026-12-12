@@ -7,6 +7,8 @@ tags:
 ---
 # Opens the stable dev web app. Does not sign in, post, or vote.
 # Title comes from MAESTRO_TENANT_DISPLAY_NAME (Belong default; Bema study group, etc.).
+# Local `flutter run -d chrome` enables web semantics in main(); hosted builds that
+# already expose the a11y DOM need no extra step here.
 - launchApp
 - extendedWaitUntil:
     visible: ${MAESTRO_TENANT_DISPLAY_NAME}

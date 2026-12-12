@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'src/bootstrap/web_automation_semantics.dart';
 import 'src/ui/demo_screen.dart';
 import 'src/ui/refuge_theme.dart';
 
@@ -27,5 +28,6 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 }
 
 void main() {
+  enableWebSemanticsForAutomation();
   runApp(const ProviderScope(child: RefugePowerSyncDemoApp()));
 }
