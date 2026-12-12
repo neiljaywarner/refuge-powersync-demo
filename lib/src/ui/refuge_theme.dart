@@ -75,13 +75,33 @@ class RefugeMetrics extends ThemeExtension<RefugeMetrics> {
 RefugeMetrics metricsForSensoryMode(SensoryMode mode) =>
     mode == SensoryMode.contrast ? RefugeMetrics.contrast : RefugeMetrics.sage;
 
-ThemeData _applyTenantPalette(ThemeData base, TenantThemePalette palette) {
-  if (base.brightness == Brightness.light) {
-    return base.copyWith(
-      colorScheme: base.colorScheme.copyWith(primary: palette.sagePrimary),
-    );
+ThemeData _applyTenantPalette(
+  ThemeData base,
+  SensoryMode mode,
+  TenantThemePalette palette,
+) {
+  if (mode != SensoryMode.sage || base.brightness != Brightness.light) {
+    return base;
   }
-  return base;
+  final tenantScheme = ColorScheme.fromSeed(
+    seedColor: palette.sagePrimary,
+    brightness: Brightness.light,
+    surface: base.colorScheme.surface,
+  );
+  return base.copyWith(
+    colorScheme: base.colorScheme.copyWith(
+      primary: palette.sagePrimary,
+      onPrimary: tenantScheme.onPrimary,
+      primaryContainer: tenantScheme.primaryContainer,
+      onPrimaryContainer: tenantScheme.onPrimaryContainer,
+      secondary: tenantScheme.secondary,
+      onSecondary: tenantScheme.onSecondary,
+      secondaryContainer: tenantScheme.secondaryContainer,
+      onSecondaryContainer: tenantScheme.onSecondaryContainer,
+      tertiary: tenantScheme.tertiary,
+      onTertiary: tenantScheme.onTertiary,
+    ),
+  );
 }
 
 /// All four sensory modes and tenant palette hooks. Font scale uses [MediaQuery].
@@ -94,5 +114,5 @@ ThemeData refugeTheme(
   final withMetrics = base.copyWith(
     extensions: [...base.extensions.values, metrics],
   );
-  return _applyTenantPalette(withMetrics, tenant);
+  return _applyTenantPalette(withMetrics, mode, tenant);
 }

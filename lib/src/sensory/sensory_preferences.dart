@@ -1,9 +1,49 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_ui/refuge_ui.dart';
+
+/// Multiplies each [TextScaler.scale] result so OS nonlinear scaling is kept.
+@immutable
+final class AppFontTextScaler extends TextScaler {
+  /// Wraps [system] and applies [multiplier] per font size.
+  const AppFontTextScaler(this._system, this._multiplier);
+
+  final TextScaler _system;
+  final double _multiplier;
+
+  @override
+  double scale(double fontSize) => _system.scale(fontSize) * _multiplier;
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => _system.textScaleFactor * _multiplier;
+
+  @override
+  TextScaler clamp({
+    double minScaleFactor = 0,
+    double maxScaleFactor = double.infinity,
+  }) => AppFontTextScaler(
+    _system.clamp(
+      minScaleFactor: minScaleFactor,
+      maxScaleFactor: maxScaleFactor,
+    ),
+    _multiplier,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AppFontTextScaler &&
+      other._system == _system &&
+      other._multiplier == _multiplier;
+
+  @override
+  int get hashCode => Object.hash(_system, _multiplier);
+}
 
 /// App-chosen text size steps (merged with the OS scaler when enabled).
 enum FontScale {
@@ -82,27 +122,85 @@ final class InMemorySensoryPersistence implements SensoryPersistence {
   Future<void> writeMode(SensoryMode mode) async => _mode = mode;
 }
 
-/// Local session persistence for the MIT demo shell.
-final class LocalSensoryPersistence implements SensoryPersistence {
-  SensoryMode? _mode;
-  FontScale? _scale;
+/// JSON file persistence for sensory choices (survives process restart).
+final class FileSensoryPersistence implements SensoryPersistence {
+  /// Creates a store at [file].
+  FileSensoryPersistence(this._file);
+
+  final File _file;
+  Map<String, String>? _cache;
+
+  static const _modeKey = 'sensory_mode';
+  static const _scaleKey = 'font_scale';
+
+  Future<Map<String, String>> _readMap() async {
+    final cached = _cache;
+    if (cached != null) return cached;
+    if (!await _file.exists()) return _cache = {};
+    try {
+      final raw = await _file.readAsString();
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return _cache = decoded.map((key, value) => MapEntry(key, '$value'));
+    } on FormatException {
+      return _cache = {};
+    }
+  }
+
+  Future<void> _writeMap(Map<String, String> map) async {
+    _cache = map;
+    await _file.parent.create(recursive: true);
+    await _file.writeAsString(jsonEncode(map));
+  }
 
   @override
-  Future<FontScale?> readFontScale() async => _scale;
+  Future<FontScale?> readFontScale() async {
+    final name = (await _readMap())[_scaleKey];
+    if (name == null) return null;
+    return FontScale.values.asNameMap()[name];
+  }
 
   @override
-  Future<SensoryMode?> readMode() async => _mode;
+  Future<SensoryMode?> readMode() async {
+    final name = (await _readMap())[_modeKey];
+    if (name == null) return null;
+    return SensoryMode.fromName(name);
+  }
 
   @override
-  Future<void> writeFontScale(FontScale scale) async => _scale = scale;
+  Future<void> writeFontScale(FontScale scale) async {
+    final map = await _readMap();
+    map[_scaleKey] = scale.name;
+    await _writeMap(map);
+  }
 
   @override
-  Future<void> writeMode(SensoryMode mode) async => _mode = mode;
+  Future<void> writeMode(SensoryMode mode) async {
+    final map = await _readMap();
+    map[_modeKey] = mode.name;
+    await _writeMap(map);
+  }
 }
 
-final sensoryPersistenceProvider = Provider<SensoryPersistence>(
-  (ref) => LocalSensoryPersistence(),
-);
+/// Default on-disk location for the MIT demo sensory prefs file.
+File defaultSensoryPrefsFile() {
+  if (kIsWeb) {
+    return File('');
+  }
+  final home =
+      Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
+  final base = home ?? Directory.systemTemp.path;
+  return File(
+    '$base${Platform.pathSeparator}.refuge_powersync_demo'
+    '${Platform.pathSeparator}sensory_prefs.json',
+  );
+}
+
+final sensoryPersistenceProvider = Provider<SensoryPersistence>((ref) {
+  if (kIsWeb) {
+    return InMemorySensoryPersistence();
+  }
+  return FileSensoryPersistence(defaultSensoryPrefsFile());
+});
 
 /// Active sensory mode. Sage until the member picks another preset.
 final sensoryModeProvider = StateProvider<SensoryMode>(
