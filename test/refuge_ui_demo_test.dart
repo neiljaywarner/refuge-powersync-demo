@@ -68,8 +68,10 @@ void main() {
 
     final sage = background();
     expect(sage, refugeTheme(SensoryMode.sage).scaffoldBackgroundColor);
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('High Contrast'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     final contrast = background();
     expect(contrast, isNot(sage));
     expect(contrast, refugeTheme(SensoryMode.contrast).scaffoldBackgroundColor);
@@ -79,7 +81,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
-    await tester.tap(find.text('Send the same note twice'));
+    final sendTwice = find.text('Send the same note twice');
+    await tester.ensureVisible(sendTwice);
+    await tester.tap(sendTwice);
     await tester.pump();
     expect(find.text('A quiet note'), findsOneWidget);
     expect(find.text('by Maya'), findsOneWidget);
@@ -91,7 +95,9 @@ void main() {
     await tester.tap(find.text('Alex'));
     await tester.pump();
     expect(find.text('Writing as Alex'), findsOneWidget);
-    await tester.tap(find.text('Send the same note twice'));
+    final sendTwice = find.text('Send the same note twice');
+    await tester.ensureVisible(sendTwice);
+    await tester.tap(sendTwice);
     await tester.pump();
     expect(find.text('by Alex'), findsOneWidget);
   });
@@ -114,9 +120,13 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
-    await tester.tap(find.text('Send the same note twice'));
+    final sendTwice = find.text('Send the same note twice');
+    await tester.ensureVisible(sendTwice);
+    await tester.tap(sendTwice);
     await tester.pump();
-    await tester.tap(find.text('Add a reply'));
+    final addReply = find.text('Add a reply');
+    await tester.ensureVisible(addReply);
+    await tester.tap(addReply);
     await tester.pump();
     expect(find.text('A nested reply'), findsOneWidget);
     expect(find.text('PUT sanctuary_comments'), findsOneWidget);

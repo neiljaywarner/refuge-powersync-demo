@@ -4,8 +4,9 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'src/sensory/sensory_preferences.dart';
 import 'src/ui/demo_screen.dart';
-import 'src/ui/refuge_theme.dart';
+import 'src/ui/refuge_theme.dart' show refugeTheme;
 
 /// Public MIT demo shell.
 ///
@@ -17,10 +18,34 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(sensoryBootstrapProvider);
     final mode = ref.watch(sensoryModeProvider);
+    final fontScale = ref.watch(fontScaleProvider);
+    final tenant = ref.watch(tenantPaletteProvider);
+    final followSystem = ref.watch(followSystemTextScalerProvider);
+    final reducedOverride = ref.watch(reducedMotionOverrideProvider);
+
     return MaterialApp(
       title: 'Text & Context Study Group',
-      theme: refugeTheme(mode),
+      theme: refugeTheme(mode, tenant: tenant),
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final systemScaler = followSystem
+            ? mq.textScaler
+            : const TextScaler.linear(1);
+        final mergedScaler = AppFontTextScaler(
+          systemScaler,
+          fontScale.multiplier,
+        );
+        final disableMotion = reducedOverride ?? mq.disableAnimations;
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: mergedScaler,
+            disableAnimations: disableMotion,
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const RefugeDemoScreen(),
     );
   }
