@@ -16,24 +16,33 @@ class SensorySettingsDrawer extends ConsumerWidget {
     final scale = ref.watch(fontScaleProvider);
     final followSystem = ref.watch(followSystemTextScalerProvider);
     final soundscapeOn = ref.watch(soundscapeEnabledProvider);
-    final store = ref.read(sensoryPersistenceProvider);
+    final saveFailure = ref.watch(sensorySaveFailureProvider);
 
     return Drawer(
       child: SafeArea(
         child: ListView(
           children: [
             const ListTile(title: Text('Sensory settings')),
+            if (saveFailure != null)
+              MaterialBanner(
+                key: const Key('sensory_save_error_banner'),
+                content: Text(saveFailure.message),
+                leading: const Icon(Icons.error_outline),
+                actions: [
+                  TextButton(
+                    key: const Key('sensory_save_retry'),
+                    onPressed: () => retrySensorySave(ref),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
             const Divider(),
             for (final pick in SensoryMode.values)
               ListTile(
                 leading: Icon(pick.icon),
                 title: Text(pick.label),
                 trailing: mode == pick ? const Icon(Icons.check) : null,
-                onTap: () async {
-                  recordSensoryModeMutation(ref);
-                  ref.read(sensoryModeProvider.notifier).state = pick;
-                  await store.writeMode(pick);
-                },
+                onTap: () => persistSensoryMode(ref, pick),
               ),
             const Divider(),
             ListTile(title: Text('Font scale (${scale.name})')),
@@ -41,11 +50,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
               ListTile(
                 title: Text(pick.name),
                 trailing: scale == pick ? const Icon(Icons.check) : null,
-                onTap: () async {
-                  recordSensoryFontScaleMutation(ref);
-                  ref.read(fontScaleProvider.notifier).state = pick;
-                  await store.writeFontScale(pick);
-                },
+                onTap: () => persistSensoryFontScale(ref, pick),
               ),
             SwitchListTile(
               title: const Text('Use system text size'),

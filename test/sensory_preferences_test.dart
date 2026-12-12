@@ -73,6 +73,26 @@ void main() {
       expect(await store.readMode(), SensoryMode.clean);
     });
 
+    test('writes atomically via a temp file', () async {
+      final file = await tempFile();
+      addTearDown(() async {
+        if (await file.exists()) await file.delete();
+        final tmp = File('${file.path}.tmp');
+        if (await tmp.exists()) await tmp.delete();
+      });
+      await file.writeAsString('{"sensory_mode":"sage"}');
+      final store = FileSensoryPersistence(
+        file,
+        onTempWritten: (temp) async {
+          expect(await file.readAsString(), '{"sensory_mode":"sage"}');
+          expect(await temp.readAsString(), contains('contrast'));
+        },
+      );
+      await store.writeMode(SensoryMode.contrast);
+      expect(File('${file.path}.tmp').existsSync(), isFalse);
+      expect(await store.readMode(), SensoryMode.contrast);
+    });
+
     test('a slower write cannot override a newer mode', () async {
       final file = await tempFile();
       addTearDown(() async {
@@ -98,6 +118,34 @@ void main() {
       await contrastQueued;
       await store.writeMode(SensoryMode.clean);
       expect(await store.readMode(), SensoryMode.clean);
+    });
+  });
+
+  group('JsonEncodedSensoryPersistence', () {
+    test('reloads saved preferences from encoded storage', () async {
+      String? encoded;
+      final store = JsonEncodedSensoryPersistence(
+        readRaw: () async => encoded,
+        writeRaw: (value) async => encoded = value,
+      );
+      await store.writeMode(SensoryMode.contrast);
+      await store.writeFontScale(FontScale.large);
+      final reopened = JsonEncodedSensoryPersistence(
+        readRaw: () async => encoded,
+        writeRaw: (value) async => encoded = value,
+      );
+      expect(await reopened.readMode(), SensoryMode.contrast);
+      expect(await reopened.readFontScale(), FontScale.large);
+    });
+  });
+
+  group('WebSensoryPersistence', () {
+    test('reports unavailable storage on the VM fallback stub', () async {
+      final store = WebSensoryPersistence();
+      await expectLater(
+        store.writeMode(SensoryMode.sage),
+        throwsA(isA<StateError>()),
+      );
     });
   });
 

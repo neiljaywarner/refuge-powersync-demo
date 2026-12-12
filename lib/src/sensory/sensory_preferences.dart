@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_ui/refuge_ui.dart';
+
+import 'sensory_browser_storage.dart';
 
 /// Multiplies each [TextScaler.scale] result so OS nonlinear scaling is kept.
 @immutable
@@ -125,11 +127,48 @@ final class InMemorySensoryPersistence implements SensoryPersistence {
   Future<void> writeMode(SensoryMode mode) async => _mode = mode;
 }
 
-/// Serializes JSON preference writes so the newest update always wins on disk.
-final class _JsonPreferenceStore {
-  _JsonPreferenceStore(this._file, {this.beforePersist});
+/// Writes [contents] via a sibling `.tmp` file, then atomically replaces [target].
+@visibleForTesting
+Future<void> writePreferenceFileAtomically(
+  File target,
+  String contents, {
+  Future<void> Function(File tempFile)? onTempWritten,
+}) async {
+  await target.parent.create(recursive: true);
+  final temp = File('${target.path}.tmp');
+  try {
+    await temp.writeAsString(contents, flush: true);
+    await onTempWritten?.call(temp);
+    await temp.rename(target.path);
+  } on Object {
+    if (await temp.exists()) {
+      await temp.delete();
+    }
+    rethrow;
+  }
+}
 
-  final File _file;
+Map<String, String> decodePreferenceMap(String? raw) {
+  if (raw == null || raw.isEmpty) return {};
+  try {
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    return decoded.map((key, value) => MapEntry(key, '$value'));
+  } on FormatException {
+    return {};
+  }
+}
+
+/// Serializes JSON preference writes so the newest update always wins.
+final class _JsonPreferenceStore {
+  _JsonPreferenceStore({
+    required Future<String?> Function() readRaw,
+    required Future<void> Function(String encoded) writeRaw,
+    this.beforePersist,
+  }) : _readRaw = readRaw,
+       _writeRaw = writeRaw;
+
+  final Future<String?> Function() _readRaw;
+  final Future<void> Function(String encoded) _writeRaw;
   final Future<void> Function()? beforePersist;
   Map<String, String>? _cache;
   Future<void> _writeChain = Future<void>.value();
@@ -141,27 +180,23 @@ final class _JsonPreferenceStore {
   Future<Map<String, String>> _readMap() async {
     final cached = _cache;
     if (cached != null) return Map<String, String>.from(cached);
-    if (!await _file.exists()) return {};
-    try {
-      final raw = await _file.readAsString();
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      return decoded.map((key, value) => MapEntry(key, '$value'));
-    } on FormatException {
-      return {};
+    return decodePreferenceMap(await _readRaw());
+  }
+
+  Future<void> _persistEncoded(String encoded, int generation) async {
+    await _writeRaw(encoded);
+    if (generation != _saveGeneration) {
+      final latest = _cache;
+      if (latest != null) {
+        await _writeRaw(jsonEncode(latest));
+      }
     }
   }
 
   Future<void> _persistMap(Map<String, String> map, int generation) async {
     await beforePersist?.call();
     _cache = Map<String, String>.from(map);
-    await _file.parent.create(recursive: true);
-    await _file.writeAsString(jsonEncode(map));
-    if (generation != _saveGeneration) {
-      final latest = _cache;
-      if (latest != null) {
-        await _file.writeAsString(jsonEncode(latest));
-      }
-    }
+    await _persistEncoded(jsonEncode(map), generation);
   }
 
   Future<void> _enqueue(void Function(Map<String, String> map) mutate) {
@@ -200,13 +235,83 @@ final class FileSensoryPersistence implements SensoryPersistence {
   FileSensoryPersistence(
     this._file, {
     @visibleForTesting Future<void> Function()? beforePersist,
-  }) : _store = _JsonPreferenceStore(_file, beforePersist: beforePersist);
+    @visibleForTesting Future<void> Function(File tempFile)? onTempWritten,
+  }) : _store = _JsonPreferenceStore(
+         readRaw: () async {
+           if (!await _file.exists()) return null;
+           return _file.readAsString();
+         },
+         writeRaw: (encoded) => writePreferenceFileAtomically(
+           _file,
+           encoded,
+           onTempWritten: onTempWritten,
+         ),
+         beforePersist: beforePersist,
+       );
 
   final File _file;
   final _JsonPreferenceStore _store;
 
   @visibleForTesting
   File get file => _file;
+
+  @override
+  Future<FontScale?> readFontScale() => _store.readFontScale();
+
+  @override
+  Future<SensoryMode?> readMode() => _store.readMode();
+
+  @override
+  Future<void> writeFontScale(FontScale scale) => _store.writeFontScale(scale);
+
+  @override
+  Future<void> writeMode(SensoryMode mode) => _store.writeMode(mode);
+}
+
+/// Shared JSON store for tests and browser `localStorage`.
+@visibleForTesting
+final class JsonEncodedSensoryPersistence implements SensoryPersistence {
+  /// Creates persistence backed by arbitrary JSON read/write hooks.
+  JsonEncodedSensoryPersistence({
+    required Future<String?> Function() readRaw,
+    required Future<void> Function(String encoded) writeRaw,
+    Future<void> Function()? beforePersist,
+  }) : _store = _JsonPreferenceStore(
+         readRaw: readRaw,
+         writeRaw: writeRaw,
+         beforePersist: beforePersist,
+       );
+
+  final _JsonPreferenceStore _store;
+
+  @override
+  Future<FontScale?> readFontScale() => _store.readFontScale();
+
+  @override
+  Future<SensoryMode?> readMode() => _store.readMode();
+
+  @override
+  Future<void> writeFontScale(FontScale scale) => _store.writeFontScale(scale);
+
+  @override
+  Future<void> writeMode(SensoryMode mode) => _store.writeMode(mode);
+}
+
+/// Browser `localStorage` persistence for the MIT demo on web builds.
+final class WebSensoryPersistence implements SensoryPersistence {
+  /// Creates browser-backed persistence with in-memory fallback reads.
+  WebSensoryPersistence()
+    : _store = _JsonPreferenceStore(
+        readRaw: readSensoryBrowserJson,
+        writeRaw: (encoded) async {
+          final ok = await writeSensoryBrowserJson(encoded);
+          if (!ok) {
+            throw StateError('browser storage unavailable');
+          }
+        },
+      );
+
+  final _JsonPreferenceStore _store;
 
   @override
   Future<FontScale?> readFontScale() => _store.readFontScale();
@@ -237,10 +342,90 @@ File defaultSensoryPrefsFile() {
 
 final sensoryPersistenceProvider = Provider<SensoryPersistence>((ref) {
   if (kIsWeb) {
-    return InMemorySensoryPersistence();
+    return WebSensoryPersistence();
   }
   return FileSensoryPersistence(defaultSensoryPrefsFile());
 });
+
+/// Which sensory preference failed to persist.
+enum SensoryPersistField { mode, fontScale }
+
+/// Unsaved preference state shown in the sensory drawer.
+@immutable
+final class SensorySaveError {
+  /// Creates an error banner for [field].
+  const SensorySaveError({required this.field, required this.message});
+
+  /// Preference field that did not persist.
+  final SensoryPersistField field;
+
+  /// Member-facing explanation.
+  final String message;
+}
+
+/// Active sensory preference save failure, if any.
+final sensorySaveFailureProvider = StateProvider<SensorySaveError?>(
+  (ref) => null,
+);
+
+void _clearSensorySaveFailure(WidgetRef ref, SensoryPersistField field) {
+  final failure = ref.read(sensorySaveFailureProvider);
+  if (failure?.field == field) {
+    ref.read(sensorySaveFailureProvider.notifier).state = null;
+  }
+}
+
+/// Updates mode in memory and persists it, surfacing failures to the drawer.
+Future<void> persistSensoryMode(WidgetRef ref, SensoryMode mode) async {
+  recordSensoryModeMutation(ref);
+  ref.read(sensoryModeProvider.notifier).state = mode;
+  try {
+    await ref.read(sensoryPersistenceProvider).writeMode(mode);
+    _clearSensorySaveFailure(ref, SensoryPersistField.mode);
+  } on Object {
+    ref
+        .read(sensorySaveFailureProvider.notifier)
+        .state = const SensorySaveError(
+      field: SensoryPersistField.mode,
+      message: 'Could not save theme. Check storage and try again.',
+    );
+  }
+}
+
+/// Updates font scale in memory and persists it, surfacing failures to the drawer.
+Future<void> persistSensoryFontScale(WidgetRef ref, FontScale scale) async {
+  recordSensoryFontScaleMutation(ref);
+  ref.read(fontScaleProvider.notifier).state = scale;
+  try {
+    await ref.read(sensoryPersistenceProvider).writeFontScale(scale);
+    _clearSensorySaveFailure(ref, SensoryPersistField.fontScale);
+  } on Object {
+    ref
+        .read(sensorySaveFailureProvider.notifier)
+        .state = const SensorySaveError(
+      field: SensoryPersistField.fontScale,
+      message: 'Could not save font scale. Check storage and try again.',
+    );
+  }
+}
+
+/// Retries the latest in-memory preference after a save failure.
+Future<void> retrySensorySave(WidgetRef ref) async {
+  final failure = ref.read(sensorySaveFailureProvider);
+  if (failure == null) return;
+  final store = ref.read(sensoryPersistenceProvider);
+  try {
+    switch (failure.field) {
+      case SensoryPersistField.mode:
+        await store.writeMode(ref.read(sensoryModeProvider));
+      case SensoryPersistField.fontScale:
+        await store.writeFontScale(ref.read(fontScaleProvider));
+    }
+    ref.read(sensorySaveFailureProvider.notifier).state = null;
+  } on Object {
+    ref.read(sensorySaveFailureProvider.notifier).state = failure;
+  }
+}
 
 /// Active sensory mode. Sage until the member picks another preset.
 final sensoryModeProvider = StateProvider<SensoryMode>(
