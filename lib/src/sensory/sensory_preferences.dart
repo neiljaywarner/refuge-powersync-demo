@@ -173,6 +173,19 @@ Future<void> writePreferenceFileAtomically(
   }
 }
 
+/// Reads raw JSON from a preferences file, or null when the file is missing/unreadable.
+@visibleForTesting
+Future<String?> readSensoryPreferenceFileRaw(File file) async {
+  try {
+    if (!await file.exists()) return null;
+    return file.readAsString();
+  } on FileSystemException {
+    return null;
+  } on FormatException {
+    return null;
+  }
+}
+
 Map<String, String> decodePreferenceMap(String? raw) {
   if (raw == null || raw.isEmpty) return {};
   try {
@@ -198,7 +211,6 @@ final class _JsonPreferenceStore {
   final Future<void> Function()? beforePersist;
   Map<String, String>? _cache;
   Future<void> _writeChain = Future<void>.value();
-  int _saveGeneration = 0;
 
   Set<String> lastCommittedPreferenceKeys = const {};
 
@@ -208,29 +220,18 @@ final class _JsonPreferenceStore {
     return decodePreferenceMap(await _readRaw());
   }
 
-  Future<void> _persistEncoded(String encoded, int generation) async {
-    await _writeRaw(encoded);
-    if (generation != _saveGeneration) {
-      final latest = _cache;
-      if (latest != null) {
-        await _writeRaw(jsonEncode(latest));
-      }
-    }
-  }
-
-  Future<void> _persistMap(Map<String, String> map, int generation) async {
+  Future<void> _persistMap(Map<String, String> map) async {
     await beforePersist?.call();
     _cache = Map<String, String>.from(map);
     lastCommittedPreferenceKeys = map.keys.toSet();
-    await _persistEncoded(jsonEncode(map), generation);
+    await _writeRaw(jsonEncode(map));
   }
 
   Future<void> _enqueue(void Function(Map<String, String> map) mutate) {
-    final generation = ++_saveGeneration;
     final next = _writeChain.then((_) async {
       final map = await _readMap();
       mutate(map);
-      await _persistMap(map, generation);
+      await _persistMap(map);
     });
     _writeChain = next.catchError((_) {});
     return next;
@@ -263,10 +264,7 @@ final class FileSensoryPersistence implements SensoryPersistence {
     @visibleForTesting Future<void> Function()? beforePersist,
     @visibleForTesting Future<void> Function(File tempFile)? onTempWritten,
   }) : _store = _JsonPreferenceStore(
-         readRaw: () async {
-           if (!await _file.exists()) return null;
-           return _file.readAsString();
-         },
+         readRaw: () => readSensoryPreferenceFileRaw(_file),
          writeRaw: (encoded) => writePreferenceFileAtomically(
            _file,
            encoded,

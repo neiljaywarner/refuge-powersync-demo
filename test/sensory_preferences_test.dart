@@ -101,6 +101,27 @@ void main() {
       expect(await store.readMode(), SensoryMode.contrast);
     });
 
+    test('treats an unreadable preferences path as missing', () async {
+      final dir = await Directory.systemTemp.createTemp('sensory_prefs_dir_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final store = FileSensoryPersistence(File(dir.path));
+      expect(await store.readMode(), isNull);
+      expect(await store.readFontScale(), isNull);
+    });
+
+    test('treats corrupt preference JSON as missing values', () async {
+      final file = await tempFile();
+      addTearDown(() async {
+        if (await file.exists()) await file.delete();
+      });
+      await file.writeAsString('not-json');
+      final store = FileSensoryPersistence(file);
+      expect(await store.readMode(), isNull);
+      expect(await store.readFontScale(), isNull);
+    });
+
     test('a slower write cannot override a newer mode', () async {
       final file = await tempFile();
       addTearDown(() async {
@@ -130,6 +151,35 @@ void main() {
   });
 
   group('JsonEncodedSensoryPersistence', () {
+    test('overlapping enqueued saves write once per completed save', () async {
+      String? encoded;
+      var diskWrites = 0;
+      final releaseFirst = Completer<void>();
+      final enteredFirst = Completer<void>();
+      var persistCalls = 0;
+      final store = JsonEncodedSensoryPersistence(
+        readRaw: () async => encoded,
+        writeRaw: (value) async {
+          diskWrites++;
+          encoded = value;
+        },
+        beforePersist: () async {
+          persistCalls++;
+          if (persistCalls == 1) {
+            enteredFirst.complete();
+            await releaseFirst.future;
+          }
+        },
+      );
+      unawaited(store.writeMode(SensoryMode.sage));
+      await enteredFirst.future;
+      final contrastQueued = store.writeMode(SensoryMode.contrast);
+      releaseFirst.complete();
+      await contrastQueued;
+      expect(await store.readMode(), SensoryMode.contrast);
+      expect(diskWrites, 2);
+    });
+
     test('reloads saved preferences from encoded storage', () async {
       String? encoded;
       final store = JsonEncodedSensoryPersistence(
@@ -158,6 +208,50 @@ void main() {
   });
 
   group('persistSensoryModeForContainer', () {
+    test(
+      'does not surface a save error for a redundant follow-up write',
+      () async {
+        String? encoded;
+        var diskWrites = 0;
+        final releaseFirst = Completer<void>();
+        final enteredFirst = Completer<void>();
+        var persistCalls = 0;
+        final store = JsonEncodedSensoryPersistence(
+          readRaw: () async => encoded,
+          writeRaw: (value) async {
+            diskWrites++;
+            if (diskWrites > 2) {
+              throw StateError('redundant write failed');
+            }
+            encoded = value;
+          },
+          beforePersist: () async {
+            persistCalls++;
+            if (persistCalls == 1) {
+              enteredFirst.complete();
+              await releaseFirst.future;
+            }
+          },
+        );
+        final container = ProviderContainer(
+          overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+        );
+        addTearDown(container.dispose);
+
+        unawaited(persistSensoryModeForContainer(container, SensoryMode.sage));
+        await enteredFirst.future;
+        final contrastSave = persistSensoryModeForContainer(
+          container,
+          SensoryMode.contrast,
+        );
+        releaseFirst.complete();
+        await contrastSave;
+
+        expect(container.read(sensorySaveFailureProvider), isNull);
+        expect(diskWrites, lessThanOrEqualTo(2));
+      },
+    );
+
     test('clears font-scale failure when commit includes both keys', () async {
       String? encoded = '{"font_scale":"large"}';
       final store = JsonEncodedSensoryPersistence(
@@ -187,6 +281,46 @@ void main() {
   });
 
   group('sensoryBootstrapProvider', () {
+    test('keeps defaults when the preference file cannot be read', () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'sensory_bootstrap_dir_',
+      );
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final store = FileSensoryPersistence(File(dir.path));
+      final container = ProviderContainer(
+        overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sensoryBootstrapProvider.future);
+      expect(container.read(fontScaleProvider), FontScale.medium);
+      expect(container.read(sensoryModeProvider), SensoryMode.sage);
+    });
+
+    test('restores saved font scale from a readable file', () async {
+      final file = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}sensory_boot_'
+        '${DateTime.now().microsecondsSinceEpoch}.json',
+      );
+      addTearDown(() async {
+        if (await file.exists()) await file.delete();
+      });
+      await file.writeAsString('{"font_scale":"small"}');
+      final container = ProviderContainer(
+        overrides: [
+          sensoryPersistenceProvider.overrideWithValue(
+            FileSensoryPersistence(file),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sensoryBootstrapProvider.future);
+      expect(container.read(fontScaleProvider), FontScale.small);
+    });
+
     test('does not clobber in-flight user mode changes', () async {
       final releaseReads = Completer<void>();
       final store = _StalledSensoryPersistence(releaseReads);
