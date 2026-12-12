@@ -166,12 +166,13 @@ final class _JsonPreferenceStore {
 
   Future<void> _enqueue(void Function(Map<String, String> map) mutate) {
     final generation = ++_saveGeneration;
-    _writeChain = _writeChain.then((_) async {
+    final next = _writeChain.then((_) async {
       final map = await _readMap();
       mutate(map);
       await _persistMap(map, generation);
     });
-    return _writeChain;
+    _writeChain = next.catchError((_) {});
+    return next;
   }
 
   Future<SensoryMode?> readMode() async {
@@ -261,30 +262,49 @@ final reducedMotionOverrideProvider = StateProvider<bool?>((ref) => null);
 /// Optional calm soundscape toggle (contract only — no audio assets here).
 final soundscapeEnabledProvider = StateProvider<bool>((ref) => false);
 
-/// Bumped when the member changes a restored preference before bootstrap settles.
-final sensoryUserMutationGenerationProvider = StateProvider<int>((ref) => 0);
+/// Bumped when the member changes sensory mode before bootstrap settles.
+final sensoryUserModeMutationGenerationProvider = StateProvider<int>(
+  (ref) => 0,
+);
 
-/// Records that the user changed a preference that bootstrap must not overwrite.
-void recordSensoryPreferenceMutation(WidgetRef ref) {
-  ref.read(sensoryUserMutationGenerationProvider.notifier).update((v) => v + 1);
+/// Bumped when the member changes font scale before bootstrap settles.
+final sensoryUserFontScaleMutationGenerationProvider = StateProvider<int>(
+  (ref) => 0,
+);
+
+/// Records a sensory mode change bootstrap must not overwrite.
+void recordSensoryModeMutation(WidgetRef ref) {
+  ref
+      .read(sensoryUserModeMutationGenerationProvider.notifier)
+      .update((v) => v + 1);
+}
+
+/// Records a font-scale change bootstrap must not overwrite.
+void recordSensoryFontScaleMutation(WidgetRef ref) {
+  ref
+      .read(sensoryUserFontScaleMutationGenerationProvider.notifier)
+      .update((v) => v + 1);
 }
 
 /// Loads persisted sensory values once per app start.
 final sensoryBootstrapProvider = FutureProvider<void>((ref) async {
-  final loadGeneration = ref.read(sensoryUserMutationGenerationProvider);
+  final modeLoadGeneration = ref.read(
+    sensoryUserModeMutationGenerationProvider,
+  );
+  final scaleLoadGeneration = ref.read(
+    sensoryUserFontScaleMutationGenerationProvider,
+  );
   final store = ref.read(sensoryPersistenceProvider);
   final mode = await store.readMode();
-  if (loadGeneration != ref.read(sensoryUserMutationGenerationProvider)) {
-    return;
-  }
-  final scale = await store.readFontScale();
-  if (loadGeneration != ref.read(sensoryUserMutationGenerationProvider)) {
-    return;
-  }
-  if (mode != null) {
+  if (mode != null &&
+      modeLoadGeneration ==
+          ref.read(sensoryUserModeMutationGenerationProvider)) {
     ref.read(sensoryModeProvider.notifier).state = mode;
   }
-  if (scale != null) {
+  final scale = await store.readFontScale();
+  if (scale != null &&
+      scaleLoadGeneration ==
+          ref.read(sensoryUserFontScaleMutationGenerationProvider)) {
     ref.read(fontScaleProvider.notifier).state = scale;
   }
 });

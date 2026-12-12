@@ -50,6 +50,29 @@ void main() {
       expect(await store.readMode(), SensoryMode.charcoal);
     });
 
+    test('subsequent write persists after a failed write', () async {
+      final file = await tempFile();
+      addTearDown(() async {
+        if (await file.exists()) await file.delete();
+      });
+      var persistCalls = 0;
+      final store = FileSensoryPersistence(
+        file,
+        beforePersist: () async {
+          persistCalls++;
+          if (persistCalls == 1) {
+            throw StateError('simulated persist failure');
+          }
+        },
+      );
+      await expectLater(
+        store.writeMode(SensoryMode.sage),
+        throwsA(isA<StateError>()),
+      );
+      await store.writeMode(SensoryMode.clean);
+      expect(await store.readMode(), SensoryMode.clean);
+    });
+
     test('a slower write cannot override a newer mode', () async {
       final file = await tempFile();
       addTearDown(() async {
@@ -89,14 +112,58 @@ void main() {
 
       final bootstrap = container.read(sensoryBootstrapProvider.future);
       container
-          .read(sensoryUserMutationGenerationProvider.notifier)
+          .read(sensoryUserModeMutationGenerationProvider.notifier)
           .update((v) => v + 1);
       container.read(sensoryModeProvider.notifier).state = SensoryMode.contrast;
       releaseReads.complete();
       await bootstrap;
       expect(container.read(sensoryModeProvider), SensoryMode.contrast);
     });
+
+    test(
+      'still restores font scale when only mode changes during restore',
+      () async {
+        final releaseModeRead = Completer<void>();
+        final store = _ModeReadStalledPersistence(releaseModeRead);
+        final container = ProviderContainer(
+          overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+        );
+        addTearDown(container.dispose);
+
+        final bootstrap = container.read(sensoryBootstrapProvider.future);
+        container
+            .read(sensoryUserModeMutationGenerationProvider.notifier)
+            .update((v) => v + 1);
+        container.read(sensoryModeProvider.notifier).state =
+            SensoryMode.contrast;
+        releaseModeRead.complete();
+        await bootstrap;
+        expect(container.read(sensoryModeProvider), SensoryMode.contrast);
+        expect(container.read(fontScaleProvider), FontScale.small);
+      },
+    );
   });
+}
+
+final class _ModeReadStalledPersistence implements SensoryPersistence {
+  _ModeReadStalledPersistence(this._releaseModeRead);
+
+  final Completer<void> _releaseModeRead;
+
+  @override
+  Future<SensoryMode?> readMode() async {
+    await _releaseModeRead.future;
+    return SensoryMode.charcoal;
+  }
+
+  @override
+  Future<FontScale?> readFontScale() async => FontScale.small;
+
+  @override
+  Future<void> writeFontScale(FontScale scale) async {}
+
+  @override
+  Future<void> writeMode(SensoryMode mode) async {}
 }
 
 final class _StalledSensoryPersistence implements SensoryPersistence {
