@@ -65,15 +65,15 @@ abstract final class RefugeSemantics {
 /// Frozen v1 list for regression tests. Do not edit unless bumping
 /// [RefugeSemantics.contractVersion].
 const refugeSemanticsContractBaseline = <String>{
-  RefugeSemantics.belongBottomNav,
-  RefugeSemantics.feedTab,
-  RefugeSemantics.bottomNavTabHome,
-  RefugeSemantics.bottomNavTabNotifications,
-  RefugeSemantics.bottomNavTabMessages,
-  RefugeSemantics.bottomNavTabSearch,
-  RefugeSemantics.profileAvatarButton,
-  RefugeSemantics.reflectionComposer,
-  RefugeSemantics.sensoryThemeToggleButton,
+  'belong_bottom_nav',
+  'feed_tab',
+  'bottom_nav_tab_home',
+  'bottom_nav_tab_notifications',
+  'bottom_nav_tab_messages',
+  'bottom_nav_tab_search',
+  'profile_avatar_button',
+  'reflection_composer',
+  'sensory_theme_toggle_button',
 };
 
 /// Per-tenant copy injected at app start (`tenants/<slug>/template.json` in

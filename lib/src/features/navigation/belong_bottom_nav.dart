@@ -57,29 +57,32 @@ class BelongBottomNav extends ConsumerWidget {
     final unread = ref.watch(unreadNotificationCountProvider);
     final theme = Theme.of(context);
 
-    return Material(
-      key: const Key(RefugeSemantics.belongBottomNav),
-      color: theme.scaffoldBackgroundColor,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: theme.colorScheme.primary)),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 64),
-          child: Row(
-            children: [
-              for (final tab in tabs)
-                Expanded(
-                  child: _NavTab(
-                    tab: tab,
-                    selected: tab == current,
-                    unread: tab == BelongTab.notifications ? unread : 0,
-                    onTap: () {
-                      ref.read(belongTabProvider.notifier).state = tab;
-                    },
+    return Semantics(
+      identifier: RefugeSemantics.belongBottomNav,
+      child: Material(
+        key: const Key('belong_bottom_nav'),
+        color: theme.scaffoldBackgroundColor,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: theme.colorScheme.primary)),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Row(
+              children: [
+                for (final tab in tabs)
+                  Expanded(
+                    child: _NavTab(
+                      tab: tab,
+                      selected: tab == current,
+                      unread: tab == BelongTab.notifications ? unread : 0,
+                      onTap: () {
+                        ref.read(belongTabProvider.notifier).state = tab;
+                      },
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -125,7 +128,7 @@ class _NavTab extends StatelessWidget {
     );
     return Semantics(
       identifier: semanticsId,
-      key: Key(semanticsId),
+      key: Key('bottom_nav_tab_${tab.name}'),
       button: true,
       selected: selected,
       container: true,

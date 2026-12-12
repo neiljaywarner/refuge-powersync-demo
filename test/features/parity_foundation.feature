@@ -1,8 +1,11 @@
 Feature: Parity foundation semantics and tenant packs
 
+  Scenario: Published semantics ids match the frozen v1 baseline
+    Then the published semantics contract matches the baseline
+
   Scenario: Belong signed-in fixture exposes the feed tab id
     Given the belong signed in demo is running
-    Then the semantics id "feed_tab" is exposed
+    Then the semantics id {'feed_tab'} is exposed
     And I see {"Feed"} text
 
   Scenario: Published contract rejects a removed semantics id
