@@ -1,8 +1,9 @@
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_ui/refuge_ui.dart';
+
+import '../sensory/sensory_preferences.dart';
 
 /// Spacing and corner tokens. Screens read these instead of raw numbers.
 class RefugeMetrics extends ThemeExtension<RefugeMetrics> {
@@ -71,16 +72,27 @@ class RefugeMetrics extends ThemeExtension<RefugeMetrics> {
   }
 }
 
-/// Sage and high contrast, with [RefugeMetrics] attached.
-ThemeData refugeTheme(SensoryMode mode) {
-  final base = SensoryThemeData.getTheme(mode);
-  final metrics = mode == SensoryMode.contrast
-      ? RefugeMetrics.contrast
-      : RefugeMetrics.sage;
-  return base.copyWith(extensions: [...base.extensions.values, metrics]);
+RefugeMetrics metricsForSensoryMode(SensoryMode mode) =>
+    mode == SensoryMode.contrast ? RefugeMetrics.contrast : RefugeMetrics.sage;
+
+ThemeData _applyTenantPalette(ThemeData base, TenantThemePalette palette) {
+  if (base.brightness == Brightness.light) {
+    return base.copyWith(
+      colorScheme: base.colorScheme.copyWith(primary: palette.sagePrimary),
+    );
+  }
+  return base;
 }
 
-/// Active sensory mode. Sage until the screen swaps it.
-final sensoryModeProvider = StateProvider<SensoryMode>(
-  (ref) => SensoryMode.sage,
-);
+/// All four sensory modes and tenant palette hooks. Font scale uses [MediaQuery].
+ThemeData refugeTheme(
+  SensoryMode mode, {
+  TenantThemePalette tenant = TenantThemePalette.demoDefault,
+}) {
+  final base = SensoryThemeData.getTheme(mode);
+  final metrics = metricsForSensoryMode(mode);
+  final withMetrics = base.copyWith(
+    extensions: [...base.extensions.values, metrics],
+  );
+  return _applyTenantPalette(withMetrics, tenant);
+}

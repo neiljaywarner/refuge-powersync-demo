@@ -83,8 +83,10 @@ void main() {
 
     final sage = background();
     expect(sage, refugeTheme(SensoryMode.sage).scaffoldBackgroundColor);
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('High Contrast'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     final contrast = background();
     expect(contrast, isNot(sage));
     expect(contrast, refugeTheme(SensoryMode.contrast).scaffoldBackgroundColor);

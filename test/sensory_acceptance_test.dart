@@ -1,0 +1,116 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_powersync_demo/main.dart';
+import 'package:refuge_powersync_demo/src/features/feature_config.dart';
+import 'package:refuge_powersync_demo/src/sensory/large_text_home.dart';
+import 'package:refuge_powersync_demo/src/sensory/sensory_preferences.dart';
+import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
+import 'package:refuge_powersync_demo/src/ui/refuge_theme.dart';
+import 'package:refuge_ui/refuge_ui.dart';
+
+final _clock = DateTime.utc(2026, 12, 12, 10);
+
+Widget _harness({
+  SensoryMode mode = SensoryMode.sage,
+  FontScale fontScale = FontScale.medium,
+  TenantThemePalette? tenant,
+  bool reducedMotion = false,
+}) {
+  return ProviderScope(
+    overrides: [
+      featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+      demoClockProvider.overrideWithValue(_clock),
+      sensoryModeProvider.overrideWith((ref) => mode),
+      fontScaleProvider.overrideWith((ref) => fontScale),
+      tenantPaletteProvider.overrideWith(
+        (ref) => tenant ?? TenantThemePalette.demoDefault,
+      ),
+      reducedMotionOverrideProvider.overrideWith((ref) => reducedMotion),
+      sensoryPersistenceProvider.overrideWith(
+        (ref) => InMemorySensoryPersistence(),
+      ),
+    ],
+    child: const RefugePowerSyncDemoApp(),
+  );
+}
+
+Future<void> _pumpDefault(WidgetTester tester) async {
+  await tester.pumpWidget(_harness());
+}
+
+Future<void> _pumpSage(WidgetTester tester) async {
+  await tester.pumpWidget(_harness(mode: SensoryMode.sage));
+}
+
+Future<void> _pumpAltTenant(WidgetTester tester) async {
+  await tester.pumpWidget(
+    _harness(mode: SensoryMode.sage, tenant: TenantThemePalette.altDemo),
+  );
+}
+
+Future<void> _pumpReducedMotion(WidgetTester tester) async {
+  await tester.pumpWidget(_harness(reducedMotion: true));
+}
+
+Future<void> _pumpLargestFont(WidgetTester tester) async {
+  await tester.pumpWidget(_harness(fontScale: FontScale.largest));
+  await tester.pumpAndSettle();
+  final context = tester.element(find.byType(MaterialApp));
+  expect(
+    ProviderScope.containerOf(context).read(fontScaleProvider),
+    FontScale.largest,
+  );
+}
+
+void main() {
+  group('Sensory theme modes', () {
+    testWidgets('Sage mode paints from theme tokens', (tester) async {
+      await _pumpDefault(tester);
+      await _pumpSage(tester);
+      await tester.pumpAndSettle();
+      final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(
+        app.theme!.scaffoldBackgroundColor,
+        refugeTheme(SensoryMode.sage).scaffoldBackgroundColor,
+      );
+      expect(SensoryLayoutGuard.demoScreenSource, isNot(contains('Color(')));
+    });
+
+    testWidgets('Tenant palette overrides mode colors', (tester) async {
+      await _pumpAltTenant(tester);
+      await tester.pumpAndSettle();
+      final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(
+        app.theme!.colorScheme.primary,
+        TenantThemePalette.altDemo.sagePrimary,
+      );
+    });
+
+    testWidgets('Reduced motion shows a still calm media frame', (
+      tester,
+    ) async {
+      await _pumpReducedMotion(tester);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(CalmMediaPost));
+      expect(find.byKey(const Key('calm_media_still')), findsOneWidget);
+      expect(find.byKey(const Key('calm_media_motion')), findsNothing);
+    });
+  });
+
+  group('Large text accessibility layout', () {
+    testWidgets(
+      'Largest font scale uses the large-text home layout without overflow',
+      (tester) async {
+        await _pumpLargestFont(tester);
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        await tester.pumpAndSettle();
+        expect(find.byKey(LargeTextHomeLayout.layoutKey), findsOneWidget);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
