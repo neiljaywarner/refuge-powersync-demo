@@ -4,6 +4,8 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'src/bootstrap/web_automation_semantics.dart';
+import 'src/features/feature_config.dart';
 import 'src/tenant/tenant_pack.dart';
 import 'src/ui/demo_screen.dart';
 import 'src/ui/refuge_theme.dart';
@@ -27,9 +29,9 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
   }
 
   Future<void> _loadTenant() async {
-    final pack = await TenantPack.loadBundled(kDefaultTenantSlug);
+    final pack = await BundledTenantPack.loadBundled(kDefaultTenantSlug);
     if (!mounted) return;
-    ref.read(tenantPackProvider.notifier).show(pack);
+    ref.read(bundledTenantPackProvider.notifier).show(pack);
     setState(() => _ready = true);
   }
 
@@ -54,10 +56,10 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pack = ref.watch(tenantPackProvider);
+    final tenant = ref.watch(tenantPackProvider);
     final mode = ref.watch(sensoryModeProvider);
     return MaterialApp(
-      title: pack.displayName,
+      title: tenant.displayName,
       theme: refugeTheme(mode),
       home: const RefugeDemoScreen(),
     );
@@ -65,6 +67,6 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 }
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
+  enableWebSemanticsForAutomation();
   runApp(const ProviderScope(child: RefugeBootstrapApp()));
 }

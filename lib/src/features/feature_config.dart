@@ -1,4 +1,10 @@
-export '../tenant/tenant_pack.dart' show featureConfigProvider;
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_testing/refuge_testing.dart';
+
+import '../tenant/tenant_pack.dart';
+
+export '../tenant/tenant_pack.dart'
+    show bundledTenantPackProvider, featureConfigProvider;
 
 /// Which demo modules are switched on.
 ///
@@ -119,3 +125,16 @@ class FeatureConfig {
     ],
   ];
 }
+
+/// Maestro-facing tenant snapshot derived from the bundled catalog entry.
+final tenantPackProvider = Provider<TenantPack>((ref) {
+  final bundled = ref.watch(bundledTenantPackProvider);
+  return TenantPack(
+    slug: bundled.slug,
+    displayName: bundled.displayName,
+    feedTitle: bundled.feedTitle,
+  );
+});
+
+/// When true, the demo skips an unsigned sign-in wall (Maestro precondition).
+final demoSignedInProvider = Provider<bool>((ref) => true);

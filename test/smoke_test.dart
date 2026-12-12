@@ -4,25 +4,26 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
+import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../tool/ci_guard.dart';
 
-class _PinnedTenantPack extends ActiveTenantPack {
-  _PinnedTenantPack(this.pack);
+class _PinnedBundledTenantPack extends ActiveBundledTenantPack {
+  _PinnedBundledTenantPack(this.pack);
 
-  final TenantPack pack;
+  final BundledTenantPack pack;
 
   @override
-  TenantPack build() => pack;
+  BundledTenantPack build() => pack;
 }
 
-TenantPack _readBelongPack() {
+BundledTenantPack _readBelongPack() {
   final catalog =
       jsonDecode(File('tenants/packs.json').readAsStringSync())
           as Map<String, Object?>;
-  return TenantPack.fromJson(catalog['belong']! as Map<String, Object?>);
+  return BundledTenantPack.fromJson(catalog['belong']! as Map<String, Object?>);
 }
 
 void main() {
@@ -31,7 +32,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          tenantPackProvider.overrideWith(() => _PinnedTenantPack(pack)),
+          bundledTenantPackProvider.overrideWith(
+            () => _PinnedBundledTenantPack(pack),
+          ),
+          demoSignedInProvider.overrideWithValue(true),
         ],
         child: const RefugePowerSyncDemoApp(),
       ),

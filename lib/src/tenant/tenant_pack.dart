@@ -66,9 +66,9 @@ const requiredCopyKeys = <String>[
 ];
 
 /// Loaded `tenants/<slug>/template.json` plus derived module flags.
-class TenantPack {
+class BundledTenantPack {
   /// Creates a pack.
-  const TenantPack({
+  const BundledTenantPack({
     required this.slug,
     required this.displayName,
     required this.primaryColorHex,
@@ -79,7 +79,7 @@ class TenantPack {
   });
 
   /// Neutral pack for widget tests that only exercise [FeatureConfig].
-  factory TenantPack.minimal(FeatureConfig config) => TenantPack(
+  factory BundledTenantPack.minimal(FeatureConfig config) => BundledTenantPack(
     slug: 'test',
     displayName: 'Demo Shell',
     primaryColorHex: '#0F766E',
@@ -99,7 +99,7 @@ class TenantPack {
   );
 
   /// Parses the shared refuge-demo template schema plus `copy`, `modules`, `seed`.
-  factory TenantPack.fromJson(Map<String, Object?> json) {
+  factory BundledTenantPack.fromJson(Map<String, Object?> json) {
     final tenant = json['tenant'] as Map<String, Object?>? ?? {};
     final slug = (tenant['slug'] ?? 'belong').toString();
     final colors = tenant['colors'] as Map<String, Object?>? ?? {};
@@ -127,7 +127,7 @@ class TenantPack {
           TenantSeedReflection.fromJson(Map<String, Object?>.from(row)),
     ];
 
-    return TenantPack(
+    return BundledTenantPack(
       slug: slug,
       displayName: (tenant['displayName'] ?? 'Refuge Demo').toString(),
       primaryColorHex: (colors['primary'] ?? '#0F766E').toString(),
@@ -142,14 +142,14 @@ class TenantPack {
   }
 
   /// Loads a bundled pack from `tenants/packs.json`.
-  static Future<TenantPack> loadBundled(String slug) async {
+  static Future<BundledTenantPack> loadBundled(String slug) async {
     final raw = await rootBundle.loadString('tenants/packs.json');
     final catalog = jsonDecode(raw) as Map<String, Object?>;
     final pack = catalog[slug];
     if (pack is! Map<String, Object?>) {
       throw StateError('Unknown tenant slug "$slug" in tenants/packs.json');
     }
-    return TenantPack.fromJson(pack);
+    return BundledTenantPack.fromJson(pack);
   }
 
   /// Tenant slug (`belong`, `bema`, ...).
@@ -181,6 +181,9 @@ class TenantPack {
 
   /// Weekly card body copy.
   String? get weeklyStudyPrompt => copy['weeklyStudyPrompt'];
+
+  /// Home feed panel title for Maestro semantics ([RefugeSemantics.feedTab]).
+  String get feedTitle => copy['feedTitle'] ?? 'Feed';
 
   /// Builds a starting [DemoSession] from [seedReflections].
   DemoSession seededSession({String personaId = 'maya'}) {
@@ -261,30 +264,32 @@ final buildFlavorProvider = Provider<DemoBuildFlavor>(
   (ref) => DemoBuildFlavor.parse(kDefaultBuildFlavorWire),
 );
 
-/// When true, [demoSessionProvider] boots from [tenantPackProvider] seed rows.
+/// When true, [demoSessionProvider] boots from [bundledTenantPackProvider] seed rows.
 final applyTenantSeedProvider = Provider<bool>((ref) => false);
 
 /// Switches the active bundled tenant pack at runtime (preview mode).
-class ActiveTenantPack extends Notifier<TenantPack> {
+class ActiveBundledTenantPack extends Notifier<BundledTenantPack> {
   @override
-  TenantPack build() => TenantPack.minimal(FeatureConfig.communityOnly);
+  BundledTenantPack build() =>
+      BundledTenantPack.minimal(FeatureConfig.communityOnly);
 
   /// Replaces the pack shown in the shell.
-  void show(TenantPack pack) => state = pack;
+  void show(BundledTenantPack pack) => state = pack;
 
   /// Loads another bundled slug for previews.
   Future<void> previewBundled(String slug) async =>
-      show(await TenantPack.loadBundled(slug));
+      show(await BundledTenantPack.loadBundled(slug));
 }
 
-/// Active tenant pack and derived feature flags.
-final tenantPackProvider = NotifierProvider<ActiveTenantPack, TenantPack>(
-  ActiveTenantPack.new,
-);
+/// Bundled `tenants/packs.json` entry driving copy, seeds, and feature flags.
+final bundledTenantPackProvider =
+    NotifierProvider<ActiveBundledTenantPack, BundledTenantPack>(
+      ActiveBundledTenantPack.new,
+    );
 
 /// Active module configuration. Override in tests; otherwise follows the pack.
 final featureConfigProvider = Provider<FeatureConfig>(
-  (ref) => ref.watch(tenantPackProvider).featureConfig,
+  (ref) => ref.watch(bundledTenantPackProvider).featureConfig,
 );
 
 /// Small chip showing tenant slug and build flavor for reviewers.
@@ -294,7 +299,7 @@ class BuildFlavorChip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pack = ref.watch(tenantPackProvider);
+    final pack = ref.watch(bundledTenantPackProvider);
     final flavor = ref.watch(buildFlavorProvider);
     final theme = Theme.of(context);
     final metrics = RefugeMetrics.of(context);
@@ -308,7 +313,9 @@ class BuildFlavorChip extends ConsumerWidget {
       visualDensity: VisualDensity.compact,
       onPressed: () async {
         final target = pack.slug == 'bema' ? 'belong' : 'bema';
-        await ref.read(tenantPackProvider.notifier).previewBundled(target);
+        await ref
+            .read(bundledTenantPackProvider.notifier)
+            .previewBundled(target);
       },
     );
   }
@@ -321,7 +328,7 @@ class WeeklyStudyCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pack = ref.watch(tenantPackProvider);
+    final pack = ref.watch(bundledTenantPackProvider);
     if (!pack.showWeeklyStudyCard) return const SizedBox.shrink();
     final title = pack.weeklyStudyTitle;
     final prompt = pack.weeklyStudyPrompt;

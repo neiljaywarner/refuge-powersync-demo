@@ -39,5 +39,3 @@ Checklist after doing changes, in this order:
 - Do `serverpod` MCP `hot_restart` if required (hot reload is done automatically)
 - Run tests, if applicable (`dart test` in the server package)
 - Check `serverpod` MCP `tail_server_logs` for any issues.
-
-IMPORTANT: After building the first version of the app, update this AGENTS.md file with information about the app we're building. KEEP the info about the MCP server and the checklist. Remove this paragraph.

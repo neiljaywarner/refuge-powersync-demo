@@ -2,8 +2,10 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
+import '../features/feature_config.dart';
 import '../features/module_rail.dart';
 import '../features/navigation/belong_bottom_nav.dart';
 import '../tenant/tenant_pack.dart';
@@ -18,6 +20,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(featureConfigProvider);
+    final tenant = ref.watch(tenantPackProvider);
+    final bundled = ref.watch(bundledTenantPackProvider);
+    final signedIn = ref.watch(demoSignedInProvider);
     final session = ref.watch(demoSessionProvider);
     final mode = ref.watch(sensoryModeProvider);
     final theme = Theme.of(context);
@@ -28,12 +33,27 @@ class RefugeDemoScreen extends HookConsumerWidget {
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
     final tab = ref.watch(belongTabProvider);
     final unread = ref.watch(unreadNotificationCountProvider);
-    final pack = ref.watch(tenantPackProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(pack.displayName, style: theme.textTheme.titleLarge),
+        title: Text(tenant.displayName, style: theme.textTheme.titleLarge),
         actions: [
+          Semantics(
+            identifier: RefugeSemantics.profileAvatarButton,
+            button: signedIn,
+            label: signedIn ? 'Profile' : 'Profile (sign in required)',
+            child: IconButton(
+              onPressed: signedIn
+                  ? () => ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Profile sheet lands in a later slice.'),
+                      ),
+                    )
+                  : null,
+              tooltip: signedIn ? 'Profile' : 'Sign in to open profile',
+              icon: const Icon(Icons.person_outline),
+            ),
+          ),
           Padding(
             padding: metrics.chipPadding,
             child: const Center(child: BuildFlavorChip()),
@@ -70,22 +90,45 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       style: theme.textTheme.labelLarge,
                     ),
                   ),
-                TextButton(
-                  onPressed: () =>
-                      ref.read(sensoryModeProvider.notifier).state = next,
-                  child: Text(next.label, style: theme.textTheme.labelLarge),
+                Semantics(
+                  identifier: RefugeSemantics.sensoryThemeToggleButton,
+                  button: true,
+                  label: 'Sensory theme',
+                  child: TextButton(
+                    onPressed: () =>
+                        ref.read(sensoryModeProvider.notifier).state = next,
+                    child: Text(next.label, style: theme.textTheme.labelLarge),
+                  ),
                 ),
               ],
             ),
-            Text(pack.welcomeTitle, style: theme.textTheme.titleMedium),
+            Text(bundled.welcomeTitle, style: theme.textTheme.titleMedium),
             Text(
-              pack.copy['welcomeBody'] ?? '',
+              bundled.copy['welcomeBody'] ?? '',
               style: theme.textTheme.bodyMedium,
             ),
             metrics.gapBox,
             const WeeklyStudyCard(),
             metrics.gapBox,
-            const ModuleRail(),
+            if (!signedIn)
+              EmptyStateCard(
+                icon: Icons.login_rounded,
+                title: 'Sign in required',
+                message: 'Maestro signed-in fixtures use demoSignedInProvider.',
+              )
+            else ...[
+              if (tab == BelongTab.home)
+                Semantics(
+                  identifier: RefugeSemantics.feedTab,
+                  header: true,
+                  label: tenant.feedTitle,
+                  child: Text(
+                    tenant.feedTitle,
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+              const ModuleRail(),
+            ],
             if (tab == BelongTab.notifications) ...[
               metrics.gapBox,
               EmptyStateCard(
@@ -108,11 +151,11 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     'The courses module is on. This demo has no course rows.',
               ),
             ],
-            if (config.community) ...[
+            if (signedIn && config.community) ...[
               metrics.gapBox,
               SanctuarySpaceHeader(
-                title: pack.copy['spaceHeaderTitle'] ?? 'Notes',
-                subtitle: pack.copy['spaceHeaderSubtitle'] ?? '',
+                title: bundled.copy['spaceHeaderTitle'] ?? 'Notes',
+                subtitle: bundled.copy['spaceHeaderSubtitle'] ?? '',
               ),
               metrics.gapBox,
               if (session.reflections.isEmpty)
@@ -143,11 +186,16 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         ),
                       ),
                 ],
-              TextButton(
-                onPressed: sessionNotifier.repeatReflection,
-                child: Text(
-                  'Send the same note twice',
-                  style: theme.textTheme.labelLarge,
+              Semantics(
+                identifier: RefugeSemantics.reflectionComposer,
+                button: true,
+                label: 'Reflection composer',
+                child: TextButton(
+                  onPressed: sessionNotifier.repeatReflection,
+                  child: Text(
+                    'Send the same note twice',
+                    style: theme.textTheme.labelLarge,
+                  ),
                 ),
               ),
               if (config.showsComments)
@@ -156,7 +204,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   child: Text('Add a reply', style: theme.textTheme.labelLarge),
                 ),
             ],
-            if (config.messagesEnabled) ...[
+            if (signedIn && config.messagesEnabled) ...[
               metrics.gapBox,
               for (final message in session.messages)
                 Text(message.body, style: theme.textTheme.bodyLarge),

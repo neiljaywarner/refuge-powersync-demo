@@ -4,19 +4,20 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
+import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
 import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
 
-class PinnedTenantPack extends ActiveTenantPack {
-  PinnedTenantPack(this.pack);
+class PinnedBundledTenantPack extends ActiveBundledTenantPack {
+  PinnedBundledTenantPack(this.pack);
 
-  final TenantPack pack;
+  final BundledTenantPack pack;
 
   @override
-  TenantPack build() => pack;
+  BundledTenantPack build() => pack;
 }
 
-TenantPack readTenantPack(String slug) {
+BundledTenantPack readTenantPack(String slug) {
   final catalog =
       jsonDecode(File('tenants/packs.json').readAsStringSync())
           as Map<String, Object?>;
@@ -24,7 +25,7 @@ TenantPack readTenantPack(String slug) {
   if (pack is! Map<String, Object?>) {
     throw StateError('missing pack $slug');
   }
-  return TenantPack.fromJson(pack);
+  return BundledTenantPack.fromJson(pack);
 }
 
 /// Pumps [RefugePowerSyncDemoApp] with a catalog [slug] and tenant seed applied.
@@ -33,8 +34,11 @@ Future<void> pumpTenantPackDemo(WidgetTester tester, String slug) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        tenantPackProvider.overrideWith(() => PinnedTenantPack(pack)),
+        bundledTenantPackProvider.overrideWith(
+          () => PinnedBundledTenantPack(pack),
+        ),
         applyTenantSeedProvider.overrideWithValue(true),
+        demoSignedInProvider.overrideWithValue(true),
         demoClockProvider.overrideWithValue(DateTime.utc(2026, 12, 6, 20, 31)),
       ],
       child: const RefugePowerSyncDemoApp(),

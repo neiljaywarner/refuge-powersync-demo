@@ -1,0 +1,13 @@
+name: refuge_testing
+description: >-
+  Tenant-neutral semantics-id contract and black-box fixtures for Refuge apps.
+version: 0.1.0
+publish_to: https://pub.refugesite.com/api/packages/refuge/pub
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

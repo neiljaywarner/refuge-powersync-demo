@@ -195,11 +195,11 @@ final demoClockProvider = Provider<DateTime?>((ref) => null);
 class DemoSessionNotifier extends Notifier<DemoSession> {
   @override
   DemoSession build() {
-    ref.watch(tenantPackProvider);
-    if (ref.watch(applyTenantSeedProvider)) {
-      return ref.read(tenantPackProvider).seededSession();
+    if (!ref.watch(applyTenantSeedProvider)) {
+      return DemoSession.initial;
     }
-    return DemoSession.initial;
+    ref.watch(bundledTenantPackProvider);
+    return ref.read(bundledTenantPackProvider).seededSession();
   }
 
   DateTime _nowUtc() => ref.read(demoClockProvider) ?? DateTime.now().toUtc();

@@ -953,10 +953,114 @@ Future<int> exchangeStatus(
   }
 }
 
+/// Stages a root [pubspec] and workspace members for isolated `pub get` proofs.
+Future<Directory> stagePubspecSandbox(File pubspec) => _pubspecSandbox(pubspec);
+
 Future<Directory> _pubspecSandbox(File pubspec) async {
   final dir = await Directory.systemTemp.createTemp('refuge_pub_get_');
+  final root = pubspec.parent;
   await pubspec.copy('${dir.path}/pubspec.yaml');
+  final manifest = await pubspec.readAsString();
+  for (final member in resolveWorkspaceMembers(root, manifest)) {
+    final memberRoot = Directory('${root.path}/$member');
+    final memberPubspec = File('${memberRoot.path}/pubspec.yaml');
+    if (!memberPubspec.existsSync()) continue;
+    final stagedMember = Directory('${dir.path}/$member');
+    await stagedMember.create(recursive: true);
+    await memberPubspec.copy('${stagedMember.path}/pubspec.yaml');
+    final memberLib = Directory('${memberRoot.path}/lib');
+    if (memberLib.existsSync()) {
+      final stagedLib = Directory('${stagedMember.path}/lib');
+      stagedLib.createSync(recursive: true);
+      await _copyDirectory(memberLib, stagedLib);
+    }
+  }
   return dir;
+}
+
+/// Strips quotes and trailing `#` comments from one workspace list entry.
+String decodeWorkspaceEntry(String raw) {
+  var value = raw.trim();
+  final hash = value.indexOf('#');
+  if (hash >= 0) {
+    value = value.substring(0, hash).trim();
+  }
+  if (value.length >= 2) {
+    final first = value.codeUnitAt(0);
+    final last = value.codeUnitAt(value.length - 1);
+    if ((first == 0x27 && last == 0x27) || (first == 0x22 && last == 0x22)) {
+      value = value.substring(1, value.length - 1).trim();
+    }
+  }
+  return value;
+}
+
+/// Reads decoded `workspace:` paths from a root [pubspec.yaml] body (no globs).
+List<String> parseWorkspaceMemberEntries(String pubspecText) {
+  final members = <String>[];
+  var inWorkspace = false;
+  for (final line in const LineSplitter().convert(pubspecText)) {
+    final trimmed = line.trim();
+    if (decodeWorkspaceEntry(trimmed) == 'workspace:') {
+      inWorkspace = true;
+      continue;
+    }
+    if (!inWorkspace) continue;
+    if (trimmed.startsWith('- ')) {
+      members.add(decodeWorkspaceEntry(trimmed.substring(2)));
+      continue;
+    }
+    if (trimmed.isNotEmpty && !trimmed.startsWith('#')) {
+      break;
+    }
+  }
+  return members;
+}
+
+/// Expands a single-segment trailing glob such as `packages/*`.
+List<String> expandWorkspaceGlob(Directory root, String pattern) {
+  if (!pattern.contains('*')) {
+    return [pattern];
+  }
+  final slash = pattern.lastIndexOf('/');
+  final parent = slash < 0 ? '.' : pattern.substring(0, slash);
+  final segment = slash < 0 ? pattern : pattern.substring(slash + 1);
+  if (segment != '*') {
+    return [pattern];
+  }
+  final parentDir = Directory(
+    parent == '.'
+        ? root.path
+        : '${root.path}${Platform.pathSeparator}'
+              '${parent.replaceAll('/', Platform.pathSeparator)}',
+  );
+  if (!parentDir.existsSync()) {
+    return [];
+  }
+  final resolved = <String>[];
+  for (final entity in parentDir.listSync(followLinks: false)) {
+    if (entity is! Directory) continue;
+    final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+    final pubspec = File('${entity.path}${Platform.pathSeparator}pubspec.yaml');
+    if (!pubspec.existsSync()) continue;
+    resolved.add(parent == '.' ? name : '$parent/$name');
+  }
+  resolved.sort();
+  return resolved;
+}
+
+/// Resolves workspace entries to concrete package paths under [root].
+List<String> resolveWorkspaceMembers(Directory root, String pubspecText) {
+  final entries = parseWorkspaceMemberEntries(pubspecText);
+  final resolved = <String>[];
+  for (final entry in entries) {
+    if (entry.contains('*')) {
+      resolved.addAll(expandWorkspaceGlob(root, entry));
+    } else {
+      resolved.add(entry);
+    }
+  }
+  return resolved;
 }
 
 /// Runs `pub get` in [checkout] and requires both app packages to come from
