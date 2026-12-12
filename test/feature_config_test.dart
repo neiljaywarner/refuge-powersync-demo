@@ -22,6 +22,7 @@ void main() {
       'sanctuary_reflections',
       'sanctuary_comments',
       'direct_messages',
+      'member_profiles',
     ]);
     expect(config.showsComments, isTrue);
   });

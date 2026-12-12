@@ -202,6 +202,21 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     state = state.copyWith(personaId: id);
   }
 
+  /// Keeps the inspector aligned when another module records a gateway row.
+  void recordCrud({
+    required String op,
+    required String table,
+    required String id,
+  }) {
+    state = state.copyWith(
+      crud: [
+        for (final entry in state.crud)
+          if (entry.id != id) entry,
+        CrudEntry(op: op, table: table, id: id),
+      ],
+    );
+  }
+
   /// Opens or closes the offline queue.
   void setOffline({required bool value}) {
     state = state.copyWith(offline: value);

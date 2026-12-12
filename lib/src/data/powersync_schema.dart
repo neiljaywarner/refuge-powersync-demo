@@ -34,6 +34,11 @@ Schema schemaFor(FeatureConfig config) {
       Column.text('body'),
       Column.text('created_at'),
     ],
+    'member_profiles': [
+      Column.text('display_name'),
+      Column.integer('listed_in_directory'),
+      Column.text('avatar_url'),
+    ],
   };
   return Schema([
     for (final name in config.syncTables)
