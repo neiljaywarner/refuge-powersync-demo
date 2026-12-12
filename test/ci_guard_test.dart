@@ -87,6 +87,10 @@ void main() {
     t.expect(pubspecField(nested, 'name'), 'app');
     t.expect(pubspecField(nested, 'version'), t.isNull);
   });
+  t.test(
+    'pubspec sandbox copies workspace lib trees',
+    _pubspecSandboxCopiesWorkspaceLib,
+  );
   t.test('the lockfile must use the temporary registry for both packages', () {
     const registry = 'http://127.0.0.1:9/api/packages/refuge/pub';
     const lock =
@@ -810,4 +814,38 @@ Future<void> _metadataBodyIsBounded() async {
     elapsed < const Duration(seconds: 3),
     'metadata exchange ran for $elapsed',
   );
+}
+
+Future<void> _pubspecSandboxCopiesWorkspaceLib() async {
+  final root = await Directory.systemTemp.createTemp('pubspec_sandbox_');
+  try {
+    final memberLib = File('${root.path}/packages/demo_pkg/lib/demo_pkg.dart');
+    await memberLib.parent.create(recursive: true);
+    await memberLib.writeAsString('library;\n');
+    await File('${root.path}/packages/demo_pkg/pubspec.yaml').writeAsString('''
+name: demo_pkg
+resolution: workspace
+environment:
+  sdk: ^3.11.0
+''');
+    await File('${root.path}/pubspec.yaml').writeAsString('''
+name: sandbox_app
+publish_to: none
+workspace:
+  - packages/demo_pkg
+environment:
+  sdk: ^3.11.0
+''');
+    final staged = await stagePubspecSandbox(File('${root.path}/pubspec.yaml'));
+    try {
+      final copied = File('${staged.path}/packages/demo_pkg/lib/demo_pkg.dart');
+      expect(copied.existsSync(), 'staged workspace lib file must exist');
+      final text = await copied.readAsString();
+      expect(text.contains('library'), 'staged lib must keep source');
+    } finally {
+      if (staged.existsSync()) await staged.delete(recursive: true);
+    }
+  } finally {
+    await root.delete(recursive: true);
+  }
 }

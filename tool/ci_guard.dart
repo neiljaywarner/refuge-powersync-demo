@@ -953,6 +953,9 @@ Future<int> exchangeStatus(
   }
 }
 
+/// Stages a root [pubspec] and workspace members for isolated `pub get` proofs.
+Future<Directory> stagePubspecSandbox(File pubspec) => _pubspecSandbox(pubspec);
+
 Future<Directory> _pubspecSandbox(File pubspec) async {
   final dir = await Directory.systemTemp.createTemp('refuge_pub_get_');
   final root = pubspec.parent;
@@ -967,7 +970,9 @@ Future<Directory> _pubspecSandbox(File pubspec) async {
     await memberPubspec.copy('${stagedMember.path}/pubspec.yaml');
     final memberLib = Directory('${memberRoot.path}/lib');
     if (memberLib.existsSync()) {
-      await _copyDirectory(memberLib, Directory('${stagedMember.path}/lib'));
+      final stagedLib = Directory('${stagedMember.path}/lib');
+      stagedLib.createSync(recursive: true);
+      await _copyDirectory(memberLib, stagedLib);
     }
   }
   return dir;

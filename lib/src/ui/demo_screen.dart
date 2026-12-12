@@ -38,10 +38,17 @@ class RefugeDemoScreen extends HookConsumerWidget {
         actions: [
           Semantics(
             identifier: RefugeSemantics.profileAvatarButton,
-            button: true,
-            label: 'Profile',
+            button: signedIn,
+            label: signedIn ? 'Profile' : 'Profile (sign in required)',
             child: IconButton(
-              onPressed: () {},
+              onPressed: signedIn
+                  ? () => ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Profile sheet lands in a later slice.'),
+                      ),
+                    )
+                  : null,
+              tooltip: signedIn ? 'Profile' : 'Sign in to open profile',
               icon: const Icon(Icons.person_outline),
             ),
           ),
@@ -185,7 +192,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   child: Text('Add a reply', style: theme.textTheme.labelLarge),
                 ),
             ],
-            if (config.messagesEnabled) ...[
+            if (signedIn && config.messagesEnabled) ...[
               metrics.gapBox,
               for (final message in session.messages)
                 Text(message.body, style: theme.textTheme.bodyLarge),
