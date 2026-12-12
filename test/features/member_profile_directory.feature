@@ -4,7 +4,7 @@ Feature: Member profile and directory (Phase 1)
     Given the community only demo is running
     And the Search tab is selected
     When Maya opens her profile sheet
-    And Maya sets display name to "Maya Field"
+    And Maya sets display name to {"Maya Field"}
     And Maya saves her profile
     Then I see {"Maya Field"} text
 
@@ -12,10 +12,10 @@ Feature: Member profile and directory (Phase 1)
     Given the community only demo is running
     And Jordan opts out of the member directory
     When Alex opens the Search tab
-    Then I don't see {"Jordan"} text
+    Then Jordan is not in the member directory
 
   Scenario: Another member's row opens their profile dialog
     Given the community only demo is running
-    And the Search tab is selected
-    When Alex taps Maya in the member directory
+    When Alex opens the Search tab
+    And Alex taps Maya in the member directory
     Then I see {"Listed in the member directory."} text

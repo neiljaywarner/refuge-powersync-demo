@@ -38,7 +38,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
           style: theme.textTheme.titleLarge,
         ),
         actions: [
-          MemberProfileButton(memberId: session.personaId),
+          if (config.community)
+            MemberProfileButton(memberId: session.personaId),
           Padding(
             padding: metrics.chipPadding,
             child: Center(
@@ -88,7 +89,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 message: 'This demo keeps the count on the device.',
               ),
             ],
-            if (tab == BelongTab.search) ...[
+            if (tab == BelongTab.search && config.community) ...[
               metrics.gapBox,
               MemberDirectoryPanel(viewerId: session.personaId),
             ],
@@ -159,18 +160,19 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     ),
                   ),
               ],
-              if (config.messagesEnabled) ...[
-                metrics.gapBox,
-                for (final message in session.messages)
-                  Text(message.body, style: theme.textTheme.bodyLarge),
-                TextButton(
-                  onPressed: sessionNotifier.sendMessage,
-                  child: Text(
-                    'Send a message',
-                    style: theme.textTheme.labelLarge,
-                  ),
+            ],
+            if ((tab == BelongTab.home || tab == BelongTab.messages) &&
+                config.messagesEnabled) ...[
+              metrics.gapBox,
+              for (final message in session.messages)
+                Text(message.body, style: theme.textTheme.bodyLarge),
+              TextButton(
+                onPressed: sessionNotifier.sendMessage,
+                child: Text(
+                  'Send a message',
+                  style: theme.textTheme.labelLarge,
                 ),
-              ],
+              ),
             ],
             metrics.gapBox,
             Text('Sync inspector', style: theme.textTheme.titleSmall),
