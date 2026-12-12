@@ -1,0 +1,445 @@
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_ui/refuge_ui.dart';
+
+import '../../data/gateway_write.dart';
+import '../../ui/demo_session.dart';
+import '../../ui/refuge_theme.dart';
+import '../feature_config.dart';
+
+/// Stable semantics identifiers for black-box flows (#95 / #101).
+abstract final class MemberSemantics {
+  /// Maestro and BDD tap target for the avatar control (refuge#719).
+  static const profileAvatarButton = 'profile_avatar_button';
+
+  /// Member directory search field.
+  static const directorySearch = 'member_directory_search';
+
+  /// Save button on the editable profile sheet.
+  static const profileSave = 'member_profile_save';
+}
+
+/// One member row synced locally and through the gateway queue.
+class MemberProfileRow {
+  /// Creates a profile row.
+  const MemberProfileRow({
+    required this.id,
+    required this.displayName,
+    required this.listedInDirectory,
+    this.avatarUrl,
+  });
+
+  /// Subject id (`maya`, `alex`, …).
+  final String id;
+
+  /// Name shown in the directory and on posts.
+  final String displayName;
+
+  /// When false, other members do not see this row in the directory.
+  final bool listedInDirectory;
+
+  /// Phase 2 fills this after object-storage upload. Phase 1 uses initials.
+  final String? avatarUrl;
+
+  /// Initials for [displayName] when [avatarUrl] is null.
+  String get initials => memberInitials(displayName);
+
+  /// Copies with selective overrides.
+  MemberProfileRow copyWith({
+    String? displayName,
+    bool? listedInDirectory,
+    String? avatarUrl,
+  }) => MemberProfileRow(
+    id: id,
+    displayName: displayName ?? this.displayName,
+    listedInDirectory: listedInDirectory ?? this.listedInDirectory,
+    avatarUrl: avatarUrl ?? this.avatarUrl,
+  );
+}
+
+/// Demo seed aligned with gateway `app_users`.
+MemberProfileRow seedProfile(String id, String displayName) =>
+    MemberProfileRow(id: id, displayName: displayName, listedInDirectory: true);
+
+/// Deterministic initials (up to two graphemes).
+String memberInitials(String displayName) {
+  final trimmed = displayName.trim();
+  if (trimmed.isEmpty) return '';
+  final parts = trimmed.split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
+  final chars = <String>[];
+  for (final part in parts) {
+    chars.add(part.substring(0, 1).toUpperCase());
+    if (chars.length == 2) break;
+  }
+  return chars.join();
+}
+
+/// All demo personas, keyed by id.
+class MemberProfilesState {
+  /// Creates member state.
+  const MemberProfilesState({required this.byId, this.saving = false});
+
+  /// Seed for Maya, Alex, and Jordan.
+  factory MemberProfilesState.seed() {
+    return MemberProfilesState(
+      byId: {
+        for (final person in demoPeople)
+          person.id: seedProfile(person.id, person.label),
+      },
+    );
+  }
+
+  /// Rows keyed by member id.
+  final Map<String, MemberProfileRow> byId;
+
+  /// True while an async save is in flight (spinner, no double submit).
+  final bool saving;
+
+  /// Sorted rows visible to [viewerId] in the directory.
+  List<MemberProfileRow> directoryFor(String viewerId, {String? query}) {
+    final needle = query?.trim().toLowerCase() ?? '';
+    return byId.values
+        .where(
+          (row) =>
+              row.id == viewerId ||
+              (row.listedInDirectory &&
+                  (needle.isEmpty ||
+                      row.displayName.toLowerCase().contains(needle))),
+        )
+        .toList()
+      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+  }
+
+  MemberProfilesState copyWith({
+    Map<String, MemberProfileRow>? byId,
+    bool? saving,
+  }) => MemberProfilesState(
+    byId: byId ?? this.byId,
+    saving: saving ?? this.saving,
+  );
+}
+
+/// Updates member rows and records gateway writes for enabled tables.
+class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
+  var _saveInFlight = false;
+
+  @override
+  MemberProfilesState build() => MemberProfilesState.seed();
+
+  /// Persists display name and directory flag for [memberId].
+  Future<void> saveProfile({
+    required String memberId,
+    required String displayName,
+    required bool listedInDirectory,
+  }) async {
+    if (_saveInFlight) return;
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) return;
+    _saveInFlight = true;
+    state = state.copyWith(saving: true);
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      final existing = state.byId[memberId];
+      if (existing == null) return;
+      final next = existing.copyWith(
+        displayName: trimmed,
+        listedInDirectory: listedInDirectory,
+      );
+      state = state.copyWith(byId: {...state.byId, memberId: next});
+      _queueWrite(memberId: memberId, row: next);
+    } finally {
+      _saveInFlight = false;
+      state = state.copyWith(saving: false);
+    }
+  }
+
+  void _queueWrite({required String memberId, required MemberProfileRow row}) {
+    const table = 'member_profiles';
+    final config = ref.read(featureConfigProvider);
+    if (!config.syncTables.contains(table)) return;
+    final write = planGatewayWrite(
+      op: 'PUT',
+      table: table,
+      id: memberId,
+      opData: {
+        'display_name': row.displayName,
+        'listed_in_directory': row.listedInDirectory,
+        'avatar_url': row.avatarUrl,
+      },
+      config: config,
+    );
+    ref
+        .read(demoSessionProvider.notifier)
+        .recordCrud(op: write.method, table: table, id: memberId);
+  }
+}
+
+/// Shared member directory state for all personas.
+final memberProfilesProvider =
+    NotifierProvider<MemberProfilesNotifier, MemberProfilesState>(
+      MemberProfilesNotifier.new,
+    );
+
+/// Circle avatar that falls back to initials when no photo URL exists.
+class MemberInitialsAvatar extends StatelessWidget {
+  /// Creates the avatar.
+  const MemberInitialsAvatar({
+    required this.displayName,
+    this.avatarUrl,
+    this.radius = 24,
+    this.semanticsIdentifier,
+    super.key,
+  });
+
+  /// Name used for initials.
+  final String displayName;
+
+  /// Remote avatar when Phase 2 storage is wired.
+  final String? avatarUrl;
+
+  /// Circle radius.
+  final double radius;
+
+  /// Optional Maestro / semantics contract id.
+  final String? semanticsIdentifier;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final child = avatarUrl == null
+        ? CircleAvatar(
+            radius: radius,
+            child: Text(
+              memberInitials(displayName),
+              style: theme.textTheme.titleMedium,
+            ),
+          )
+        : CircleAvatar(
+            radius: radius,
+            backgroundImage: NetworkImage(avatarUrl!),
+          );
+    if (semanticsIdentifier == null) return child;
+    return Semantics(
+      identifier: semanticsIdentifier,
+      button: semanticsIdentifier == MemberSemantics.profileAvatarButton,
+      label: 'Profile avatar',
+      child: child,
+    );
+  }
+}
+
+/// Searchable member directory for the Search tab.
+class MemberDirectoryPanel extends ConsumerStatefulWidget {
+  /// Creates the directory panel.
+  const MemberDirectoryPanel({required this.viewerId, super.key});
+
+  /// Active persona id.
+  final String viewerId;
+
+  @override
+  ConsumerState<MemberDirectoryPanel> createState() =>
+      _MemberDirectoryPanelState();
+}
+
+class _MemberDirectoryPanelState extends ConsumerState<MemberDirectoryPanel> {
+  var _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final metrics = RefugeMetrics.of(context);
+    final rows = ref
+        .watch(memberProfilesProvider)
+        .directoryFor(widget.viewerId, query: _query);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          identifier: MemberSemantics.directorySearch,
+          textField: true,
+          label: 'Search members',
+          child: TextField(
+            decoration: const InputDecoration(
+              hintText: 'Search members',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: (value) => setState(() => _query = value),
+          ),
+        ),
+        metrics.gapBox,
+        if (rows.isEmpty)
+          const EmptyStateCard(
+            icon: Icons.people_outline,
+            title: 'No members match',
+            message: 'Try another search or check directory visibility.',
+          )
+        else
+          for (final row in rows)
+            ListTile(
+              key: Key('member_directory_row_${row.id}'),
+              leading: MemberInitialsAvatar(
+                displayName: row.displayName,
+                avatarUrl: row.avatarUrl,
+              ),
+              title: Text(row.displayName, style: theme.textTheme.titleSmall),
+              onTap: row.id == widget.viewerId
+                  ? null
+                  : () => showOtherMemberProfile(context, row),
+            ),
+      ],
+    );
+  }
+}
+
+/// Read-only dialog for another member's profile.
+Future<void> showOtherMemberProfile(
+  BuildContext context,
+  MemberProfileRow row,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(row.displayName),
+    content: Row(
+      children: [
+        MemberInitialsAvatar(
+          displayName: row.displayName,
+          avatarUrl: row.avatarUrl,
+          radius: 28,
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Text(
+            row.listedInDirectory
+                ? 'Listed in the member directory.'
+                : 'Not listed in the directory.',
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: Navigator.of(context).pop,
+        child: const Text('Close'),
+      ),
+    ],
+  ),
+);
+
+/// Editable profile sheet for the signed-in demo persona.
+class MemberProfileSheet extends HookConsumerWidget {
+  /// Creates the sheet body.
+  const MemberProfileSheet({required this.memberId, super.key});
+
+  /// Persona being edited.
+  final String memberId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final metrics = RefugeMetrics.of(context);
+    final profiles = ref.watch(memberProfilesProvider);
+    final row = profiles.byId[memberId];
+    if (row == null) {
+      return const Center(child: Text('Profile missing'));
+    }
+    final nameController = useTextEditingController(text: row.displayName);
+    final listed = useState(row.listedInDirectory);
+    final saving = profiles.saving;
+
+    useEffect(() {
+      nameController.text = row.displayName;
+      listed.value = row.listedInDirectory;
+      return null;
+    }, [row.displayName, row.listedInDirectory]);
+
+    Future<void> save() => ref
+        .read(memberProfilesProvider.notifier)
+        .saveProfile(
+          memberId: memberId,
+          displayName: nameController.text,
+          listedInDirectory: listed.value,
+        );
+
+    return Padding(
+      padding: metrics.pagePadding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: MemberInitialsAvatar(
+              displayName: nameController.text,
+              avatarUrl: row.avatarUrl,
+              radius: 36,
+              semanticsIdentifier: MemberSemantics.profileAvatarButton,
+            ),
+          ),
+          metrics.gapBox,
+          TextField(
+            controller: nameController,
+            decoration: const InputDecoration(labelText: 'Display name'),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Listed in member directory'),
+            value: listed.value,
+            onChanged: saving ? null : (value) => listed.value = value,
+          ),
+          metrics.gapBox,
+          FilledButton(
+            onPressed: saving ? null : save,
+            child: saving
+                ? const SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Semantics(
+                    identifier: MemberSemantics.profileSave,
+                    button: true,
+                    label: 'Save profile',
+                    child: const Text('Save profile'),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Opens the editable profile sheet for the active persona.
+Future<void> showMemberProfileSheet(BuildContext context, String memberId) =>
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: MemberProfileSheet(memberId: memberId),
+      ),
+    );
+
+/// Profile shortcut on the home chrome.
+class MemberProfileButton extends ConsumerWidget {
+  /// Creates the button.
+  const MemberProfileButton({required this.memberId, super.key});
+
+  /// Active persona.
+  final String memberId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final row = ref.watch(memberProfilesProvider).byId[memberId];
+    final label = row?.displayName ?? memberId;
+    return TextButton.icon(
+      onPressed: () => showMemberProfileSheet(context, memberId),
+      icon: MemberInitialsAvatar(displayName: label, radius: 16),
+      label: Text(label),
+    );
+  }
+}

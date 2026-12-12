@@ -122,6 +122,7 @@ class FeatureConfig {
       'sanctuary_reflections',
       if (showsComments) 'sanctuary_comments',
       if (messagesEnabled) 'direct_messages',
+      'member_profiles',
     ],
   ];
 }

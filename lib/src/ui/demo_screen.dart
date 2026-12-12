@@ -6,6 +6,7 @@ import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../features/feature_config.dart';
+import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
 import '../features/navigation/belong_bottom_nav.dart';
 import '../sensory/large_text_home.dart';
@@ -42,22 +43,27 @@ class RefugeDemoScreen extends HookConsumerWidget {
       appBar: AppBar(
         title: Text(tenant.displayName, style: theme.textTheme.titleLarge),
         actions: [
-          Semantics(
-            identifier: RefugeSemantics.profileAvatarButton,
-            button: signedIn,
-            label: signedIn ? 'Profile' : 'Profile (sign in required)',
-            child: IconButton(
-              onPressed: signedIn
-                  ? () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Profile sheet lands in a later slice.'),
-                      ),
-                    )
-                  : null,
-              tooltip: signedIn ? 'Profile' : 'Sign in to open profile',
-              icon: const Icon(Icons.person_outline),
+          if (config.community && signedIn)
+            MemberProfileButton(memberId: session.personaId)
+          else
+            Semantics(
+              identifier: RefugeSemantics.profileAvatarButton,
+              button: signedIn,
+              label: signedIn ? 'Profile' : 'Profile (sign in required)',
+              child: IconButton(
+                onPressed: signedIn
+                    ? () => ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Profile sheet lands in a later slice.',
+                          ),
+                        ),
+                      )
+                    : null,
+                tooltip: signedIn ? 'Profile' : 'Sign in to open profile',
+                icon: const Icon(Icons.person_outline),
+              ),
             ),
-          ),
           if (fontScale != FontScale.largest)
             Padding(
               padding: metrics.chipPadding,
@@ -178,7 +184,12 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     ),
                   ),
                 ],
-                if (tab == BelongTab.search) ...[
+                if (tab == BelongTab.search &&
+                    signedIn &&
+                    config.community) ...[
+                  metrics.gapBox,
+                  MemberDirectoryPanel(viewerId: session.personaId),
+                ] else if (tab == BelongTab.search) ...[
                   metrics.gapBox,
                   const EmptyStateCard(
                     icon: Icons.search_rounded,
@@ -186,81 +197,84 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     message: 'Community search lands in a later slice.',
                   ),
                 ],
-                metrics.gapBox,
-                Text(
-                  'Writing as ${session.persona.label}',
-                  style: theme.textTheme.titleSmall,
-                ),
-                if (config.courses) ...[
+                if (tab == BelongTab.home) ...[
                   metrics.gapBox,
-                  const EmptyStateCard(
-                    icon: Icons.menu_book_outlined,
-                    title: 'No courses yet',
-                    message:
-                        'The courses module is on. This demo has no course rows.',
+                  Text(
+                    'Writing as ${ref.watch(memberProfilesProvider).byId[session.personaId]?.displayName ?? session.persona.label}',
+                    style: theme.textTheme.titleSmall,
                   ),
-                ],
-                if (signedIn && config.community) ...[
-                  metrics.gapBox,
-                  SanctuarySpaceHeader(
-                    title: bundled.copy['spaceHeaderTitle'] ?? 'Notes',
-                    subtitle: bundled.copy['spaceHeaderSubtitle'] ?? '',
-                  ),
-                  metrics.gapBox,
-                  if (session.reflections.isEmpty)
+                  if (config.courses) ...[
+                    metrics.gapBox,
                     const EmptyStateCard(
-                      icon: Icons.notes_outlined,
-                      title: 'No notes yet',
-                      message: 'Send a note to see the double tap land once.',
-                    )
-                  else
-                    for (final note in session.reflections) ...[
-                      ListTile(
-                        contentPadding: metrics.chipPadding,
-                        title: Text(
-                          note.body,
-                          style: theme.textTheme.bodyLarge,
-                        ),
-                        subtitle: Text(
-                          'by ${note.authorName}',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                      if (config.showsComments)
-                        for (final comment in session.comments.where(
-                          (c) => c.reflectionId == note.id,
-                        ))
-                          Padding(
-                            padding: metrics.nestedPadding,
-                            child: Text(
-                              comment.body,
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ),
-                    ],
-                  Semantics(
-                    identifier: RefugeSemantics.reflectionComposer,
-                    button: true,
-                    label: 'Reflection composer',
-                    child: TextButton(
-                      onPressed: sessionNotifier.repeatReflection,
-                      child: Text(
-                        'Send the same note twice',
-                        style: theme.textTheme.labelLarge,
-                      ),
+                      icon: Icons.menu_book_outlined,
+                      title: 'No courses yet',
+                      message:
+                          'The courses module is on. This demo has no course rows.',
                     ),
-                  ),
-                  if (config.showsComments)
+                  ],
+                  if (signedIn && config.community) ...[
+                    metrics.gapBox,
+                    SanctuarySpaceHeader(
+                      title: bundled.copy['spaceHeaderTitle'] ?? 'Notes',
+                      subtitle: bundled.copy['spaceHeaderSubtitle'] ?? '',
+                    ),
+                    metrics.gapBox,
+                    if (session.reflections.isEmpty)
+                      const EmptyStateCard(
+                        icon: Icons.notes_outlined,
+                        title: 'No notes yet',
+                        message:
+                            'Send a note to see the double tap land once.',
+                      )
+                    else
+                      for (final note in session.reflections) ...[
+                        ListTile(
+                          contentPadding: metrics.chipPadding,
+                          title: Text(
+                            note.body,
+                            style: theme.textTheme.bodyLarge,
+                          ),
+                          subtitle: Text(
+                            'by ${note.authorName}',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                        if (config.showsComments)
+                          for (final comment in session.comments.where(
+                            (c) => c.reflectionId == note.id,
+                          ))
+                            Padding(
+                              padding: metrics.nestedPadding,
+                              child: Text(
+                                comment.body,
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                            ),
+                      ],
                     Semantics(
-                      identifier: 'add_reply_button',
+                      identifier: RefugeSemantics.reflectionComposer,
+                      button: true,
+                      label: 'Reflection composer',
                       child: TextButton(
-                        onPressed: sessionNotifier.addReply,
+                        onPressed: sessionNotifier.repeatReflection,
                         child: Text(
-                          'Add a reply',
+                          'Send the same note twice',
                           style: theme.textTheme.labelLarge,
                         ),
                       ),
                     ),
+                    if (config.showsComments)
+                      Semantics(
+                        identifier: 'add_reply_button',
+                        child: TextButton(
+                          onPressed: sessionNotifier.addReply,
+                          child: Text(
+                            'Add a reply',
+                            style: theme.textTheme.labelLarge,
+                          ),
+                        ),
+                      ),
+                  ],
                 ],
                 metrics.gapBox,
                 Text('Sync inspector', style: theme.textTheme.titleSmall),
