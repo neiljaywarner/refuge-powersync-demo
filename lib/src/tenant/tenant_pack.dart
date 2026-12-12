@@ -5,8 +5,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:refuge_core/refuge_core.dart';
-
 import '../features/feature_config.dart';
 import '../ui/demo_session.dart';
 import '../ui/refuge_theme.dart';
@@ -105,12 +103,16 @@ class TenantPack {
     final tenant = json['tenant'] as Map<String, Object?>? ?? {};
     final slug = (tenant['slug'] ?? 'belong').toString();
     final colors = tenant['colors'] as Map<String, Object?>? ?? {};
-    final features = TenantFeatureConfig.fromJson(
-      json['features'],
-      fallback: TenantFeatureConfig.forFlavor(
-        slug == 'bema' ? 'bemademo' : 'demo',
-      ),
-    );
+    final featureFallback = slug == 'bema'
+        ? const FeatureConfig(
+            courses: true,
+            community: true,
+            directMessages: false,
+            comments: true,
+          )
+        : FeatureConfig.communityOnly;
+    final featuresJson =
+        json['features'] as Map<String, Object?>? ?? <String, Object?>{};
     final modules = json['modules'] as Map<String, Object?>? ?? {};
     final copySection = json['copy'] as Map<String, Object?>? ?? {};
     final copy = <String, String>{
@@ -129,7 +131,10 @@ class TenantPack {
       slug: slug,
       displayName: (tenant['displayName'] ?? 'Refuge Demo').toString(),
       primaryColorHex: (colors['primary'] ?? '#0F766E').toString(),
-      featureConfig: FeatureConfig.fromTenantFeatures(features),
+      featureConfig: FeatureConfig.fromTenantTemplate(
+        featuresJson,
+        fallback: featureFallback,
+      ),
       copy: copy,
       showWeeklyStudyCard: modules['weeklyStudyCard'] == true,
       seedReflections: reflections,
