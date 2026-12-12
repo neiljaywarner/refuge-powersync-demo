@@ -6,10 +6,11 @@ tags:
   - live-dev
 ---
 # Opens the stable dev web app. Does not sign in, post, or vote.
+# Title comes from MAESTRO_TENANT_DISPLAY_NAME (Belong default; Bema study group, etc.).
 - launchApp
 - extendedWaitUntil:
-    visible: "Belong"
+    visible: ${MAESTRO_TENANT_DISPLAY_NAME}
     timeout: 60000
-- assertVisible: "Belong"
+- assertVisible: ${MAESTRO_TENANT_DISPLAY_NAME}
 - assertNotVisible: "Site Not Found"
 - takeScreenshot: dev_hosting_smoke

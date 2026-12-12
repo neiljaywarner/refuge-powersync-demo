@@ -149,6 +149,7 @@ final class MaestroRunnerConfig {
   Map<String, String> get maestroEnv => {
     'MAESTRO_APP_BASE_URL': appBaseUrl,
     'MAESTRO_TENANT_SLUG': tenantSlug,
+    'MAESTRO_TENANT_DISPLAY_NAME': TenantPack.forSlug(tenantSlug).displayName,
   };
 
   /// Relative web flows shipped with this repo.
