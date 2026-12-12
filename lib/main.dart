@@ -33,8 +33,9 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
         final systemScaler = followSystem
             ? mq.textScaler
             : const TextScaler.linear(1);
-        final mergedScaler = TextScaler.linear(
-          systemScaler.scale(1) * fontScale.multiplier,
+        final mergedScaler = AppFontTextScaler(
+          systemScaler,
+          fontScale.multiplier,
         );
         final disableMotion = reducedOverride ?? mq.disableAnimations;
         return MediaQuery(

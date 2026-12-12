@@ -1,8 +1,8 @@
-import 'package:material_ui/material_ui.dart'
-    hide MaterialApp, Theme, ThemeData;
-// App shell still builds MaterialApp from flutter/material.dart.
+// material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
-import 'package:flutter/material.dart' show MaterialApp, ThemeData;
+import 'package:flutter/material.dart';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
@@ -71,6 +71,22 @@ ThemeData _activeTheme(WidgetTester tester) =>
     tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
 
 void main() {
+  test('FileSensoryPersistence survives a re-open', () async {
+    final file = File(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}sensory_test_'
+      '${DateTime.now().microsecondsSinceEpoch}.json',
+    );
+    addTearDown(() async {
+      if (await file.exists()) await file.delete();
+    });
+    final store = FileSensoryPersistence(file);
+    await store.writeMode(SensoryMode.charcoal);
+    await store.writeFontScale(FontScale.large);
+    final reopened = FileSensoryPersistence(file);
+    expect(await reopened.readMode(), SensoryMode.charcoal);
+    expect(await reopened.readFontScale(), FontScale.large);
+  });
+
   group('Sensory theme modes', () {
     testWidgets('Sage mode paints from theme tokens', (tester) async {
       await _pumpDefault(tester);
