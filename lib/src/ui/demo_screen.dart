@@ -6,6 +6,7 @@ import 'package:refuge_core/refuge_core.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../features/feature_config.dart';
+import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
 import '../features/navigation/belong_bottom_nav.dart';
 import 'demo_session.dart';
@@ -37,6 +38,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
           style: theme.textTheme.titleLarge,
         ),
         actions: [
+          MemberProfileButton(memberId: session.personaId),
           Padding(
             padding: metrics.chipPadding,
             child: Center(
@@ -86,80 +88,89 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 message: 'This demo keeps the count on the device.',
               ),
             ],
-            metrics.gapBox,
-            Text(
-              'Writing as ${session.persona.label}',
-              style: theme.textTheme.titleSmall,
-            ),
-            if (config.courses) ...[
+            if (tab == BelongTab.search) ...[
               metrics.gapBox,
-              const EmptyStateCard(
-                icon: Icons.menu_book_outlined,
-                title: 'No courses yet',
-                message:
-                    'The courses module is on. This demo has no course rows.',
-              ),
+              MemberDirectoryPanel(viewerId: session.personaId),
             ],
-            if (config.community) ...[
+            if (tab == BelongTab.home) ...[
               metrics.gapBox,
-              const SanctuarySpaceHeader(
-                title: 'Notes',
-                subtitle:
-                    'Reflections stay on this device until the gateway accepts them.',
+              Text(
+                'Writing as ${ref.watch(memberProfilesProvider).byId[session.personaId]?.displayName ?? session.persona.label}',
+                style: theme.textTheme.titleSmall,
               ),
-              metrics.gapBox,
-              if (session.reflections.isEmpty)
+              if (config.courses) ...[
+                metrics.gapBox,
                 const EmptyStateCard(
-                  icon: Icons.notes_outlined,
-                  title: 'No notes yet',
-                  message: 'Send a note to see the double tap land once.',
-                )
-              else
-                for (final note in session.reflections) ...[
-                  ListTile(
-                    contentPadding: metrics.chipPadding,
-                    title: Text(note.body, style: theme.textTheme.bodyLarge),
-                    subtitle: Text(
-                      'by ${note.authorName}',
-                      style: theme.textTheme.bodyMedium,
+                  icon: Icons.menu_book_outlined,
+                  title: 'No courses yet',
+                  message:
+                      'The courses module is on. This demo has no course rows.',
+                ),
+              ],
+              if (config.community) ...[
+                metrics.gapBox,
+                const SanctuarySpaceHeader(
+                  title: 'Notes',
+                  subtitle:
+                      'Reflections stay on this device until the gateway accepts them.',
+                ),
+                metrics.gapBox,
+                if (session.reflections.isEmpty)
+                  const EmptyStateCard(
+                    icon: Icons.notes_outlined,
+                    title: 'No notes yet',
+                    message: 'Send a note to see the double tap land once.',
+                  )
+                else
+                  for (final note in session.reflections) ...[
+                    ListTile(
+                      contentPadding: metrics.chipPadding,
+                      title: Text(note.body, style: theme.textTheme.bodyLarge),
+                      subtitle: Text(
+                        'by ${note.authorName}',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                    if (config.showsComments)
+                      for (final comment in session.comments.where(
+                        (c) => c.reflectionId == note.id,
+                      ))
+                        Padding(
+                          padding: metrics.nestedPadding,
+                          child: Text(
+                            comment.body,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                  ],
+                TextButton(
+                  onPressed: sessionNotifier.repeatReflection,
+                  child: Text(
+                    'Send the same note twice',
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+                if (config.showsComments)
+                  TextButton(
+                    onPressed: sessionNotifier.addReply,
+                    child: Text(
+                      'Add a reply',
+                      style: theme.textTheme.labelLarge,
                     ),
                   ),
-                  if (config.showsComments)
-                    for (final comment in session.comments.where(
-                      (c) => c.reflectionId == note.id,
-                    ))
-                      Padding(
-                        padding: metrics.nestedPadding,
-                        child: Text(
-                          comment.body,
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                ],
-              TextButton(
-                onPressed: sessionNotifier.repeatReflection,
-                child: Text(
-                  'Send the same note twice',
-                  style: theme.textTheme.labelLarge,
-                ),
-              ),
-              if (config.showsComments)
+              ],
+              if (config.messagesEnabled) ...[
+                metrics.gapBox,
+                for (final message in session.messages)
+                  Text(message.body, style: theme.textTheme.bodyLarge),
                 TextButton(
-                  onPressed: sessionNotifier.addReply,
-                  child: Text('Add a reply', style: theme.textTheme.labelLarge),
+                  onPressed: sessionNotifier.sendMessage,
+                  child: Text(
+                    'Send a message',
+                    style: theme.textTheme.labelLarge,
+                  ),
                 ),
-            ],
-            if (config.messagesEnabled) ...[
-              metrics.gapBox,
-              for (final message in session.messages)
-                Text(message.body, style: theme.textTheme.bodyLarge),
-              TextButton(
-                onPressed: sessionNotifier.sendMessage,
-                child: Text(
-                  'Send a message',
-                  style: theme.textTheme.labelLarge,
-                ),
-              ),
+              ],
             ],
             metrics.gapBox,
             Text('Sync inspector', style: theme.textTheme.titleSmall),
