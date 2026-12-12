@@ -1,19 +1,44 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
+import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../tool/ci_guard.dart';
 
+class _PinnedTenantPack extends ActiveTenantPack {
+  _PinnedTenantPack(this.pack);
+
+  final TenantPack pack;
+
+  @override
+  TenantPack build() => pack;
+}
+
+TenantPack _readBelongPack() {
+  final catalog =
+      jsonDecode(File('tenants/packs.json').readAsStringSync())
+          as Map<String, Object?>;
+  return TenantPack.fromJson(catalog['belong']! as Map<String, Object?>);
+}
+
 void main() {
   testWidgets('shell renders the shared space header', (tester) async {
+    final pack = _readBelongPack();
     await tester.pumpWidget(
-      const ProviderScope(child: RefugePowerSyncDemoApp()),
+      ProviderScope(
+        overrides: [
+          tenantPackProvider.overrideWith(() => _PinnedTenantPack(pack)),
+        ],
+        child: const RefugePowerSyncDemoApp(),
+      ),
     );
-    expect(find.text('Text & Context Study Group'), findsOneWidget);
-    expect(find.text('Notes'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Harbor Circle'), findsOneWidget);
+    expect(find.text('Reflections'), findsOneWidget);
     expect(find.byType(LiveSyncStatusChip), findsOneWidget);
     expect(find.byType(SanctuarySpaceHeader), findsOneWidget);
   });

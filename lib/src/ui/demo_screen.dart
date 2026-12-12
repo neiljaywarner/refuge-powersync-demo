@@ -2,12 +2,11 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:refuge_core/refuge_core.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
-import '../features/feature_config.dart';
 import '../features/module_rail.dart';
 import '../features/navigation/belong_bottom_nav.dart';
+import '../tenant/tenant_pack.dart';
 import 'demo_session.dart';
 import 'refuge_theme.dart';
 
@@ -29,14 +28,16 @@ class RefugeDemoScreen extends HookConsumerWidget {
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
     final tab = ref.watch(belongTabProvider);
     final unread = ref.watch(unreadNotificationCountProvider);
+    final pack = ref.watch(tenantPackProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          DemoFlavor.bemademo.communityName,
-          style: theme.textTheme.titleLarge,
-        ),
+        title: Text(pack.displayName, style: theme.textTheme.titleLarge),
         actions: [
+          Padding(
+            padding: metrics.chipPadding,
+            child: const Center(child: BuildFlavorChip()),
+          ),
           Padding(
             padding: metrics.chipPadding,
             child: Center(
@@ -76,6 +77,13 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 ),
               ],
             ),
+            Text(pack.welcomeTitle, style: theme.textTheme.titleMedium),
+            Text(
+              pack.copy['welcomeBody'] ?? '',
+              style: theme.textTheme.bodyMedium,
+            ),
+            metrics.gapBox,
+            const WeeklyStudyCard(),
             metrics.gapBox,
             const ModuleRail(),
             if (tab == BelongTab.notifications) ...[
@@ -102,10 +110,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
             ],
             if (config.community) ...[
               metrics.gapBox,
-              const SanctuarySpaceHeader(
-                title: 'Notes',
-                subtitle:
-                    'Reflections stay on this device until the gateway accepts them.',
+              SanctuarySpaceHeader(
+                title: pack.copy['spaceHeaderTitle'] ?? 'Notes',
+                subtitle: pack.copy['spaceHeaderSubtitle'] ?? '',
               ),
               metrics.gapBox,
               if (session.reflections.isEmpty)
