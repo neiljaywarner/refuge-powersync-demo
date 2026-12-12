@@ -1,0 +1,18 @@
+# Ported from neiljaywarner/refuge — steps unchanged; url uses env so CI/local
+# can point at belong-dev or `flutter run -d chrome` without editing this file.
+url: ${MAESTRO_APP_BASE_URL}
+name: Dev Hosting smoke (read-only)
+tags:
+  - live-dev
+---
+# Opens the stable dev web app. Does not sign in, post, or vote.
+# Title comes from MAESTRO_TENANT_DISPLAY_NAME (Belong default; Bema study group, etc.).
+# Local `flutter run -d chrome` enables web semantics in main(); hosted builds that
+# already expose the a11y DOM need no extra step here.
+- launchApp
+- extendedWaitUntil:
+    visible: ${MAESTRO_TENANT_DISPLAY_NAME}
+    timeout: 60000
+- assertVisible: ${MAESTRO_TENANT_DISPLAY_NAME}
+- assertNotVisible: "Site Not Found"
+- takeScreenshot: dev_hosting_smoke

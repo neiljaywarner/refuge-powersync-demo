@@ -9,6 +9,9 @@ environment:
   sdk: ^3.11.0
   flutter: ">=3.27.0"
 
+workspace:
+  - packages/refuge_testing
+
 dependencies:
   flutter:
     sdk: flutter
@@ -23,6 +26,8 @@ dependencies:
   refuge_ui:
     hosted: https://pub.refugesite.com/api/packages/refuge/pub
     version: ^0.1.0
+  refuge_testing:
+    resolution: workspace
   sqlite_async: ^0.14.8
 
 dev_dependencies:
