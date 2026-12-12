@@ -1,5 +1,9 @@
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
+// Grapheme-safe initials require an explicit characters import (#111 review).
+// ignore: unnecessary_import
+import 'package:characters/characters.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -20,6 +24,9 @@ abstract final class MemberSemantics {
 
   /// Save button on the editable profile sheet.
   static const profileSave = 'member_profile_save';
+
+  /// Display-name field inside the profile sheet.
+  static const profileDisplayNameField = 'member_profile_display_name';
 }
 
 /// One member row synced locally and through the gateway queue.
@@ -71,7 +78,9 @@ String memberInitials(String displayName) {
   final parts = trimmed.split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
   final chars = <String>[];
   for (final part in parts) {
-    chars.add(part.substring(0, 1).toUpperCase());
+    final first = part.characters.first;
+    if (first.isEmpty) continue;
+    chars.add(first.toUpperCase());
     if (chars.length == 2) break;
   }
   return chars.join();
@@ -101,16 +110,12 @@ class MemberProfilesState {
   /// Sorted rows visible to [viewerId] in the directory.
   List<MemberProfileRow> directoryFor(String viewerId, {String? query}) {
     final needle = query?.trim().toLowerCase() ?? '';
-    return byId.values
-        .where(
-          (row) =>
-              row.id == viewerId ||
-              (row.listedInDirectory &&
-                  (needle.isEmpty ||
-                      row.displayName.toLowerCase().contains(needle))),
-        )
-        .toList()
-      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+    return byId.values.where((row) {
+      final isSelf = row.id == viewerId;
+      if (!isSelf && !row.listedInDirectory) return false;
+      if (needle.isEmpty) return true;
+      return row.displayName.toLowerCase().contains(needle);
+    }).toList()..sort((a, b) => a.displayName.compareTo(b.displayName));
   }
 
   MemberProfilesState copyWith({
@@ -374,12 +379,13 @@ class MemberProfileSheet extends HookConsumerWidget {
               displayName: nameController.text,
               avatarUrl: row.avatarUrl,
               radius: 36,
-              semanticsIdentifier: MemberSemantics.profileAvatarButton,
             ),
           ),
           metrics.gapBox,
           TextField(
+            key: const Key(MemberSemantics.profileDisplayNameField),
             controller: nameController,
+            enabled: !saving,
             decoration: const InputDecoration(labelText: 'Display name'),
           ),
           SwitchListTile(
@@ -436,10 +442,15 @@ class MemberProfileButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final row = ref.watch(memberProfilesProvider).byId[memberId];
     final label = row?.displayName ?? memberId;
-    return TextButton.icon(
-      onPressed: () => showMemberProfileSheet(context, memberId),
-      icon: MemberInitialsAvatar(displayName: label, radius: 16),
-      label: Text(label),
+    return Semantics(
+      identifier: MemberSemantics.profileAvatarButton,
+      button: true,
+      label: 'Open profile',
+      child: TextButton.icon(
+        onPressed: () => showMemberProfileSheet(context, memberId),
+        icon: MemberInitialsAvatar(displayName: label, radius: 16),
+        label: Text(label),
+      ),
     );
   }
 }
