@@ -1,135 +1,83 @@
-// material_ui is not shipped in this Flutter SDK yet.
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint, type=warning
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:refuge_powersync_demo/main.dart';
-import 'package:refuge_powersync_demo/src/features/feature_config.dart';
-import 'package:refuge_powersync_demo/src/spaces/feed_engagement.dart';
-import 'package:refuge_powersync_demo/src/ui/demo_screen.dart';
-import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
+
+import './step/the_community_feed_demo_is_running.dart';
+import './step/i_type_in_the_composer.dart';
+import './step/i_tap_send_on_the_composer.dart';
+import './step/the_composer_send_button_shows_a_spinner.dart';
+import './step/i_tap_send_on_the_composer_again.dart';
+import './step/only_one_post_appears.dart';
+import './step/a_reflection_is_visible.dart';
+import './step/i_tap_care_on.dart';
+import './step/care_count_for_is.dart';
+import './step/reflections_and_are_visible.dart';
+import './step/i_pick_sort.dart';
+import './step/the_feed_does_not_crash.dart';
+import './step/i_posted.dart';
+import './step/i_delete_my_post.dart';
+import './step/i_dont_see_text.dart';
+import './step/i_open_the_thread_for.dart';
+import './step/i_type_in_the_thread_composer.dart';
+import './step/i_tap_send_on_the_thread_composer.dart';
+import './step/i_close_the_thread_sheet_before_send_completes.dart';
+import './step/the_pending_reply_stays_queued.dart';
 
 void main() {
-  final clock = DateTime.utc(2026, 12, 6, 20, 31);
-
-  Widget feedApp({Duration sendDelay = const Duration(milliseconds: 120)}) {
-    return ProviderScope(
-      overrides: [
-        featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
-        demoClockProvider.overrideWithValue(clock),
-        feedAsyncDelayProvider.overrideWith((ref) => sendDelay),
-      ],
-      child: const RefugePowerSyncDemoApp(),
-    );
-  }
-
-  DemoSessionNotifier sessionNotifier(WidgetTester tester) {
-    final scope = ProviderScope.containerOf(
-      tester.element(find.byType(RefugeDemoScreen)),
-    );
-    return scope.read(demoSessionProvider.notifier);
-  }
-
-  Future<void> settle(WidgetTester tester, [Duration wait = Duration.zero]) async {
-    await tester.pump();
-    if (wait > Duration.zero) {
-      await tester.pump(wait);
+  group('''Feed authoring and engagement''', () {
+    Future<void> bddSetUp(WidgetTester tester) async {
+      await theCommunityFeedDemoIsRunning(tester);
     }
-  }
 
-  Future<void> pumpFeed(WidgetTester tester) async {
-    await tester.pumpWidget(feedApp());
-    await settle(tester);
-  }
-
-  group('Feed authoring and engagement', () {
-    testWidgets('Send shows a spinner and ignores a second tap', (
+    testWidgets('''Send shows a spinner and ignores a second tap''', (
       tester,
     ) async {
-      await pumpFeed(tester);
-      await tester.enterText(
-        find.byKey(const Key('feed_composer_field')),
-        'Hello feed',
-      );
-      await tester.tap(find.byKey(const Key('feed_composer_send')));
-      await tester.pump();
-      expect(find.byType(CircularProgressIndicator), findsWidgets);
-      await tester.tap(find.byKey(const Key('feed_composer_send')));
-      await tester.pump();
-      await settle(tester, const Duration(milliseconds: 200));
-      expect(find.text('Hello feed'), findsOneWidget);
+      await bddSetUp(tester);
+      await iTypeInTheComposer(tester, 'Hello feed');
+      await iTapSendOnTheComposer(tester);
+      await theComposerSendButtonShowsASpinner(tester);
+      await iTapSendOnTheComposerAgain(tester);
+      await onlyOnePostAppears(tester, 'Hello feed');
     });
-
-    testWidgets('Care reaction toggles off', (tester) async {
-      await pumpFeed(tester);
-      final notifier = sessionNotifier(tester);
-      notifier.postReflection('Encourage');
-      await settle(tester);
-      final scope = ProviderScope.containerOf(
-        tester.element(find.byType(RefugeDemoScreen)),
-      );
-      final id = scope.read(demoSessionProvider).reflections.single.id;
-      notifier.toggleCare(id);
-      expect(scope.read(demoSessionProvider).careCounts[id], 1);
-      notifier.toggleCare(id);
-      expect(scope.read(demoSessionProvider).careCounts[id], isNull);
+    testWidgets('''Care reaction toggles off''', (tester) async {
+      await bddSetUp(tester);
+      await aReflectionIsVisible(tester, 'Encourage');
+      await iTapCareOn(tester, 'Encourage');
+      await careCountForIs(tester, 'Encourage', 1);
+      await iTapCareOn(tester, 'Encourage');
+      await careCountForIs(tester, 'Encourage', 0);
     });
-
-    testWidgets('Every sort option reorders without crashing', (tester) async {
-      await pumpFeed(tester);
-      final notifier = sessionNotifier(tester);
-      notifier.postReflection('Alpha');
-      notifier.postReflection('Beta');
-      await settle(tester);
-      for (final sort in FeedSort.values) {
-        await tester.ensureVisible(find.byKey(Key('feed_sort_${sort.name}')));
-        await tester.tap(find.byKey(Key('feed_sort_${sort.name}')));
-        await settle(tester);
-        expect(tester.takeException(), isNull);
-      }
-    });
-
-    testWidgets('Delete own post removes it from the feed', (tester) async {
-      await pumpFeed(tester);
-      final notifier = sessionNotifier(tester);
-      notifier.postReflection('Remove me');
-      await settle(tester);
-      expect(find.text('Remove me'), findsOneWidget);
-      final id = ProviderScope.containerOf(
-        tester.element(find.byType(RefugeDemoScreen)),
-      ).read(demoSessionProvider).reflections.single.id;
-      notifier.deleteReflection(id);
-      await settle(tester);
-      expect(find.text('Remove me'), findsNothing);
-    });
-
-    testWidgets('Pending reply survives closing the thread sheet', (
+    testWidgets('''Every sort option reorders without crashing''', (
       tester,
     ) async {
-      await tester.pumpWidget(
-        feedApp(sendDelay: const Duration(milliseconds: 250)),
-      );
-      await settle(tester);
-      final notifier = sessionNotifier(tester);
-      notifier.postReflection('Thread host');
-      final scope = ProviderScope.containerOf(
-        tester.element(find.byType(RefugeDemoScreen)),
-      );
-      final reflectionId =
-          scope.read(demoSessionProvider).reflections.single.id;
-      notifier.openThread(reflectionId);
-      final pending = notifier.postCommentAsync(
-        reflectionId: reflectionId,
-        body: 'Pending reply',
-      );
-      await tester.pump(const Duration(milliseconds: 30));
-      notifier.closeThread();
-      final mid = scope.read(demoSessionProvider);
-      expect(mid.comments.single.body, 'Pending reply');
-      expect(mid.pendingCommentIds, isNotEmpty);
-      await tester.pump(const Duration(milliseconds: 300));
-      await pending;
-      await settle(tester);
+      await bddSetUp(tester);
+      await reflectionsAndAreVisible(tester, 'Alpha', 'Beta');
+      await iPickSort(tester, 'Newest');
+      await theFeedDoesNotCrash(tester);
+      await iPickSort(tester, 'Oldest');
+      await theFeedDoesNotCrash(tester);
+      await iPickSort(tester, 'Most care');
+      await theFeedDoesNotCrash(tester);
+      await iPickSort(tester, 'Saved first');
+      await theFeedDoesNotCrash(tester);
+    });
+    testWidgets('''Delete own post removes it from the feed''', (tester) async {
+      await bddSetUp(tester);
+      await iPosted(tester, 'Remove me');
+      await iDeleteMyPost(tester, 'Remove me');
+      await iDontSeeText(tester, 'Remove me');
+    });
+    testWidgets('''Pending reply survives closing the thread sheet''', (
+      tester,
+    ) async {
+      await bddSetUp(tester);
+      await aReflectionIsVisible(tester, 'Thread host');
+      await iOpenTheThreadFor(tester, 'Thread host');
+      await iTypeInTheThreadComposer(tester, 'Pending reply');
+      await iTapSendOnTheThreadComposer(tester);
+      await iCloseTheThreadSheetBeforeSendCompletes(tester);
+      await thePendingReplyStaysQueued(tester);
     });
   });
 }
