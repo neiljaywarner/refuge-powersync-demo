@@ -1,4 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_testing/refuge_testing.dart';
 
 /// Which demo modules are switched on.
 ///
@@ -99,3 +100,9 @@ class FeatureConfig {
 final featureConfigProvider = Provider<FeatureConfig>(
   (ref) => FeatureConfig.communityOnly,
 );
+
+/// Active tenant template pack. Override in tests and for white-label flows.
+final tenantPackProvider = Provider<TenantPack>((ref) => TenantPack.belong);
+
+/// When true, the demo skips an unsigned sign-in wall (Maestro precondition).
+final demoSignedInProvider = Provider<bool>((ref) => true);

@@ -12,7 +12,7 @@ void main() {
     await tester.pumpWidget(
       const ProviderScope(child: RefugePowerSyncDemoApp()),
     );
-    expect(find.text('Text & Context Study Group'), findsOneWidget);
+    expect(find.text('Belong'), findsOneWidget);
     expect(find.text('Notes'), findsOneWidget);
     expect(find.byType(LiveSyncStatusChip), findsOneWidget);
     expect(find.byType(SanctuarySpaceHeader), findsOneWidget);

@@ -955,8 +955,44 @@ Future<int> exchangeStatus(
 
 Future<Directory> _pubspecSandbox(File pubspec) async {
   final dir = await Directory.systemTemp.createTemp('refuge_pub_get_');
+  final root = pubspec.parent;
   await pubspec.copy('${dir.path}/pubspec.yaml');
+  final manifest = await pubspec.readAsString();
+  for (final member in _workspaceMembers(manifest)) {
+    final memberRoot = Directory('${root.path}/$member');
+    final memberPubspec = File('${memberRoot.path}/pubspec.yaml');
+    if (!memberPubspec.existsSync()) continue;
+    final stagedMember = Directory('${dir.path}/$member');
+    await stagedMember.create(recursive: true);
+    await memberPubspec.copy('${stagedMember.path}/pubspec.yaml');
+    final memberLib = Directory('${memberRoot.path}/lib');
+    if (memberLib.existsSync()) {
+      await _copyDirectory(memberLib, Directory('${stagedMember.path}/lib'));
+    }
+  }
   return dir;
+}
+
+/// Reads `workspace:` package paths from a root [pubspec.yaml] body.
+List<String> _workspaceMembers(String pubspecText) {
+  final members = <String>[];
+  var inWorkspace = false;
+  for (final line in const LineSplitter().convert(pubspecText)) {
+    final trimmed = line.trim();
+    if (trimmed == 'workspace:') {
+      inWorkspace = true;
+      continue;
+    }
+    if (!inWorkspace) continue;
+    if (trimmed.startsWith('- ')) {
+      members.add(trimmed.substring(2).trim());
+      continue;
+    }
+    if (trimmed.isNotEmpty && !trimmed.startsWith('#')) {
+      break;
+    }
+  }
+  return members;
 }
 
 /// Runs `pub get` in [checkout] and requires both app packages to come from
