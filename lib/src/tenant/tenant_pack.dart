@@ -1,0 +1,341 @@
+import 'dart:convert';
+
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_core/refuge_core.dart';
+
+import '../features/feature_config.dart';
+import '../ui/demo_session.dart';
+import '../ui/refuge_theme.dart';
+
+/// Release channel baked in at compile time (`--dart-define=BUILD_FLAVOR=`).
+enum DemoBuildFlavor {
+  /// Local developer build.
+  dev('dev'),
+
+  /// Partner QA build.
+  qa('qa'),
+
+  /// Store-ready production build.
+  prod('prod');
+
+  const DemoBuildFlavor(this.wireName);
+
+  /// Value written on the flavor chip.
+  final String wireName;
+
+  /// Parses [raw] or returns [dev] when unknown.
+  static DemoBuildFlavor parse(String? raw) =>
+      switch (raw?.trim().toLowerCase()) {
+        'qa' => DemoBuildFlavor.qa,
+        'prod' => DemoBuildFlavor.prod,
+        _ => DemoBuildFlavor.dev,
+      };
+}
+
+/// Cross-tenant strings that must not appear outside their pack (regression
+/// targets for refuge #1028, #1029, #1066–#1068).
+const tenantIsolationMarkers = <String, List<String>>{
+  'belong': [
+    'Harbor Circle',
+    'Welcome Porch',
+    'fellowship',
+    'autism',
+    'sensory',
+    'Belong on the Spectrum',
+  ],
+  'bema': [
+    'Weekly Study Gathering',
+    'Text & Context Study Group',
+    'Summary questions for this week',
+    'Weekly Discussion',
+  ],
+};
+
+/// All copy keys reviewers expect in each tenant pack.
+const requiredCopyKeys = <String>[
+  'welcomeTitle',
+  'welcomeBody',
+  'profileTagline',
+  'passwordResetSubject',
+  'spaceHeaderTitle',
+  'spaceHeaderSubtitle',
+  'reflectionSeedBody',
+  'emailGreeting',
+];
+
+/// Loaded `tenants/<slug>/template.json` plus derived module flags.
+class TenantPack {
+  /// Creates a pack.
+  const TenantPack({
+    required this.slug,
+    required this.displayName,
+    required this.primaryColorHex,
+    required this.featureConfig,
+    required this.copy,
+    required this.showWeeklyStudyCard,
+    required this.seedReflections,
+  });
+
+  /// Neutral pack for widget tests that only exercise [FeatureConfig].
+  factory TenantPack.minimal(FeatureConfig config) => TenantPack(
+    slug: 'test',
+    displayName: 'Demo Shell',
+    primaryColorHex: '#0F766E',
+    featureConfig: config,
+    copy: const {
+      'welcomeTitle': 'Welcome',
+      'welcomeBody': 'Test shell',
+      'profileTagline': 'Tester',
+      'passwordResetSubject': 'Reset password',
+      'spaceHeaderTitle': 'Notes',
+      'spaceHeaderSubtitle': 'Local only',
+      'reflectionSeedBody': 'A quiet note',
+      'emailGreeting': 'Hello',
+    },
+    showWeeklyStudyCard: false,
+    seedReflections: const [],
+  );
+
+  /// Parses the shared refuge-demo template schema plus `copy`, `modules`, `seed`.
+  factory TenantPack.fromJson(Map<String, Object?> json) {
+    final tenant = json['tenant'] as Map<String, Object?>? ?? {};
+    final slug = (tenant['slug'] ?? 'belong').toString();
+    final colors = tenant['colors'] as Map<String, Object?>? ?? {};
+    final features = TenantFeatureConfig.fromJson(
+      json['features'],
+      fallback: TenantFeatureConfig.forFlavor(
+        slug == 'bema' ? 'bemademo' : 'demo',
+      ),
+    );
+    final modules = json['modules'] as Map<String, Object?>? ?? {};
+    final copySection = json['copy'] as Map<String, Object?>? ?? {};
+    final copy = <String, String>{
+      for (final entry in copySection.entries)
+        entry.key: entry.value.toString(),
+    };
+    final seed = json['seed'] as Map<String, Object?>? ?? {};
+    final rawReflections = seed['reflections'] as List<Object?>? ?? const [];
+    final reflections = [
+      for (final row in rawReflections)
+        if (row is Map<Object?, Object?>)
+          TenantSeedReflection.fromJson(Map<String, Object?>.from(row)),
+    ];
+
+    return TenantPack(
+      slug: slug,
+      displayName: (tenant['displayName'] ?? 'Refuge Demo').toString(),
+      primaryColorHex: (colors['primary'] ?? '#0F766E').toString(),
+      featureConfig: FeatureConfig.fromTenantFeatures(features),
+      copy: copy,
+      showWeeklyStudyCard: modules['weeklyStudyCard'] == true,
+      seedReflections: reflections,
+    );
+  }
+
+  /// Loads a bundled pack from `tenants/packs.json`.
+  static Future<TenantPack> loadBundled(String slug) async {
+    final raw = await rootBundle.loadString('tenants/packs.json');
+    final catalog = jsonDecode(raw) as Map<String, Object?>;
+    final pack = catalog[slug];
+    if (pack is! Map<String, Object?>) {
+      throw StateError('Unknown tenant slug "$slug" in tenants/packs.json');
+    }
+    return TenantPack.fromJson(pack);
+  }
+
+  /// Tenant slug (`belong`, `bema`, ...).
+  final String slug;
+
+  /// Human-readable community title.
+  final String displayName;
+
+  /// Brand primary color from the pack.
+  final String primaryColorHex;
+
+  /// Module flags for navigation, schema, and the gateway allowlist.
+  final FeatureConfig featureConfig;
+
+  /// Per-tenant copy keys (welcome, email templates, headers).
+  final Map<String, String> copy;
+
+  /// Whether the optional weekly study card module is enabled.
+  final bool showWeeklyStudyCard;
+
+  /// Seed reflections shipped with the pack.
+  final List<TenantSeedReflection> seedReflections;
+
+  /// Welcome title copy key.
+  String get welcomeTitle => copy['welcomeTitle'] ?? displayName;
+
+  /// Weekly card headline when [showWeeklyStudyCard] is true.
+  String? get weeklyStudyTitle => copy['weeklyStudyTitle'];
+
+  /// Weekly card body copy.
+  String? get weeklyStudyPrompt => copy['weeklyStudyPrompt'];
+
+  /// Builds a starting [DemoSession] from [seedReflections].
+  DemoSession seededSession({String personaId = 'maya'}) {
+    if (seedReflections.isEmpty) return DemoSession.initial;
+    return DemoSession(
+      personaId: personaId,
+      offline: false,
+      reflections: [
+        for (final row in seedReflections)
+          ReflectionNote(
+            id: row.id,
+            authorId: 'seed',
+            authorName: row.authorName,
+            spaceId: 'seed-$slug',
+            body: row.body,
+          ),
+      ],
+      comments: const [],
+      messages: const [],
+      crud: const [],
+    );
+  }
+
+  /// Returns leaked foreign markers present in [text].
+  List<String> foreignMarkersIn(String text) {
+    final foreign = <String>[];
+    for (final entry in tenantIsolationMarkers.entries) {
+      if (entry.key == slug) continue;
+      for (final marker in entry.value) {
+        if (text.contains(marker)) foreign.add(marker);
+      }
+    }
+    return foreign;
+  }
+}
+
+/// One seeded reflection row from the template pack.
+class TenantSeedReflection {
+  /// Creates seed data.
+  const TenantSeedReflection({
+    required this.id,
+    required this.authorName,
+    required this.body,
+  });
+
+  /// Parses JSON seed row.
+  factory TenantSeedReflection.fromJson(Map<String, Object?> json) =>
+      TenantSeedReflection(
+        id: (json['id'] ?? 'seed').toString(),
+        authorName: (json['authorName'] ?? 'Guest').toString(),
+        body: (json['body'] ?? '').toString(),
+      );
+
+  /// Stable seed id.
+  final String id;
+
+  /// Display name for the seeded author.
+  final String authorName;
+
+  /// Seed note body (from copy keys).
+  final String body;
+}
+
+/// Compile-time tenant slug (`--dart-define=TENANT_SLUG=`).
+const kDefaultTenantSlug = String.fromEnvironment(
+  'TENANT_SLUG',
+  defaultValue: 'belong',
+);
+
+/// Compile-time build flavor wire value.
+const kDefaultBuildFlavorWire = String.fromEnvironment(
+  'BUILD_FLAVOR',
+  defaultValue: 'dev',
+);
+
+/// Active release flavor.
+final buildFlavorProvider = Provider<DemoBuildFlavor>(
+  (ref) => DemoBuildFlavor.parse(kDefaultBuildFlavorWire),
+);
+
+/// When true, [demoSessionProvider] boots from [tenantPackProvider] seed rows.
+final applyTenantSeedProvider = Provider<bool>((ref) => false);
+
+/// Switches the active bundled tenant pack at runtime (preview mode).
+class ActiveTenantPack extends Notifier<TenantPack> {
+  @override
+  TenantPack build() => TenantPack.minimal(FeatureConfig.communityOnly);
+
+  /// Replaces the pack shown in the shell.
+  void show(TenantPack pack) => state = pack;
+
+  /// Loads another bundled slug for previews.
+  Future<void> previewBundled(String slug) async =>
+      show(await TenantPack.loadBundled(slug));
+}
+
+/// Active tenant pack and derived feature flags.
+final tenantPackProvider = NotifierProvider<ActiveTenantPack, TenantPack>(
+  ActiveTenantPack.new,
+);
+
+/// Active module configuration. Override in tests; otherwise follows the pack.
+final featureConfigProvider = Provider<FeatureConfig>(
+  (ref) => ref.watch(tenantPackProvider).featureConfig,
+);
+
+/// Small chip showing tenant slug and build flavor for reviewers.
+class BuildFlavorChip extends ConsumerWidget {
+  /// Creates the chip.
+  const BuildFlavorChip({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pack = ref.watch(tenantPackProvider);
+    final flavor = ref.watch(buildFlavorProvider);
+    final theme = Theme.of(context);
+    final metrics = RefugeMetrics.of(context);
+    return InputChip(
+      key: const Key('build_flavor_chip'),
+      label: Text(
+        '${pack.slug} · ${flavor.wireName}',
+        style: theme.textTheme.labelSmall,
+      ),
+      padding: metrics.chipPadding,
+      visualDensity: VisualDensity.compact,
+      onPressed: () async {
+        final target = pack.slug == 'bema' ? 'belong' : 'bema';
+        await ref.read(tenantPackProvider.notifier).previewBundled(target);
+      },
+    );
+  }
+}
+
+/// Weekly study card module for the Bema tenant pack.
+class WeeklyStudyCard extends ConsumerWidget {
+  /// Creates the card.
+  const WeeklyStudyCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pack = ref.watch(tenantPackProvider);
+    if (!pack.showWeeklyStudyCard) return const SizedBox.shrink();
+    final title = pack.weeklyStudyTitle;
+    final prompt = pack.weeklyStudyPrompt;
+    if (title == null || prompt == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final metrics = RefugeMetrics.of(context);
+    return Card(
+      key: const Key('weekly_study_card'),
+      child: Padding(
+        padding: metrics.pagePadding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: theme.textTheme.titleMedium),
+            metrics.gapBox,
+            Text(prompt, style: theme.textTheme.bodyMedium),
+          ],
+        ),
+      ),
+    );
+  }
+}

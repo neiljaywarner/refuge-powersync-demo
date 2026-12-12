@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../data/deterministic_id.dart';
 import '../data/gateway_write.dart';
 import '../features/feature_config.dart';
+import '../tenant/tenant_pack.dart';
 
 /// A fictional demo person. Handles stay inside the local gateway seed.
 class DemoPerson {
@@ -193,7 +194,13 @@ final demoClockProvider = Provider<DateTime?>((ref) => null);
 /// Mutates [DemoSession] and records gateway writes for enabled tables only.
 class DemoSessionNotifier extends Notifier<DemoSession> {
   @override
-  DemoSession build() => DemoSession.initial;
+  DemoSession build() {
+    ref.watch(tenantPackProvider);
+    if (ref.watch(applyTenantSeedProvider)) {
+      return ref.read(tenantPackProvider).seededSession();
+    }
+    return DemoSession.initial;
+  }
 
   DateTime _nowUtc() => ref.read(demoClockProvider) ?? DateTime.now().toUtc();
 

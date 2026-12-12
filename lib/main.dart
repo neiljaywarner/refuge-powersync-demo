@@ -4,8 +4,45 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'src/tenant/tenant_pack.dart';
 import 'src/ui/demo_screen.dart';
 import 'src/ui/refuge_theme.dart';
+
+/// Boots the bundled tenant pack, then hands off to [RefugePowerSyncDemoApp].
+class RefugeBootstrapApp extends ConsumerStatefulWidget {
+  /// Creates the bootstrap shell.
+  const RefugeBootstrapApp({super.key});
+
+  @override
+  ConsumerState<RefugeBootstrapApp> createState() => _RefugeBootstrapAppState();
+}
+
+class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
+  var _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadTenant());
+  }
+
+  Future<void> _loadTenant() async {
+    final pack = await TenantPack.loadBundled(kDefaultTenantSlug);
+    if (!mounted) return;
+    ref.read(tenantPackProvider.notifier).show(pack);
+    setState(() => _ready = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_ready) {
+      return const MaterialApp(
+        home: Scaffold(body: Center(child: CircularProgressIndicator())),
+      );
+    }
+    return const RefugePowerSyncDemoApp();
+  }
+}
 
 /// Public MIT demo shell.
 ///
@@ -17,9 +54,10 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pack = ref.watch(tenantPackProvider);
     final mode = ref.watch(sensoryModeProvider);
     return MaterialApp(
-      title: 'Text & Context Study Group',
+      title: pack.displayName,
       theme: refugeTheme(mode),
       home: const RefugeDemoScreen(),
     );
@@ -27,5 +65,6 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 }
 
 void main() {
-  runApp(const ProviderScope(child: RefugePowerSyncDemoApp()));
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const ProviderScope(child: RefugeBootstrapApp()));
 }

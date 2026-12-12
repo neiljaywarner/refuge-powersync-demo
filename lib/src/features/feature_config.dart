@@ -1,4 +1,6 @@
-import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_core/refuge_core.dart';
+
+export '../tenant/tenant_pack.dart' show featureConfigProvider;
 
 /// Which demo modules are switched on.
 ///
@@ -49,6 +51,15 @@ class FeatureConfig {
   /// Nested comments. Ignored when [community] is off.
   final bool comments;
 
+  /// Maps refuge_core tenant flags onto the PowerSync demo schema toggles.
+  factory FeatureConfig.fromTenantFeatures(TenantFeatureConfig features) =>
+      FeatureConfig(
+        courses: features.courses,
+        community: features.community,
+        directMessages: features.directMessages,
+        comments: features.community,
+      );
+
   /// Loads flags from a JSON object. Missing keys use the community-only defaults.
   factory FeatureConfig.fromJson(Map<String, Object?> json) {
     bool flag(String key, {required bool fallback}) {
@@ -94,8 +105,3 @@ class FeatureConfig {
     ],
   ];
 }
-
-/// Active module configuration. Override it in tests and in app startup.
-final featureConfigProvider = Provider<FeatureConfig>(
-  (ref) => FeatureConfig.communityOnly,
-);
