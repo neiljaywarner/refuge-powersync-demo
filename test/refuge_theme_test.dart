@@ -53,6 +53,7 @@ void main() {
     const system = TextScaler.linear(2);
     const scaled = AppFontTextScaler(system, 1.25);
     expect(scaled.scale(16), system.scale(16) * 1.25);
+    expect(scaled.clamp(maxScaleFactor: 2).scale(16), closeTo(32, 0.001));
   });
 
   test('refugeTheme attaches matching RefugeMetrics extension', () {

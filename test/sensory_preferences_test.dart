@@ -1,0 +1,124 @@
+import 'dart:async';
+import 'dart:io';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_powersync_demo/src/sensory/sensory_preferences.dart';
+import 'package:refuge_ui/refuge_ui.dart';
+
+void main() {
+  group('AppFontTextScaler clamp', () {
+    test('caps effective scale when system is 2.0 and multiplier is 1.4', () {
+      const bodySize = 13.4;
+      const system = TextScaler.linear(2);
+      const merged = AppFontTextScaler(system, 1.4);
+      final capped = merged.clamp(maxScaleFactor: 2);
+      expect(merged.scale(bodySize), bodySize * 2 * 1.4);
+      expect(capped.scale(bodySize), closeTo(26.8, 0.001));
+    });
+
+    test('respects minimum effective scale factor', () {
+      const bodySize = 16.0;
+      const system = TextScaler.linear(0.5);
+      const merged = AppFontTextScaler(system, 1.25);
+      final capped = merged.clamp(minScaleFactor: 1);
+      expect(capped.scale(bodySize), closeTo(bodySize, 0.001));
+    });
+  });
+
+  group('FileSensoryPersistence', () {
+    Future<File> tempFile() async {
+      return File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}sensory_prefs_'
+        '${DateTime.now().microsecondsSinceEpoch}.json',
+      );
+    }
+
+    test('serialized writes keep the last enqueued mode', () async {
+      final file = await tempFile();
+      addTearDown(() async {
+        if (await file.exists()) await file.delete();
+      });
+      final store = FileSensoryPersistence(file);
+      await Future.wait([
+        store.writeMode(SensoryMode.clean),
+        store.writeMode(SensoryMode.contrast),
+        store.writeMode(SensoryMode.charcoal),
+      ]);
+      expect(await store.readMode(), SensoryMode.charcoal);
+    });
+
+    test('a slower write cannot override a newer mode', () async {
+      final file = await tempFile();
+      addTearDown(() async {
+        if (await file.exists()) await file.delete();
+      });
+      final firstWriteEntered = Completer<void>();
+      final releaseFirstWrite = Completer<void>();
+      var persistCalls = 0;
+      final store = FileSensoryPersistence(
+        file,
+        beforePersist: () async {
+          persistCalls++;
+          if (persistCalls == 1) {
+            firstWriteEntered.complete();
+            await releaseFirstWrite.future;
+          }
+        },
+      );
+      unawaited(store.writeMode(SensoryMode.sage));
+      await firstWriteEntered.future;
+      final contrastQueued = store.writeMode(SensoryMode.contrast);
+      releaseFirstWrite.complete();
+      await contrastQueued;
+      await store.writeMode(SensoryMode.clean);
+      expect(await store.readMode(), SensoryMode.clean);
+    });
+  });
+
+  group('sensoryBootstrapProvider', () {
+    test('does not clobber in-flight user mode changes', () async {
+      final releaseReads = Completer<void>();
+      final store = _StalledSensoryPersistence(releaseReads);
+      final container = ProviderContainer(
+        overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+
+      final bootstrap = container.read(sensoryBootstrapProvider.future);
+      container
+          .read(sensoryUserMutationGenerationProvider.notifier)
+          .update((v) => v + 1);
+      container.read(sensoryModeProvider.notifier).state = SensoryMode.contrast;
+      releaseReads.complete();
+      await bootstrap;
+      expect(container.read(sensoryModeProvider), SensoryMode.contrast);
+    });
+  });
+}
+
+final class _StalledSensoryPersistence implements SensoryPersistence {
+  _StalledSensoryPersistence(this._releaseReads);
+
+  final Completer<void> _releaseReads;
+
+  @override
+  Future<SensoryMode?> readMode() async {
+    await _releaseReads.future;
+    return SensoryMode.charcoal;
+  }
+
+  @override
+  Future<FontScale?> readFontScale() async {
+    await _releaseReads.future;
+    return FontScale.small;
+  }
+
+  @override
+  Future<void> writeFontScale(FontScale scale) async {}
+
+  @override
+  Future<void> writeMode(SensoryMode mode) async {}
+}

@@ -27,13 +27,16 @@ final class AppFontTextScaler extends TextScaler {
   TextScaler clamp({
     double minScaleFactor = 0,
     double maxScaleFactor = double.infinity,
-  }) => AppFontTextScaler(
-    _system.clamp(
-      minScaleFactor: minScaleFactor,
-      maxScaleFactor: maxScaleFactor,
-    ),
-    _multiplier,
-  );
+  }) {
+    final safeMultiplier = _multiplier == 0 ? 1.0 : _multiplier;
+    return AppFontTextScaler(
+      _system.clamp(
+        minScaleFactor: minScaleFactor / safeMultiplier,
+        maxScaleFactor: maxScaleFactor / safeMultiplier,
+      ),
+      _multiplier,
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -122,63 +125,99 @@ final class InMemorySensoryPersistence implements SensoryPersistence {
   Future<void> writeMode(SensoryMode mode) async => _mode = mode;
 }
 
-/// JSON file persistence for sensory choices (survives process restart).
-final class FileSensoryPersistence implements SensoryPersistence {
-  /// Creates a store at [file].
-  FileSensoryPersistence(this._file);
+/// Serializes JSON preference writes so the newest update always wins on disk.
+final class _JsonPreferenceStore {
+  _JsonPreferenceStore(this._file, {this.beforePersist});
 
   final File _file;
+  final Future<void> Function()? beforePersist;
   Map<String, String>? _cache;
+  Future<void> _writeChain = Future<void>.value();
+  int _saveGeneration = 0;
 
   static const _modeKey = 'sensory_mode';
   static const _scaleKey = 'font_scale';
 
   Future<Map<String, String>> _readMap() async {
     final cached = _cache;
-    if (cached != null) return cached;
-    if (!await _file.exists()) return _cache = {};
+    if (cached != null) return Map<String, String>.from(cached);
+    if (!await _file.exists()) return {};
     try {
       final raw = await _file.readAsString();
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      return _cache = decoded.map((key, value) => MapEntry(key, '$value'));
+      return decoded.map((key, value) => MapEntry(key, '$value'));
     } on FormatException {
-      return _cache = {};
+      return {};
     }
   }
 
-  Future<void> _writeMap(Map<String, String> map) async {
-    _cache = map;
+  Future<void> _persistMap(Map<String, String> map, int generation) async {
+    await beforePersist?.call();
+    _cache = Map<String, String>.from(map);
     await _file.parent.create(recursive: true);
     await _file.writeAsString(jsonEncode(map));
+    if (generation != _saveGeneration) {
+      final latest = _cache;
+      if (latest != null) {
+        await _file.writeAsString(jsonEncode(latest));
+      }
+    }
   }
 
-  @override
-  Future<FontScale?> readFontScale() async {
-    final name = (await _readMap())[_scaleKey];
-    if (name == null) return null;
-    return FontScale.values.asNameMap()[name];
+  Future<void> _enqueue(void Function(Map<String, String> map) mutate) {
+    final generation = ++_saveGeneration;
+    _writeChain = _writeChain.then((_) async {
+      final map = await _readMap();
+      mutate(map);
+      await _persistMap(map, generation);
+    });
+    return _writeChain;
   }
 
-  @override
   Future<SensoryMode?> readMode() async {
     final name = (await _readMap())[_modeKey];
     if (name == null) return null;
     return SensoryMode.fromName(name);
   }
 
-  @override
-  Future<void> writeFontScale(FontScale scale) async {
-    final map = await _readMap();
-    map[_scaleKey] = scale.name;
-    await _writeMap(map);
+  Future<FontScale?> readFontScale() async {
+    final name = (await _readMap())[_scaleKey];
+    if (name == null) return null;
+    return FontScale.values.asNameMap()[name];
   }
 
+  Future<void> writeMode(SensoryMode mode) =>
+      _enqueue((map) => map[_modeKey] = mode.name);
+
+  Future<void> writeFontScale(FontScale scale) =>
+      _enqueue((map) => map[_scaleKey] = scale.name);
+}
+
+/// JSON file persistence for sensory choices (survives process restart).
+final class FileSensoryPersistence implements SensoryPersistence {
+  /// Creates a store at [file].
+  FileSensoryPersistence(
+    this._file, {
+    @visibleForTesting Future<void> Function()? beforePersist,
+  }) : _store = _JsonPreferenceStore(_file, beforePersist: beforePersist);
+
+  final File _file;
+  final _JsonPreferenceStore _store;
+
+  @visibleForTesting
+  File get file => _file;
+
   @override
-  Future<void> writeMode(SensoryMode mode) async {
-    final map = await _readMap();
-    map[_modeKey] = mode.name;
-    await _writeMap(map);
-  }
+  Future<FontScale?> readFontScale() => _store.readFontScale();
+
+  @override
+  Future<SensoryMode?> readMode() => _store.readMode();
+
+  @override
+  Future<void> writeFontScale(FontScale scale) => _store.writeFontScale(scale);
+
+  @override
+  Future<void> writeMode(SensoryMode mode) => _store.writeMode(mode);
 }
 
 /// Default on-disk location for the MIT demo sensory prefs file.
@@ -222,11 +261,26 @@ final reducedMotionOverrideProvider = StateProvider<bool?>((ref) => null);
 /// Optional calm soundscape toggle (contract only — no audio assets here).
 final soundscapeEnabledProvider = StateProvider<bool>((ref) => false);
 
+/// Bumped when the member changes a restored preference before bootstrap settles.
+final sensoryUserMutationGenerationProvider = StateProvider<int>((ref) => 0);
+
+/// Records that the user changed a preference that bootstrap must not overwrite.
+void recordSensoryPreferenceMutation(WidgetRef ref) {
+  ref.read(sensoryUserMutationGenerationProvider.notifier).update((v) => v + 1);
+}
+
 /// Loads persisted sensory values once per app start.
 final sensoryBootstrapProvider = FutureProvider<void>((ref) async {
+  final loadGeneration = ref.read(sensoryUserMutationGenerationProvider);
   final store = ref.read(sensoryPersistenceProvider);
   final mode = await store.readMode();
+  if (loadGeneration != ref.read(sensoryUserMutationGenerationProvider)) {
+    return;
+  }
   final scale = await store.readFontScale();
+  if (loadGeneration != ref.read(sensoryUserMutationGenerationProvider)) {
+    return;
+  }
   if (mode != null) {
     ref.read(sensoryModeProvider.notifier).state = mode;
   }

@@ -30,6 +30,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
                 title: Text(pick.label),
                 trailing: mode == pick ? const Icon(Icons.check) : null,
                 onTap: () async {
+                  recordSensoryPreferenceMutation(ref);
                   ref.read(sensoryModeProvider.notifier).state = pick;
                   await store.writeMode(pick);
                 },
@@ -41,6 +42,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
                 title: Text(pick.name),
                 trailing: scale == pick ? const Icon(Icons.check) : null,
                 onTap: () async {
+                  recordSensoryPreferenceMutation(ref);
                   ref.read(fontScaleProvider.notifier).state = pick;
                   await store.writeFontScale(pick);
                 },
