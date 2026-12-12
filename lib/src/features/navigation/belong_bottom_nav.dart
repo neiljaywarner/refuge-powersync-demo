@@ -2,6 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_testing/refuge_testing.dart';
 
 import '../feature_config.dart';
 
@@ -57,7 +58,7 @@ class BelongBottomNav extends ConsumerWidget {
     final theme = Theme.of(context);
 
     return Material(
-      key: const Key('belong_bottom_nav'),
+      key: const Key(RefugeSemantics.belongBottomNav),
       color: theme.scaffoldBackgroundColor,
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -105,6 +106,12 @@ class _NavTab extends StatelessWidget {
     final color = selected
         ? theme.colorScheme.primary
         : theme.textTheme.bodyMedium?.color;
+    final semanticsId = switch (tab) {
+      BelongTab.home => RefugeSemantics.bottomNavTabHome,
+      BelongTab.notifications => RefugeSemantics.bottomNavTabNotifications,
+      BelongTab.messages => RefugeSemantics.bottomNavTabMessages,
+      BelongTab.search => RefugeSemantics.bottomNavTabSearch,
+    };
     final label = Text(
       tab.label,
       key: Key('bottom_nav_label_${tab.name}'),
@@ -117,7 +124,8 @@ class _NavTab extends StatelessWidget {
       ),
     );
     return Semantics(
-      key: Key('bottom_nav_tab_${tab.name}'),
+      identifier: semanticsId,
+      key: Key(semanticsId),
       button: true,
       selected: selected,
       container: true,

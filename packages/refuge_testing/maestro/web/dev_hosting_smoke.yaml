@@ -1,0 +1,15 @@
+# Ported from neiljaywarner/refuge — steps unchanged; url uses env so CI/local
+# can point at belong-dev or `flutter run -d chrome` without editing this file.
+url: ${MAESTRO_APP_BASE_URL}
+name: Dev Hosting smoke (read-only)
+tags:
+  - live-dev
+---
+# Opens the stable dev web app. Does not sign in, post, or vote.
+- launchApp
+- extendedWaitUntil:
+    visible: "Belong"
+    timeout: 60000
+- assertVisible: "Belong"
+- assertNotVisible: "Site Not Found"
+- takeScreenshot: dev_hosting_smoke

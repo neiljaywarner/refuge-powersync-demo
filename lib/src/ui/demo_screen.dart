@@ -2,7 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:refuge_core/refuge_core.dart';
+import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../features/feature_config.dart';
@@ -19,6 +19,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(featureConfigProvider);
+    final tenant = ref.watch(tenantPackProvider);
+    final signedIn = ref.watch(demoSignedInProvider);
     final session = ref.watch(demoSessionProvider);
     final mode = ref.watch(sensoryModeProvider);
     final theme = Theme.of(context);
@@ -32,11 +34,17 @@ class RefugeDemoScreen extends HookConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          DemoFlavor.bemademo.communityName,
-          style: theme.textTheme.titleLarge,
-        ),
+        title: Text(tenant.displayName, style: theme.textTheme.titleLarge),
         actions: [
+          Semantics(
+            identifier: RefugeSemantics.profileAvatarButton,
+            button: true,
+            label: 'Profile',
+            child: IconButton(
+              onPressed: () {},
+              icon: const Icon(Icons.person_outline),
+            ),
+          ),
           Padding(
             padding: metrics.chipPadding,
             child: Center(
@@ -69,15 +77,38 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       style: theme.textTheme.labelLarge,
                     ),
                   ),
-                TextButton(
-                  onPressed: () =>
-                      ref.read(sensoryModeProvider.notifier).state = next,
-                  child: Text(next.label, style: theme.textTheme.labelLarge),
+                Semantics(
+                  identifier: RefugeSemantics.sensoryThemeToggleButton,
+                  button: true,
+                  label: 'Sensory theme',
+                  child: TextButton(
+                    onPressed: () =>
+                        ref.read(sensoryModeProvider.notifier).state = next,
+                    child: Text(next.label, style: theme.textTheme.labelLarge),
+                  ),
                 ),
               ],
             ),
             metrics.gapBox,
-            const ModuleRail(),
+            if (!signedIn)
+              EmptyStateCard(
+                icon: Icons.login_rounded,
+                title: 'Sign in required',
+                message: 'Maestro signed-in fixtures use demoSignedInProvider.',
+              )
+            else ...[
+              if (tab == BelongTab.home)
+                Semantics(
+                  identifier: RefugeSemantics.feedTab,
+                  header: true,
+                  label: tenant.feedTitle,
+                  child: Text(
+                    tenant.feedTitle,
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+              const ModuleRail(),
+            ],
             if (tab == BelongTab.notifications) ...[
               metrics.gapBox,
               EmptyStateCard(
@@ -100,7 +131,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     'The courses module is on. This demo has no course rows.',
               ),
             ],
-            if (config.community) ...[
+            if (signedIn && config.community) ...[
               metrics.gapBox,
               const SanctuarySpaceHeader(
                 title: 'Notes',
@@ -136,11 +167,16 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         ),
                       ),
                 ],
-              TextButton(
-                onPressed: sessionNotifier.repeatReflection,
-                child: Text(
-                  'Send the same note twice',
-                  style: theme.textTheme.labelLarge,
+              Semantics(
+                identifier: RefugeSemantics.reflectionComposer,
+                button: true,
+                label: 'Reflection composer',
+                child: TextButton(
+                  onPressed: sessionNotifier.repeatReflection,
+                  child: Text(
+                    'Send the same note twice',
+                    style: theme.textTheme.labelLarge,
+                  ),
                 ),
               ),
               if (config.showsComments)
