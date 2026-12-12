@@ -8,6 +8,8 @@ import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 import 'package:refuge_powersync_demo/src/features/member/member_profiles.dart';
 
 void main() {
+  setUp(resetMemberProfileDeviceStore);
+
   Widget app(FeatureConfig config) {
     return ProviderScope(
       overrides: [featureConfigProvider.overrideWithValue(config)],
@@ -37,6 +39,26 @@ void main() {
     expect(state.directoryFor('alex').map((r) => r.id), ['alex', 'maya']);
   });
 
+  test('saved profile survives provider rebuild', () async {
+    final container = ProviderContainer(
+      overrides: [
+        featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container
+        .read(memberProfilesProvider.notifier)
+        .saveProfile(
+          memberId: 'jordan',
+          displayName: 'Jordan Renamed',
+          listedInDirectory: false,
+        );
+    container.invalidate(memberProfilesProvider);
+    final restored = container.read(memberProfilesProvider).byId['jordan'];
+    expect(restored?.displayName, 'Jordan Renamed');
+    expect(restored?.listedInDirectory, isFalse);
+  });
+
   test('directory search filters the viewer row when query is non-empty', () {
     final state = MemberProfilesState.seed();
     expect(state.directoryFor('maya', query: 'alex').map((r) => r.id), [
@@ -61,6 +83,19 @@ void main() {
     await tester.tap(find.byKey(const Key('bottom_nav_label_messages')));
     await tester.pumpAndSettle();
     expect(find.text('Send a message'), findsOneWidget);
+  });
+
+  testWidgets('profile avatar initials update while typing', (tester) async {
+    await tester.pumpWidget(app(FeatureConfig.communityOnly));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MemberProfileButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key(MemberSemantics.profileDisplayNameField)),
+      'Nova Lee',
+    );
+    await tester.pump();
+    expect(find.text('NL'), findsOneWidget);
   });
 
   testWidgets('profile save shows a spinner and records member_profiles sync', (

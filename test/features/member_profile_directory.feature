@@ -8,10 +8,11 @@ Feature: Member profile and directory (Phase 1)
     And Maya saves her profile
     Then I see {"Maya Field"} text
 
-  Scenario: A member who opts out is hidden from other browsers
+  Scenario: Directory opt-out hides a member and survives reload
     Given the community only demo is running
     And Jordan opts out of the member directory
-    When Alex opens the Search tab
+    When the community only demo is reloaded
+    And Alex opens the Search tab
     Then Jordan is not in the member directory
 
   Scenario: Another member's row opens their profile dialog

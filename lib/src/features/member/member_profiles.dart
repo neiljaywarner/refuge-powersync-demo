@@ -71,6 +71,36 @@ class MemberProfileRow {
 MemberProfileRow seedProfile(String id, String displayName) =>
     MemberProfileRow(id: id, displayName: displayName, listedInDirectory: true);
 
+/// Phase 1 device-local profile cache (server sync deferred).
+final memberProfileDeviceStoreProvider = Provider<MemberProfileDeviceStore>(
+  (ref) => MemberProfileDeviceStore.shared,
+);
+
+/// Persists edited rows on the device until PowerSync `member_profiles` ships.
+class MemberProfileDeviceStore {
+  MemberProfileDeviceStore._();
+
+  /// Singleton backing store for the demo isolate (simulates on-device prefs).
+  static final shared = MemberProfileDeviceStore._();
+
+  final _byId = <String, MemberProfileRow>{};
+
+  /// Returns a saved row when present.
+  MemberProfileRow? read(String id) => _byId[id];
+
+  /// Upserts one row from a successful save.
+  void write(MemberProfileRow row) => _byId[row.id] = row;
+
+  /// Clears saved rows between tests.
+  @visibleForTesting
+  static void resetForTests() => shared._byId.clear();
+}
+
+/// Test hook for `setUp` / BDD scenario starts.
+@visibleForTesting
+void resetMemberProfileDeviceStore() =>
+    MemberProfileDeviceStore.resetForTests();
+
 /// Deterministic initials (up to two graphemes).
 String memberInitials(String displayName) {
   final trimmed = displayName.trim();
@@ -132,7 +162,16 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
   var _saveInFlight = false;
 
   @override
-  MemberProfilesState build() => MemberProfilesState.seed();
+  MemberProfilesState build() {
+    final store = ref.watch(memberProfileDeviceStoreProvider);
+    final seed = MemberProfilesState.seed().byId;
+    return MemberProfilesState(
+      byId: {
+        for (final MapEntry(:key, :value) in seed.entries)
+          key: store.read(key) ?? value,
+      },
+    );
+  }
 
   /// Persists display name and directory flag for [memberId].
   Future<void> saveProfile({
@@ -154,6 +193,7 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
         listedInDirectory: listedInDirectory,
       );
       state = state.copyWith(byId: {...state.byId, memberId: next});
+      ref.read(memberProfileDeviceStoreProvider).write(next);
       _queueWrite(memberId: memberId, row: next);
     } finally {
       _saveInFlight = false;
@@ -351,6 +391,7 @@ class MemberProfileSheet extends HookConsumerWidget {
       return const Center(child: Text('Profile missing'));
     }
     final nameController = useTextEditingController(text: row.displayName);
+    useListenable(nameController);
     final listed = useState(row.listedInDirectory);
     final saving = profiles.saving;
 
