@@ -31,7 +31,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
                 actions: [
                   TextButton(
                     key: const Key('sensory_save_retry'),
-                    onPressed: () => retrySensorySave(ref),
+                    onPressed: () => retrySensorySave(context),
                     child: const Text('Retry'),
                   ),
                 ],
@@ -42,7 +42,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
                 leading: Icon(pick.icon),
                 title: Text(pick.label),
                 trailing: mode == pick ? const Icon(Icons.check) : null,
-                onTap: () => persistSensoryMode(ref, pick),
+                onTap: () => persistSensoryMode(context, pick),
               ),
             const Divider(),
             ListTile(title: Text('Font scale (${scale.name})')),
@@ -50,7 +50,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
               ListTile(
                 title: Text(pick.name),
                 trailing: scale == pick ? const Icon(Icons.check) : null,
-                onTap: () => persistSensoryFontScale(ref, pick),
+                onTap: () => persistSensoryFontScale(context, pick),
               ),
             SwitchListTile(
               title: const Text('Use system text size'),

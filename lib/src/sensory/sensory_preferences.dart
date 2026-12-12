@@ -94,6 +94,12 @@ class TenantThemePalette {
   final String label;
 }
 
+/// JSON key for persisted sensory mode names.
+const sensoryPreferenceModeStorageKey = 'sensory_mode';
+
+/// JSON key for persisted font scale names.
+const sensoryPreferenceFontScaleStorageKey = 'font_scale';
+
 /// Persists sensory choices across reloads (in-memory in tests).
 abstract interface class SensoryPersistence {
   /// Stored sensory mode name.
@@ -107,12 +113,19 @@ abstract interface class SensoryPersistence {
 
   /// Writes [scale] by enum name.
   Future<void> writeFontScale(FontScale scale);
+
+  /// Storage keys included in the last successful serialized write.
+  Set<String> get lastCommittedPreferenceKeys;
 }
 
 /// Ephemeral persistence for widget/BDD tests.
 final class InMemorySensoryPersistence implements SensoryPersistence {
   SensoryMode? _mode;
   FontScale? _scale;
+  Set<String> _lastCommittedKeys = const {};
+
+  @override
+  Set<String> get lastCommittedPreferenceKeys => _lastCommittedKeys;
 
   @override
   Future<FontScale?> readFontScale() async => _scale;
@@ -121,10 +134,22 @@ final class InMemorySensoryPersistence implements SensoryPersistence {
   Future<SensoryMode?> readMode() async => _mode;
 
   @override
-  Future<void> writeFontScale(FontScale scale) async => _scale = scale;
+  Future<void> writeFontScale(FontScale scale) async {
+    _scale = scale;
+    _lastCommittedKeys = {
+      if (_mode != null) sensoryPreferenceModeStorageKey,
+      sensoryPreferenceFontScaleStorageKey,
+    };
+  }
 
   @override
-  Future<void> writeMode(SensoryMode mode) async => _mode = mode;
+  Future<void> writeMode(SensoryMode mode) async {
+    _mode = mode;
+    _lastCommittedKeys = {
+      sensoryPreferenceModeStorageKey,
+      if (_scale != null) sensoryPreferenceFontScaleStorageKey,
+    };
+  }
 }
 
 /// Writes [contents] via a sibling `.tmp` file, then atomically replaces [target].
@@ -151,8 +176,9 @@ Future<void> writePreferenceFileAtomically(
 Map<String, String> decodePreferenceMap(String? raw) {
   if (raw == null || raw.isEmpty) return {};
   try {
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    return decoded.map((key, value) => MapEntry(key, '$value'));
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return {};
+    return decoded.map((key, value) => MapEntry('$key', '$value'));
   } on FormatException {
     return {};
   }
@@ -174,8 +200,7 @@ final class _JsonPreferenceStore {
   Future<void> _writeChain = Future<void>.value();
   int _saveGeneration = 0;
 
-  static const _modeKey = 'sensory_mode';
-  static const _scaleKey = 'font_scale';
+  Set<String> lastCommittedPreferenceKeys = const {};
 
   Future<Map<String, String>> _readMap() async {
     final cached = _cache;
@@ -196,6 +221,7 @@ final class _JsonPreferenceStore {
   Future<void> _persistMap(Map<String, String> map, int generation) async {
     await beforePersist?.call();
     _cache = Map<String, String>.from(map);
+    lastCommittedPreferenceKeys = map.keys.toSet();
     await _persistEncoded(jsonEncode(map), generation);
   }
 
@@ -211,22 +237,22 @@ final class _JsonPreferenceStore {
   }
 
   Future<SensoryMode?> readMode() async {
-    final name = (await _readMap())[_modeKey];
+    final name = (await _readMap())[sensoryPreferenceModeStorageKey];
     if (name == null) return null;
     return SensoryMode.fromName(name);
   }
 
   Future<FontScale?> readFontScale() async {
-    final name = (await _readMap())[_scaleKey];
+    final name = (await _readMap())[sensoryPreferenceFontScaleStorageKey];
     if (name == null) return null;
     return FontScale.values.asNameMap()[name];
   }
 
   Future<void> writeMode(SensoryMode mode) =>
-      _enqueue((map) => map[_modeKey] = mode.name);
+      _enqueue((map) => map[sensoryPreferenceModeStorageKey] = mode.name);
 
   Future<void> writeFontScale(FontScale scale) =>
-      _enqueue((map) => map[_scaleKey] = scale.name);
+      _enqueue((map) => map[sensoryPreferenceFontScaleStorageKey] = scale.name);
 }
 
 /// JSON file persistence for sensory choices (survives process restart).
@@ -254,6 +280,10 @@ final class FileSensoryPersistence implements SensoryPersistence {
 
   @visibleForTesting
   File get file => _file;
+
+  @override
+  Set<String> get lastCommittedPreferenceKeys =>
+      _store.lastCommittedPreferenceKeys;
 
   @override
   Future<FontScale?> readFontScale() => _store.readFontScale();
@@ -285,6 +315,10 @@ final class JsonEncodedSensoryPersistence implements SensoryPersistence {
   final _JsonPreferenceStore _store;
 
   @override
+  Set<String> get lastCommittedPreferenceKeys =>
+      _store.lastCommittedPreferenceKeys;
+
+  @override
   Future<FontScale?> readFontScale() => _store.readFontScale();
 
   @override
@@ -312,6 +346,10 @@ final class WebSensoryPersistence implements SensoryPersistence {
       );
 
   final _JsonPreferenceStore _store;
+
+  @override
+  Set<String> get lastCommittedPreferenceKeys =>
+      _store.lastCommittedPreferenceKeys;
 
   @override
   Future<FontScale?> readFontScale() => _store.readFontScale();
@@ -368,22 +406,44 @@ final sensorySaveFailureProvider = StateProvider<SensorySaveError?>(
   (ref) => null,
 );
 
-void _clearSensorySaveFailure(WidgetRef ref, SensoryPersistField field) {
-  final failure = ref.read(sensorySaveFailureProvider);
-  if (failure?.field == field) {
-    ref.read(sensorySaveFailureProvider.notifier).state = null;
+void _clearSensorySaveFailuresForCommittedKeys(
+  ProviderContainer container,
+  Set<String> keys,
+) {
+  final failure = container.read(sensorySaveFailureProvider);
+  if (failure == null) return;
+  final failureKey = switch (failure.field) {
+    SensoryPersistField.mode => sensoryPreferenceModeStorageKey,
+    SensoryPersistField.fontScale => sensoryPreferenceFontScaleStorageKey,
+  };
+  if (keys.contains(failureKey)) {
+    container.read(sensorySaveFailureProvider.notifier).state = null;
   }
 }
 
 /// Updates mode in memory and persists it, surfacing failures to the drawer.
-Future<void> persistSensoryMode(WidgetRef ref, SensoryMode mode) async {
-  recordSensoryModeMutation(ref);
-  ref.read(sensoryModeProvider.notifier).state = mode;
+Future<void> persistSensoryMode(BuildContext context, SensoryMode mode) =>
+    persistSensoryModeForContainer(ProviderScope.containerOf(context), mode);
+
+/// Container-backed mode persist for tests and post-await drawer safety.
+@visibleForTesting
+Future<void> persistSensoryModeForContainer(
+  ProviderContainer container,
+  SensoryMode mode,
+) async {
+  container
+      .read(sensoryUserModeMutationGenerationProvider.notifier)
+      .update((v) => v + 1);
+  container.read(sensoryModeProvider.notifier).state = mode;
+  final store = container.read(sensoryPersistenceProvider);
   try {
-    await ref.read(sensoryPersistenceProvider).writeMode(mode);
-    _clearSensorySaveFailure(ref, SensoryPersistField.mode);
+    await store.writeMode(mode);
+    _clearSensorySaveFailuresForCommittedKeys(
+      container,
+      store.lastCommittedPreferenceKeys,
+    );
   } on Object {
-    ref
+    container
         .read(sensorySaveFailureProvider.notifier)
         .state = const SensorySaveError(
       field: SensoryPersistField.mode,
@@ -393,14 +453,31 @@ Future<void> persistSensoryMode(WidgetRef ref, SensoryMode mode) async {
 }
 
 /// Updates font scale in memory and persists it, surfacing failures to the drawer.
-Future<void> persistSensoryFontScale(WidgetRef ref, FontScale scale) async {
-  recordSensoryFontScaleMutation(ref);
-  ref.read(fontScaleProvider.notifier).state = scale;
+Future<void> persistSensoryFontScale(BuildContext context, FontScale scale) =>
+    persistSensoryFontScaleForContainer(
+      ProviderScope.containerOf(context),
+      scale,
+    );
+
+/// Container-backed font-scale persist for tests and post-await drawer safety.
+@visibleForTesting
+Future<void> persistSensoryFontScaleForContainer(
+  ProviderContainer container,
+  FontScale scale,
+) async {
+  container
+      .read(sensoryUserFontScaleMutationGenerationProvider.notifier)
+      .update((v) => v + 1);
+  container.read(fontScaleProvider.notifier).state = scale;
+  final store = container.read(sensoryPersistenceProvider);
   try {
-    await ref.read(sensoryPersistenceProvider).writeFontScale(scale);
-    _clearSensorySaveFailure(ref, SensoryPersistField.fontScale);
+    await store.writeFontScale(scale);
+    _clearSensorySaveFailuresForCommittedKeys(
+      container,
+      store.lastCommittedPreferenceKeys,
+    );
   } on Object {
-    ref
+    container
         .read(sensorySaveFailureProvider.notifier)
         .state = const SensorySaveError(
       field: SensoryPersistField.fontScale,
@@ -410,20 +487,30 @@ Future<void> persistSensoryFontScale(WidgetRef ref, FontScale scale) async {
 }
 
 /// Retries the latest in-memory preference after a save failure.
-Future<void> retrySensorySave(WidgetRef ref) async {
-  final failure = ref.read(sensorySaveFailureProvider);
+Future<void> retrySensorySave(BuildContext context) =>
+    retrySensorySaveForContainer(ProviderScope.containerOf(context));
+
+/// Container-backed retry for tests and post-await drawer safety.
+@visibleForTesting
+Future<void> retrySensorySaveForContainer(ProviderContainer container) async {
+  final failure = container.read(sensorySaveFailureProvider);
   if (failure == null) return;
-  final store = ref.read(sensoryPersistenceProvider);
+  final store = container.read(sensoryPersistenceProvider);
+  final mode = container.read(sensoryModeProvider);
+  final scale = container.read(fontScaleProvider);
   try {
     switch (failure.field) {
       case SensoryPersistField.mode:
-        await store.writeMode(ref.read(sensoryModeProvider));
+        await store.writeMode(mode);
       case SensoryPersistField.fontScale:
-        await store.writeFontScale(ref.read(fontScaleProvider));
+        await store.writeFontScale(scale);
     }
-    ref.read(sensorySaveFailureProvider.notifier).state = null;
+    _clearSensorySaveFailuresForCommittedKeys(
+      container,
+      store.lastCommittedPreferenceKeys,
+    );
   } on Object {
-    ref.read(sensorySaveFailureProvider.notifier).state = failure;
+    container.read(sensorySaveFailureProvider.notifier).state = failure;
   }
 }
 
@@ -456,20 +543,6 @@ final sensoryUserModeMutationGenerationProvider = StateProvider<int>(
 final sensoryUserFontScaleMutationGenerationProvider = StateProvider<int>(
   (ref) => 0,
 );
-
-/// Records a sensory mode change bootstrap must not overwrite.
-void recordSensoryModeMutation(WidgetRef ref) {
-  ref
-      .read(sensoryUserModeMutationGenerationProvider.notifier)
-      .update((v) => v + 1);
-}
-
-/// Records a font-scale change bootstrap must not overwrite.
-void recordSensoryFontScaleMutation(WidgetRef ref) {
-  ref
-      .read(sensoryUserFontScaleMutationGenerationProvider.notifier)
-      .update((v) => v + 1);
-}
 
 /// Loads persisted sensory values once per app start.
 final sensoryBootstrapProvider = FutureProvider<void>((ref) async {

@@ -9,6 +9,14 @@ import 'package:refuge_powersync_demo/src/sensory/sensory_preferences.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 void main() {
+  group('decodePreferenceMap', () {
+    test('returns empty map for non-map JSON values', () {
+      expect(decodePreferenceMap('[]'), isEmpty);
+      expect(decodePreferenceMap('"oops"'), isEmpty);
+      expect(decodePreferenceMap('null'), isEmpty);
+    });
+  });
+
   group('AppFontTextScaler clamp', () {
     test('caps effective scale when system is 2.0 and multiplier is 1.4', () {
       const bodySize = 13.4;
@@ -149,6 +157,35 @@ void main() {
     });
   });
 
+  group('persistSensoryModeForContainer', () {
+    test('clears font-scale failure when commit includes both keys', () async {
+      String? encoded = '{"font_scale":"large"}';
+      final store = JsonEncodedSensoryPersistence(
+        readRaw: () async => encoded,
+        writeRaw: (value) async => encoded = value,
+      );
+      final container = ProviderContainer(
+        overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(sensorySaveFailureProvider.notifier)
+          .state = const SensorySaveError(
+        field: SensoryPersistField.fontScale,
+        message: 'blocked',
+      );
+      await persistSensoryModeForContainer(container, SensoryMode.contrast);
+      expect(container.read(sensorySaveFailureProvider), isNull);
+      expect(
+        store.lastCommittedPreferenceKeys,
+        containsAll([
+          sensoryPreferenceModeStorageKey,
+          sensoryPreferenceFontScaleStorageKey,
+        ]),
+      );
+    });
+  });
+
   group('sensoryBootstrapProvider', () {
     test('does not clobber in-flight user mode changes', () async {
       final releaseReads = Completer<void>();
@@ -199,6 +236,9 @@ final class _ModeReadStalledPersistence implements SensoryPersistence {
   final Completer<void> _releaseModeRead;
 
   @override
+  Set<String> get lastCommittedPreferenceKeys => const {};
+
+  @override
   Future<SensoryMode?> readMode() async {
     await _releaseModeRead.future;
     return SensoryMode.charcoal;
@@ -218,6 +258,9 @@ final class _StalledSensoryPersistence implements SensoryPersistence {
   _StalledSensoryPersistence(this._releaseReads);
 
   final Completer<void> _releaseReads;
+
+  @override
+  Set<String> get lastCommittedPreferenceKeys => const {};
 
   @override
   Future<SensoryMode?> readMode() async {
