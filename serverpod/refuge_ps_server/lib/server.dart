@@ -3,12 +3,22 @@ import 'dart:io';
 import 'package:serverpod_cloud_storage/serverpod_cloud_storage.dart';
 
 import 'src/cache_busting.dart';
+import 'src/crud/powersync_bearer.dart';
 import 'src/generated/serverpod.dart';
 import 'src/web/routes/crud_route.dart';
 import 'src/web/routes/root.dart';
 
 /// The starting point of the Serverpod server.
 void run(List<String> args) async {
+  final String jwtKey;
+  try {
+    jwtKey = requirePowerSyncKey(Platform.environment['PS_JWK_K']);
+  } on MissingPowerSyncKeyException {
+    stderr.writeln('PS_JWK_K is required');
+    exitCode = 1;
+    return;
+  }
+
   // Initialize Serverpod. The generated Serverpod class is already connected
   // with your project's generated code.
   final pod = Serverpod(args);
@@ -18,7 +28,7 @@ void run(List<String> args) async {
   pod.webServer.addRoute(RootRoute(), '/');
   pod.webServer.addRoute(RootRoute(), '/index.html');
   pod.webServer.addRoute(
-    CrudRoute(jwtKeyB64Url: Platform.environment['PS_JWK_K'] ?? ''),
+    CrudRoute(jwtKeyB64Url: jwtKey),
     '/api/crud/:table/:id',
   );
 

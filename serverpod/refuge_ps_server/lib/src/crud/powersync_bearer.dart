@@ -2,6 +2,22 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+/// `PS_JWK_K` is unset or empty, so the server must not listen.
+final class MissingPowerSyncKeyException implements Exception {
+  /// Creates the startup failure.
+  const MissingPowerSyncKeyException();
+
+  @override
+  String toString() => 'MissingPowerSyncKeyException: PS_JWK_K is required';
+}
+
+/// Returns [key] when it can verify PowerSync tokens.
+///
+/// An empty key is a known HMAC secret. Call this before registering CRUD.
+String requirePowerSyncKey(String? key) => key == null || key.isEmpty
+    ? throw const MissingPowerSyncKeyException()
+    : key;
+
 /// A PowerSync JWT could not be trusted.
 final class JwtException implements Exception {
   /// Creates a JWT error.
@@ -79,6 +95,7 @@ PowerSyncClaims verifyPowerSyncBearer({
   required String keyB64Url,
   DateTime? now,
 }) {
+  if (keyB64Url.isEmpty) throw const JwtException('missingKey');
   final parts = token.split('.');
   if (parts.length != 3) throw const JwtException('malformed');
   final mac = Hmac(sha256, _b64Decode(keyB64Url)).convert(

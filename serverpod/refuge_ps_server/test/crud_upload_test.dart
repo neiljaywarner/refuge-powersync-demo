@@ -124,6 +124,39 @@ void main() {
     expect(sql, isNot(contains('app_users')));
   });
 
+  test('the schema is embedded and matches the additive sql file', () {
+    final checkedIn = File('sql/sanctuary_crud.sql').readAsStringSync();
+    final origin = Directory.current;
+    final empty = Directory.systemTemp.createTempSync('crud-schema');
+    addTearDown(() {
+      Directory.current = origin;
+      empty.deleteSync(recursive: true);
+    });
+    Directory.current = empty.path;
+    expect(loadSanctuarySchema(), checkedIn);
+  });
+
+  test('an empty PowerSync key is refused before a token can be trusted', () {
+    expect(
+      () => requirePowerSyncKey(null),
+      throwsA(isA<MissingPowerSyncKeyException>()),
+    );
+    expect(
+      () => requirePowerSyncKey(''),
+      throwsA(isA<MissingPowerSyncKeyException>()),
+    );
+    expect(requirePowerSyncKey(_key), _key);
+    final forged = signPowerSyncBearer(
+      subject: 'maya',
+      keyB64Url: '',
+      now: _now,
+    );
+    expect(
+      () => verifyPowerSyncBearer(token: forged, keyB64Url: '', now: _now),
+      throwsA(isA<JwtException>()),
+    );
+  });
+
   test('the crud route accepts put, patch, and delete', () {
     final route = CrudRoute(jwtKeyB64Url: _key);
     expect(route.methods, {Method.put, Method.patch, Method.delete});
