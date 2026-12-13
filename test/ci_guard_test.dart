@@ -535,9 +535,8 @@ Future<void> _harmlessWordIsNotAToken() async {
   final root = await _fixture();
   try {
     await File('${root.path}/words.txt').writeAsString('highs_and_lows\n');
-    await File(
-      '${root.path}/cred.txt',
-    ).writeAsString('${'gh'}s_exampletoken\n');
+    await File('${root.path}/cred.txt')
+        .writeAsString('${'gh'}s_exampletoken\n');
     final findings = await scanWorkspace(root);
     expect(
       findings.every((finding) => !finding.path.endsWith('words.txt')),

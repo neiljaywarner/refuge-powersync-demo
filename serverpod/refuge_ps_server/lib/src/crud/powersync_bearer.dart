@@ -164,11 +164,20 @@ PowerSyncClaims verifyPowerSyncBearer({
   if (nbf != null && (nbf is! int || current < nbf)) {
     throw const JwtException('notYetValid');
   }
-  if (payload['aud'] != 'powersync') throw const JwtException('badAudience');
+  if (!_powersyncAudience(payload['aud'])) {
+    throw const JwtException('badAudience');
+  }
   final sub = payload['sub'];
   if (sub is! String || sub.isEmpty) throw const JwtException('missingSubject');
   return PowerSyncClaims(sub);
 }
+
+/// PowerSync accepts a string audience or a list that contains it.
+bool _powersyncAudience(Object? aud) => switch (aud) {
+  'powersync' => true,
+  List values => values.contains('powersync'),
+  _ => false,
+};
 
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 

@@ -224,8 +224,18 @@ void main() {
         throwsA(
           isA<GatewayUploadException>()
               .having((error) => error.mayCorrect, 'mayCorrect', isTrue)
-              .having((error) => error.committed, 'committed', isEmpty)
-              .having((error) => error.pending, 'pending', small),
+              .having((error) => error.confirmed, 'confirmed', isEmpty)
+              .having((error) => error.uncertain, 'uncertain', isEmpty)
+              .having(
+                (error) => error.pending,
+                'pending',
+                small.take(gatewayBatchLimit),
+              )
+              .having(
+                (error) => error.unsent,
+                'unsent',
+                small.skip(gatewayBatchLimit),
+              ),
         ),
       );
       expect(posted, hasLength(1));
@@ -248,12 +258,14 @@ void main() {
       } on GatewayUploadException catch (error) {
         resumedFailure = error;
         expect(error.mayCorrect, isTrue);
-        expect(error.committed, [named.first]);
-        expect(error.pending, repeated.skip(1));
+        expect(error.confirmed, [named.first]);
+        expect(error.uncertain, isEmpty);
+        expect(error.pending, [repeated[1]]);
+        expect(error.unsent, [repeated.last]);
         final again = planGatewayBatches(
-          [chunk('C' * 40000), repeated.last],
+          [chunk('C' * 40000), ...error.unsent],
           uploadId: 'aba',
-          committed: error.committed,
+          committed: error.confirmed,
         );
         expect(again.first, named.first);
         expect(again[1]['uploadId'], isNot(named[1]['uploadId']));
@@ -276,18 +288,77 @@ void main() {
       } on GatewayUploadException catch (error) {
         unconfirmed = error;
         expect(error.mayCorrect, isFalse);
-        expect(error.committed, named.take(2));
-        expect(error.pending, [repeated.last]);
+        expect(error.confirmed, [named.first]);
+        expect(error.uncertain, hasLength(1));
+        expect(error.uncertain.single.body, named[1]);
+        expect(error.uncertain.single.writes, [repeated[1]]);
+        expect(error.pending, isEmpty);
+        expect(error.unsent, [repeated.last]);
         final kept = planGatewayBatches(
           [chunk('C' * 40000)],
           uploadId: 'aba',
-          committed: error.committed,
+          committed: [
+            ...error.confirmed,
+            for (final chunk in error.uncertain) chunk.body,
+          ],
         );
         expect(kept[0], named[0]);
         expect(kept[1], named[1]);
         expect(kept[2]['uploadId'], isNot(named[2]['uploadId']));
       }
       expect(unconfirmed, isA<GatewayUploadException>());
+
+      final stalled = unconfirmed! as GatewayUploadException;
+      Object? resolved;
+      try {
+        await postGatewayBatches(
+          writes: stalled.pending,
+          unsent: stalled.unsent,
+          confirmed: stalled.confirmed,
+          uncertain: stalled.uncertain,
+          uploadId: 'aba',
+          replayUncertainFirst: !stalled.mayCorrect,
+          post:
+              ({
+                required String httpMethod,
+                required String path,
+                required Map<String, Object?> body,
+              }) async =>
+                  body['uploadId'].toString().startsWith('aba:1:') ? 409 : 200,
+        );
+      } on GatewayUploadException catch (error) {
+        resolved = error;
+        expect(error.mayCorrect, isTrue);
+        expect(error.confirmed, [named.first]);
+        expect(error.uncertain, isEmpty);
+        expect(error.pending, [repeated[1]]);
+        expect(error.unsent, [repeated.last]);
+      }
+      expect(resolved, isA<GatewayUploadException>());
+
+      Object? expired;
+      try {
+        await postGatewayBatches(
+          writes: stalled.pending,
+          unsent: stalled.unsent,
+          confirmed: stalled.confirmed,
+          uncertain: stalled.uncertain,
+          uploadId: 'aba',
+          replayUncertainFirst: !stalled.mayCorrect,
+          post: ({
+            required String httpMethod,
+            required String path,
+            required Map<String, Object?> body,
+          }) async => 401,
+        );
+      } on GatewayUploadException catch (error) {
+        expired = error;
+        expect(error.mayCorrect, isFalse);
+        expect(error.confirmed, stalled.confirmed);
+        expect(error.uncertain, stalled.uncertain);
+        expect(error.unsent, stalled.unsent);
+      }
+      expect(expired, isA<GatewayUploadException>());
 
       Object? dropped;
       try {
@@ -311,8 +382,9 @@ void main() {
         expect(error.status, 0);
         expect(error.mayCorrect, isFalse);
         expect(error.cause, isA<StateError>());
-        expect(error.committed, named.take(2));
-        expect(error.pending, [repeated.last]);
+        expect(error.confirmed, [named.first]);
+        expect(error.uncertain.single.body, named[1]);
+        expect(error.unsent, [repeated.last]);
       }
       expect(dropped, isA<GatewayUploadException>());
 

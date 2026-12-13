@@ -3,6 +3,9 @@
 
 CREATE ROLE powersync_role WITH LOGIN REPLICATION PASSWORD 'demo-only';
 CREATE ROLE refuge_app WITH LOGIN PASSWORD 'demo-only';
+-- Owns schema public and crud_upload_receipts. Not the app role, and not
+-- the replication role: either of those could drop the receipt table.
+CREATE ROLE refuge_admin NOLOGIN;
 
 CREATE DATABASE refuge_powersync OWNER refuge_app;
 CREATE DATABASE powersync_storage OWNER powersync_role;
@@ -12,7 +15,7 @@ GRANT CONNECT ON DATABASE powersync_storage TO powersync_role;
 
 \connect refuge_powersync
 
-CREATE TABLE sanctuary_spaces (
+CREATE TABLE public.sanctuary_spaces (
   id TEXT PRIMARY KEY,
   slug TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
@@ -21,26 +24,26 @@ CREATE TABLE sanctuary_spaces (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE sanctuary_reflections (
+CREATE TABLE public.sanctuary_reflections (
   id TEXT PRIMARY KEY,
-  space_id TEXT NOT NULL REFERENCES sanctuary_spaces (id),
+  space_id TEXT NOT NULL REFERENCES public.sanctuary_spaces (id),
   author_id TEXT NOT NULL,
   author_name TEXT NOT NULL,
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE sanctuary_comments (
+CREATE TABLE public.sanctuary_comments (
   id TEXT PRIMARY KEY,
-  reflection_id TEXT NOT NULL REFERENCES sanctuary_reflections (id),
-  parent_comment_id TEXT REFERENCES sanctuary_comments (id),
+  reflection_id TEXT NOT NULL REFERENCES public.sanctuary_reflections (id),
+  parent_comment_id TEXT REFERENCES public.sanctuary_comments (id),
   author_id TEXT NOT NULL,
   author_name TEXT NOT NULL,
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE direct_messages (
+CREATE TABLE public.direct_messages (
   id TEXT PRIMARY KEY,
   sender_id TEXT NOT NULL,
   recipient_id TEXT NOT NULL,
@@ -49,7 +52,7 @@ CREATE TABLE direct_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE app_users (
+CREATE TABLE public.app_users (
   id TEXT PRIMARY KEY,
   handle TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL,
@@ -60,40 +63,41 @@ CREATE TABLE app_users (
 -- Not published. POST /batch checks this table and does not create it.
 -- refuge_app may SELECT and INSERT only. UPDATE, DELETE, and TRUNCATE stay
 -- revoked, so a retry cannot erase a receipt and replay a committed upload.
-CREATE TABLE crud_upload_receipts (
+CREATE TABLE public.crud_upload_receipts (
   id TEXT PRIMARY KEY,
   subject TEXT NOT NULL,
   applied INTEGER NOT NULL
 );
 
 GRANT USAGE ON SCHEMA public TO powersync_role;
-GRANT SELECT ON sanctuary_spaces, sanctuary_reflections, sanctuary_comments, direct_messages
+GRANT SELECT ON public.sanctuary_spaces, public.sanctuary_reflections,
+  public.sanctuary_comments, public.direct_messages
   TO powersync_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_spaces TO refuge_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_reflections TO refuge_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_comments TO refuge_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON direct_messages TO refuge_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON app_users TO refuge_app;
-GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
-REVOKE UPDATE, DELETE, TRUNCATE ON crud_upload_receipts FROM refuge_app;
--- refuge_app owns the database. On PostgreSQL 15+ that role owns schema
--- public, so it could drop the schema and the receipt table with it.
--- The replication role owns both the table and the schema.
-ALTER TABLE crud_upload_receipts OWNER TO powersync_role;
-ALTER SCHEMA public OWNER TO powersync_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_spaces TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_reflections TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_comments TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.direct_messages TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_users TO refuge_app;
+GRANT SELECT, INSERT ON public.crud_upload_receipts TO refuge_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON public.crud_upload_receipts FROM refuge_app;
+-- refuge_app owns the database, so on PostgreSQL 15+ it owns schema public
+-- and could drop the receipts table with the schema. refuge_admin owns both.
+-- powersync_role only replicates.
+ALTER TABLE public.crud_upload_receipts OWNER TO refuge_admin;
+ALTER SCHEMA public OWNER TO refuge_admin;
 
 CREATE PUBLICATION powersync FOR TABLE
-  sanctuary_spaces,
-  sanctuary_reflections,
-  sanctuary_comments,
-  direct_messages;
+  public.sanctuary_spaces,
+  public.sanctuary_reflections,
+  public.sanctuary_comments,
+  public.direct_messages;
 
-INSERT INTO sanctuary_spaces (id, slug, title, description, sort_order)
+INSERT INTO public.sanctuary_spaces (id, slug, title, description, sort_order)
 VALUES
   ('space-notes', 'notes', 'Notes', 'A shared reading table', 0)
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO app_users (id, handle, display_name, password_hash, role_label)
+INSERT INTO public.app_users (id, handle, display_name, password_hash, role_label)
 VALUES
   (
     'maya',

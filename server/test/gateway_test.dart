@@ -31,9 +31,9 @@ void main() {
     expect(claims.subject, 'maya');
     expect(claims.audience, 'powersync');
     final parts = token.split('.');
-    final decodedPayload =
-        jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))))
-            as Map;
+    final decodedPayload = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    ) as Map;
     expect(decodedPayload['iat'], isA<int>());
     expect(
       decodedPayload['exp'] as int,
@@ -156,67 +156,61 @@ void main() {
     expect(plan.parameters['subject'], 'maya');
   });
 
-  test(
-    'malformed bearer token encoding throws JwtException while bad key fails loudly',
-    () {
-      const key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyE';
-      final token = signJwt(subject: 'maya', keyB64Url: key);
-      final parts = token.split('.');
-      expect(
-        () => verifyJwt(token: '${parts[0]}.${parts[1]}.!', keyB64Url: key),
-        throwsA(isA<JwtException>()),
-      );
-      expect(
-        () => verifyJwt(token: '${parts[0]}.!.${parts[2]}', keyB64Url: key),
-        throwsA(isA<JwtException>()),
-      );
-      expect(
-        () => verifyJwt(token: token, keyB64Url: '!'),
-        throwsFormatException,
-      );
-    },
-  );
+  test('malformed bearer token encoding throws JwtException while bad key fails loudly', () {
+    const key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyE';
+    final token = signJwt(subject: 'maya', keyB64Url: key);
+    final parts = token.split('.');
+    expect(
+      () => verifyJwt(token: '${parts[0]}.${parts[1]}.!', keyB64Url: key),
+      throwsA(isA<JwtException>()),
+    );
+    expect(
+      () => verifyJwt(token: '${parts[0]}.!.${parts[2]}', keyB64Url: key),
+      throwsA(isA<JwtException>()),
+    );
+    expect(
+      () => verifyJwt(token: token, keyB64Url: '!'),
+      throwsFormatException,
+    );
+  });
 
-  test(
-    'partial edits plan an UPDATE preserving omitted columns and checking ownership',
-    () {
-      expect(
-        isFullRow('sanctuary_reflections', const {'body': 'Edited'}),
-        isFalse,
-      );
-      expect(
-        isFullRow('sanctuary_reflections', const {
-          'space_id': 'space-notes',
-          'author_id': 'maya',
-          'author_name': 'Maya',
-          'body': 'Edited',
-        }),
-        isTrue,
-      );
-      final plan = planPatch(
+  test('partial edits plan an UPDATE preserving omitted columns and checking ownership', () {
+    expect(
+      isFullRow('sanctuary_reflections', const {'body': 'Edited'}),
+      isFalse,
+    );
+    expect(
+      isFullRow('sanctuary_reflections', const {
+        'space_id': 'space-notes',
+        'author_id': 'maya',
+        'author_name': 'Maya',
+        'body': 'Edited',
+      }),
+      isTrue,
+    );
+    final plan = planPatch(
+      table: 'sanctuary_reflections',
+      id: 'reflection-1',
+      subject: 'maya',
+      values: const {'body': 'Edited'},
+    );
+    expect(
+      plan.sql,
+      'UPDATE sanctuary_reflections SET body = @body WHERE id = @id AND sanctuary_reflections.author_id = @subject',
+    );
+    expect(plan.parameters, {
+      'id': 'reflection-1',
+      'subject': 'maya',
+      'body': 'Edited',
+    });
+    expect(
+      () => planPatch(
         table: 'sanctuary_reflections',
         id: 'reflection-1',
-        subject: 'maya',
-        values: const {'body': 'Edited'},
-      );
-      expect(
-        plan.sql,
-        'UPDATE sanctuary_reflections SET body = @body WHERE id = @id AND sanctuary_reflections.author_id = @subject',
-      );
-      expect(plan.parameters, {
-        'id': 'reflection-1',
-        'subject': 'maya',
-        'body': 'Edited',
-      });
-      expect(
-        () => planPatch(
-          table: 'sanctuary_reflections',
-          id: 'reflection-1',
-          subject: 'alex',
-          values: const {'author_id': 'maya', 'body': 'Edited'},
-        ),
-        throwsA(isA<OwnershipException>()),
-      );
-    },
-  );
+        subject: 'alex',
+        values: const {'author_id': 'maya', 'body': 'Edited'},
+      ),
+      throwsA(isA<OwnershipException>()),
+    );
+  });
 }

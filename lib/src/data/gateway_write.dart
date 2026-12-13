@@ -90,19 +90,38 @@ const gatewayBatchLimit = 50;
 /// Largest JSON body one `POST /batch` accepts. Matches the server limit.
 const gatewayBatchMaxBytes = 64 * 1024;
 
-/// A `POST /batch` stopped before later chunks were sent.
+/// One chunk whose body must be posted again unchanged.
+///
+/// [writes] are the operations in [body]. A later conclusive rejection can
+/// replan those writes. A confirmed chunk leaves [writes] empty.
+final class GatewayChunk {
+  /// Creates a replay chunk.
+  const GatewayChunk({required this.body, this.writes = const []});
+
+  /// The exact `POST /batch` body, including its upload id.
+  final Map<String, Object?> body;
+
+  /// Operations in [body]. Empty when the chunk already returned 200.
+  final List<GatewayWrite> writes;
+}
+
+/// A `POST /batch` stopped before every chunk was confirmed.
+///
+/// [confirmed] returned 200. [uncertain] were sent, but a 5xx status, a
+/// transport error, or an auth failure is not proof they were rolled back.
+/// Replay those bodies unchanged. [pending] may be replanned only when
+/// [mayCorrect] is true: the server conclusively rejected that chunk (400,
+/// 403, 409, 413, or 422). [unsent] were never posted. Pass
+/// `replayUncertainFirst: !mayCorrect` on the next call so a correction is
+/// posted before any uncertain chunk that follows it, and [unsent] stays last.
 final class GatewayUploadException implements Exception {
   /// Creates a failure for HTTP [status].
-  ///
-  /// [committed] are bodies a retry must post unchanged: chunks that returned
-  /// 200, and an in-flight body whose outcome is not a definite rejection.
-  /// [pending] may be replanned only when [mayCorrect] is true. A 4xx
-  /// rejection sets that flag. A 5xx status or a transport error does not:
-  /// the in-flight body stays in [committed] with its original id.
   const GatewayUploadException(
     this.status, {
-    this.committed = const [],
+    this.confirmed = const [],
+    this.uncertain = const [],
     this.pending = const [],
+    this.unsent = const [],
     this.mayCorrect = false,
     this.cause,
   });
@@ -110,14 +129,22 @@ final class GatewayUploadException implements Exception {
   /// Status from the chunk that failed. `0` means [post] threw.
   final int status;
 
-  /// Chunk bodies a retry posts unchanged, in order.
-  final List<Map<String, Object?>> committed;
+  /// Bodies that returned 200, in order.
+  final List<Map<String, Object?>> confirmed;
 
-  /// Writes still to plan. Includes the rejected chunk only when [mayCorrect].
+  /// Bodies to replay unchanged. Their outcome is still unknown.
+  final List<GatewayChunk> uncertain;
+
+  /// Writes to replan when [mayCorrect] is true. This is the rejected chunk
+  /// when an uncertain body is later rejected, and it is posted before
+  /// [uncertain] on the next call.
   final List<GatewayWrite> pending;
 
-  /// True when the server definitely rejected the chunk, so the caller may
-  /// change those writes. False when the chunk may already be stored.
+  /// Writes that were never sent. Posted after confirmed, uncertain, and
+  /// [pending].
+  final List<GatewayWrite> unsent;
+
+  /// True when the server conclusively rejected the chunk.
   final bool mayCorrect;
 
   /// Transport failure from the post, when [status] is `0`.
@@ -297,13 +324,14 @@ List<List<GatewayWrite>> _chunkWrites(
 /// unique id with the queued work. The server namespaces that id by the
 /// authenticated user. These tables have no tenant id.
 ///
-/// A non-200 response throws [GatewayUploadException]. Its committed bodies
-/// keep the ids the server already stored. Pass those bodies back as
-/// [committed], and pass only [GatewayUploadException.pending] (corrected
-/// if needed) as [writes]. Replanning the whole upload would mint a new id
-/// for a completed chunk and could overwrite a newer edit. A later upload
-/// passes a new [uploadId].
-/// An empty [writes] list posts nothing.
+/// A non-200 response throws [GatewayUploadException]. Pass [confirmed],
+/// [uncertain], and [unsent] back unchanged. Pass [pending] as [writes], and
+/// set [replayUncertainFirst] to `!mayCorrect`. A 401 or a transport error
+/// leaves an uncertain chunk uncertain. A conclusive rejection exposes that
+/// chunk's writes and keeps the confirmed prefix. Replanning a confirmed
+/// chunk would mint a new id and could overwrite a newer edit.
+/// An empty [writes] list posts nothing when [confirmed] and [uncertain] are
+/// also empty.
 ///
 /// Omitting [uploadId] is only valid for one request. The server then hashes
 /// the caller and the operations. A later identical body is the same upload:
@@ -319,62 +347,219 @@ Future<void> postGatewayBatches({
   })
   post,
   String? uploadId,
-  List<Map<String, Object?>> committed = const [],
+  List<Map<String, Object?>> confirmed = const [],
+  List<GatewayChunk> uncertain = const [],
+  List<GatewayWrite> unsent = const [],
+  bool replayUncertainFirst = true,
 }) async {
   final pending = writes.toList();
-  if (pending.isEmpty && committed.isEmpty) return;
-  final planned = pending.isEmpty
-      ? committed
-      : planGatewayBatches(pending, uploadId: uploadId, committed: committed);
-  final fresh = planned.skip(committed.length).toList();
+  final rest = unsent.toList();
+  if (pending.isEmpty &&
+      rest.isEmpty &&
+      confirmed.isEmpty &&
+      uncertain.isEmpty) {
+    return;
+  }
+  final accepted = await _replayConfirmed(
+    post,
+    confirmed: confirmed,
+    uncertain: uncertain,
+    pending: pending,
+    unsent: rest,
+  );
+  if (replayUncertainFirst) {
+    await _replayUncertain(
+      post,
+      accepted: accepted,
+      uncertain: uncertain,
+      pending: pending,
+      unsent: rest,
+    );
+    await _postFresh(
+      post,
+      uploadId: uploadId,
+      accepted: accepted,
+      pending: pending,
+      start: accepted.length,
+    );
+  } else {
+    await _postFresh(
+      post,
+      uploadId: uploadId,
+      accepted: accepted,
+      pending: pending,
+      start: accepted.length,
+      trailing: uncertain,
+      unsent: rest,
+    );
+    await _replayUncertain(
+      post,
+      accepted: accepted,
+      uncertain: uncertain,
+      pending: const [],
+      unsent: rest,
+    );
+  }
+  await _postFresh(
+    post,
+    uploadId: uploadId,
+    accepted: accepted,
+    pending: rest,
+    start: accepted.length,
+  );
+}
+
+Future<List<Map<String, Object?>>> _replayConfirmed(
+  Future<int> Function({
+    required String httpMethod,
+    required String path,
+    required Map<String, Object?> body,
+  })
+  post, {
+  required List<Map<String, Object?>> confirmed,
+  required List<GatewayChunk> uncertain,
+  required List<GatewayWrite> pending,
+  required List<GatewayWrite> unsent,
+}) async {
   final accepted = <Map<String, Object?>>[];
-  for (final body in committed) {
+  for (final body in confirmed) {
     final int status;
     try {
       status = await _postChunk(post, body);
     } on Object catch (error) {
       throw GatewayUploadException(
         0,
-        committed: committed,
+        confirmed: confirmed,
+        uncertain: uncertain,
         pending: pending,
+        unsent: unsent,
         cause: error,
       );
     }
     if (status != 200) {
       throw GatewayUploadException(
         status,
-        committed: committed,
+        confirmed: confirmed,
+        uncertain: uncertain,
         pending: pending,
-        mayCorrect: false,
+        unsent: unsent,
       );
     }
     accepted.add(body);
   }
+  return accepted;
+}
+
+Future<void> _replayUncertain(
+  Future<int> Function({
+    required String httpMethod,
+    required String path,
+    required Map<String, Object?> body,
+  })
+  post, {
+  required List<Map<String, Object?>> accepted,
+  required List<GatewayChunk> uncertain,
+  required List<GatewayWrite> pending,
+  required List<GatewayWrite> unsent,
+}) async {
+  for (var index = 0; index < uncertain.length; index++) {
+    final chunk = uncertain[index];
+    final int status;
+    try {
+      status = await _postChunk(post, chunk.body);
+    } on Object catch (error) {
+      throw GatewayUploadException(
+        0,
+        confirmed: accepted,
+        uncertain: uncertain.skip(index).toList(),
+        pending: pending,
+        unsent: unsent,
+        cause: error,
+      );
+    }
+    if (status == 200) {
+      accepted.add(chunk.body);
+      continue;
+    }
+    final later = uncertain.skip(index + 1).toList();
+    if (_conclusiveRejection(status)) {
+      throw GatewayUploadException(
+        status,
+        confirmed: [...accepted],
+        uncertain: later,
+        pending: later.isEmpty ? [...chunk.writes, ...pending] : chunk.writes,
+        unsent: later.isEmpty ? unsent : [...pending, ...unsent],
+        mayCorrect: true,
+      );
+    }
+    throw GatewayUploadException(
+      status,
+      confirmed: [...accepted],
+      uncertain: uncertain.skip(index).toList(),
+      pending: pending,
+      unsent: unsent,
+    );
+  }
+}
+
+Future<void> _postFresh(
+  Future<int> Function({
+    required String httpMethod,
+    required String path,
+    required Map<String, Object?> body,
+  })
+  post, {
+  required String? uploadId,
+  required List<Map<String, Object?>> accepted,
+  required List<GatewayWrite> pending,
+  required int start,
+  List<GatewayChunk> trailing = const [],
+  List<GatewayWrite> unsent = const [],
+}) async {
+  if (pending.isEmpty) return;
+  final groups = _chunkWrites(pending, uploadId: uploadId, startIndex: start);
+  final planned = planGatewayBatches(
+    pending,
+    uploadId: uploadId,
+    committed: accepted,
+  );
+  final fresh = planned.skip(accepted.length).toList();
   var offset = 0;
-  for (final body in fresh) {
-    final count = (body['crud']! as List).length;
+  for (var index = 0; index < groups.length; index++) {
+    final group = groups[index];
+    final body = fresh[index];
     final int status;
     try {
       status = await _postChunk(post, body);
     } on Object catch (error) {
       throw GatewayUploadException(
         0,
-        committed: [...accepted, body],
-        pending: pending.skip(offset + count).toList(),
+        confirmed: [...accepted],
+        uncertain: [
+          GatewayChunk(body: body, writes: group),
+          ...trailing,
+        ],
+        unsent: [...pending.skip(offset + group.length), ...unsent],
         cause: error,
       );
     }
     if (status != 200) {
-      final correct = _definiteRejection(status);
+      final correct = _conclusiveRejection(status);
       throw GatewayUploadException(
         status,
-        committed: correct ? accepted : [...accepted, body],
-        pending: pending.skip(correct ? offset : offset + count).toList(),
+        confirmed: [...accepted],
+        uncertain: correct
+            ? trailing
+            : [GatewayChunk(body: body, writes: group), ...trailing],
+        pending: correct ? group : const [],
+        unsent: correct
+            ? [...pending.skip(offset + group.length), ...unsent]
+            : unsent,
         mayCorrect: correct,
       );
     }
     accepted.add(body);
-    offset += count;
+    offset += group.length;
   }
 }
 
@@ -388,7 +573,16 @@ Future<int> _postChunk(
   Map<String, Object?> body,
 ) => post(httpMethod: 'POST', path: '/batch', body: body);
 
-bool _definiteRejection(int status) => status >= 400 && status < 500;
+/// A response that will not change if the same body is sent again.
+///
+/// 401 and 408 are not in this set. An expired token or a timeout does not
+/// prove the chunk was rolled back.
+bool _conclusiveRejection(int status) =>
+    status == 400 ||
+    status == 403 ||
+    status == 409 ||
+    status == 413 ||
+    status == 422;
 
 Map<String, Object?> _batchBody(
   List<GatewayWrite> writes, {

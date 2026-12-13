@@ -7,9 +7,8 @@ const _reflectionId = 'reflection-roundtrip';
 const _dmId = 'dm-roundtrip';
 
 Future<void> main() async {
-  final feature = await File(
-    'features/powersync_roundtrip.feature',
-  ).readAsString();
+  final feature = await File('features/powersync_roundtrip.feature')
+      .readAsString();
   const required = [
     'Maya writes a reflection',
     'the same id is written again',

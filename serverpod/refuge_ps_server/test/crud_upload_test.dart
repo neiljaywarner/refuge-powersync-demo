@@ -95,8 +95,8 @@ void main() {
     );
     expect(
       plan.sql,
-      'UPDATE sanctuary_reflections SET body = @body '
-      'WHERE id = @id AND sanctuary_reflections.author_id = @subject',
+      'UPDATE public.sanctuary_reflections SET body = @body '
+      'WHERE id = @id AND public.sanctuary_reflections.author_id = @subject',
     );
     expect(plan.parameters, {
       'id': 'reflection-1',
@@ -110,29 +110,45 @@ void main() {
     );
     expect(
       deletion.sql,
-      'DELETE FROM direct_messages WHERE id = @id AND sender_id = @subject',
+      'DELETE FROM public.direct_messages WHERE id = @id AND sender_id = @subject',
     );
     expect(
       planDelete(table: 'sanctuary_spaces', id: 'space-1', subject: 'maya').sql,
-      'DELETE FROM sanctuary_spaces WHERE id = @id',
+      'DELETE FROM public.sanctuary_spaces WHERE id = @id',
     );
   });
 
   test('the additive schema creates the four tables and drops nothing', () {
     final sql = loadSanctuarySchema().toLowerCase();
-    expect(sql, contains('create table if not exists sanctuary_spaces'));
-    expect(sql, contains('create table if not exists sanctuary_reflections'));
-    expect(sql, contains('create table if not exists sanctuary_comments'));
-    expect(sql, contains('create table if not exists direct_messages'));
-    expect(sql, contains('create table if not exists crud_upload_receipts'));
+    expect(sql, contains('create table if not exists public.sanctuary_spaces'));
     expect(
       sql,
-      contains('grant select, insert, update, delete on sanctuary_spaces'),
+      contains('create table if not exists public.sanctuary_reflections'),
     );
-    expect(sql, contains('grant select, insert on crud_upload_receipts'));
     expect(
       sql,
-      contains('revoke update, delete, truncate on crud_upload_receipts'),
+      contains('create table if not exists public.sanctuary_comments'),
+    );
+    expect(sql, contains('create table if not exists public.direct_messages'));
+    expect(
+      sql,
+      contains('create table if not exists public.crud_upload_receipts'),
+    );
+    expect(
+      sql,
+      contains(
+        'grant select, insert, update, delete on public.sanctuary_spaces',
+      ),
+    );
+    expect(
+      sql,
+      contains('grant select, insert on public.crud_upload_receipts'),
+    );
+    expect(
+      sql,
+      contains(
+        'revoke update, delete, truncate on public.crud_upload_receipts',
+      ),
     );
     expect(
       sql,
@@ -145,13 +161,20 @@ void main() {
     expect(sql, contains('pg_publication_namespace'));
     expect(
       sql,
-      contains('alter table crud_upload_receipts owner to powersync_role'),
+      contains(
+        'alter table public.crud_upload_receipts owner to refuge_admin',
+      ),
     );
+    expect(sql, contains('to_regclass'));
+    expect(sql, contains('powersync already publishes crud_upload_receipts'));
     final receipts = sql.indexOf(
-      'create table if not exists crud_upload_receipts',
+      'create table if not exists public.crud_upload_receipts',
     );
     expect(sql.indexOf('puballtables'), lessThan(receipts));
-    expect(sql, contains('grant select on direct_messages to powersync_role'));
+    expect(
+      sql,
+      contains('grant select on public.direct_messages to powersync_role'),
+    );
     expect(sql, isNot(contains('drop table')));
     expect(sql, isNot(contains('app_users')));
   });
@@ -285,6 +308,34 @@ void main() {
         now: _now,
       ).subject,
       'maya',
+    );
+    expect(
+      verifyPowerSyncBearer(
+        token: _signedToken(
+          header: _hs256Header,
+          payload: {
+            ...claims,
+            'aud': <String>['powersync'],
+          },
+        ),
+        keyB64Url: _key,
+        now: _now,
+      ).subject,
+      'maya',
+    );
+    expect(
+      () => verifyPowerSyncBearer(
+        token: _signedToken(
+          header: _hs256Header,
+          payload: {
+            ...claims,
+            'aud': <String>['other'],
+          },
+        ),
+        keyB64Url: _key,
+        now: _now,
+      ),
+      throwsA(isA<JwtException>()),
     );
   });
 
@@ -605,6 +656,14 @@ void main() {
       }),
     );
     expect(route.databaseTarget!.database, 'refuge_powersync');
+    expect(
+      crudDatabaseTarget(const {
+        'DATABASE_HOST': 'db.example',
+        'DATABASE_PASSWORD': 'secret',
+        'DATABASE_NAME': 'refuge_ps',
+      }).database,
+      'refuge_powersync',
+    );
   });
 
   test('a missing or bad bearer token is 401 and runs no sql', () async {
@@ -645,12 +704,70 @@ void main() {
         expect(result.status, 200);
         return sql.calls
             .firstWhere(
-              (call) => call.sql.startsWith('INSERT INTO crud_upload_receipts'),
+              (call) => call.sql.startsWith(
+                'INSERT INTO public.crud_upload_receipts',
+              ),
             )
             .id!;
       }
 
       expect(await receipt('maya\n', 'x'), isNot(await receipt('maya', '\nx')));
+    },
+  );
+
+  test(
+    'nested opData key order does not change the fallback receipt',
+    () async {
+      Future<String> receipt(Map<String, Object?> meta) async {
+        final sql = _TraceSql();
+        final result = await applyBatch(
+          database: sql,
+          authorization: 'Bearer ${tokenFor('maya')}',
+          rawBody: jsonEncode({
+            'crud': [
+              _put('sanctuary_spaces', 'space-1', {
+                ..._space(),
+                'meta': meta,
+              }),
+            ],
+          }),
+          jwtKeyB64Url: _key,
+          now: _now,
+        );
+        expect(result.status, 200);
+        return sql.calls
+            .firstWhere(
+              (call) => call.sql.startsWith(
+                'INSERT INTO public.crud_upload_receipts',
+              ),
+            )
+            .id!;
+      }
+
+      final forward = await receipt({
+        'b': 1,
+        'a': [
+          2,
+          {'z': 1, 'y': 0},
+        ],
+      });
+      final backward = await receipt({
+        'a': [
+          2,
+          {'y': 0, 'z': 1},
+        ],
+        'b': 1,
+      });
+      final reordered = await receipt({
+        'a': [
+          2,
+          {'y': 0, 'z': 1},
+        ],
+        'b': 1,
+        'extra': ['q', 'p'],
+      });
+      expect(forward, backward);
+      expect(forward, isNot(reordered));
     },
   );
 
@@ -888,8 +1005,9 @@ void main() {
         (call) => call.sql.contains('pg_advisory_xact_lock'),
       );
       final saved = database.calls.indexWhere(
-        (call) =>
-            call.sql.startsWith('SELECT applied FROM crud_upload_receipts'),
+        (call) => call.sql.startsWith(
+          'SELECT applied FROM public.crud_upload_receipts',
+        ),
       );
       final updates = database.calls.indexWhere(
         (call) => call.sql.startsWith('UPDATE'),
@@ -2322,7 +2440,7 @@ final class _GateSql implements CrudSql {
 
   @override
   Future<int> execute(String sql, Map<String, Object?> parameters) async {
-    if (sql.startsWith('INSERT INTO crud_upload_receipts')) {
+    if (sql.startsWith('INSERT INTO public.crud_upload_receipts')) {
       gate.applied = parameters['applied'] as int;
       return 1;
     }
@@ -2401,7 +2519,7 @@ final class _SchemaProbe implements CrudSql {
   ) async {
     probes += 1;
     final table = sql.split(' ').elementAtOrNull(3);
-    if (table != null && table == missing) {
+    if (table != null && table == 'public.$missing') {
       throw DatabaseQueryException('relation does not exist', code: '42P01');
     }
     return const [];
@@ -2462,7 +2580,9 @@ final class _AbortingUniqueSql implements CrudSql {
         detail: 'Key (id)=(space-1) already exists.',
       );
     }
-    if (sql.startsWith('INSERT INTO crud_upload_receipts')) receipt = true;
+    if (sql.startsWith('INSERT INTO public.crud_upload_receipts')) {
+      receipt = true;
+    }
     return 0;
   }
 

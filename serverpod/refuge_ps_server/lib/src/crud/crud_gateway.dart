@@ -412,10 +412,11 @@ CrudPlan planUpsert({
     parameters[column] = values[column];
     updates.add('$column = EXCLUDED.$column');
   }
-  final ownerGuard = owner == null ? '' : ' WHERE $table.$owner = @subject';
+  final relation = _public(table);
+  final ownerGuard = owner == null ? '' : ' WHERE $relation.$owner = @subject';
   final sql =
       '''
-INSERT INTO $table (id, ${names.join(', ')})
+INSERT INTO $relation (id, ${names.join(', ')})
 VALUES (@id, ${holders.join(', ')})
 ON CONFLICT (id) DO UPDATE SET ${updates.join(', ')}$ownerGuard
 ''';
@@ -444,9 +445,10 @@ CrudPlan planPatch({
     sets.add('$column = @$column');
   }
   if (sets.isEmpty) throw ArgumentError('no fields to update');
-  final ownerGuard = owner == null ? '' : ' AND $table.$owner = @subject';
+  final relation = _public(table);
+  final ownerGuard = owner == null ? '' : ' AND $relation.$owner = @subject';
   return CrudPlan(
-    'UPDATE $table SET ${sets.join(', ')} WHERE id = @id$ownerGuard',
+    'UPDATE $relation SET ${sets.join(', ')} WHERE id = @id$ownerGuard',
     parameters,
   );
 }
@@ -458,16 +460,19 @@ CrudPlan planDelete({
   required String subject,
 }) {
   final owner = ownerColumn(table);
+  final relation = _public(table);
   final parameters = <String, Object?>{'id': id};
   if (owner == null) {
-    return CrudPlan('DELETE FROM $table WHERE id = @id', parameters);
+    return CrudPlan('DELETE FROM $relation WHERE id = @id', parameters);
   }
   parameters['subject'] = subject;
   return CrudPlan(
-    'DELETE FROM $table WHERE id = @id AND $owner = @subject',
+    'DELETE FROM $relation WHERE id = @id AND $owner = @subject',
     parameters,
   );
 }
+
+String _public(String table) => 'public.$table';
 
 /// Additive sanctuary DDL compiled into the server. CRUD does not read `sql/`
 /// from the working directory or the runtime image.
@@ -476,15 +481,19 @@ const _sanctuaryCrudSql = r'''
 -- Safe to run more than once. Run this as a role that owns the tables and,
 -- when the powersync publication exists, owns that publication too.
 -- ALTER PUBLICATION ADD TABLE requires both. refuge_app cannot run this.
+-- Create NOLOGIN role refuge_admin first when refuge_app or powersync_role
+-- owns schema public or crud_upload_receipts. That role owns the schema and
+-- the receipts table. The replication role does not.
 -- POST /batch only checks these tables. A fresh database can use
 -- infra/postgres/01-init.sql instead. This script grants refuge_app the same
 -- row access as that initializer, keeps receipts append-only, and, when the
 -- powersync publication is already present, adds any public sanctuary table
 -- that is not a member. Receipts stay out of the publication. A FOR ALL
--- TABLES publication is refused before receipts are created, because that
--- publication would publish them.
+-- TABLES publication, a schema publication, and an existing receipt member
+-- are refused before receipts are created, because any of those would
+-- publish them.
 
-CREATE TABLE IF NOT EXISTS sanctuary_spaces (
+CREATE TABLE IF NOT EXISTS public.sanctuary_spaces (
   id TEXT PRIMARY KEY,
   slug TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
@@ -493,26 +502,26 @@ CREATE TABLE IF NOT EXISTS sanctuary_spaces (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS sanctuary_reflections (
+CREATE TABLE IF NOT EXISTS public.sanctuary_reflections (
   id TEXT PRIMARY KEY,
-  space_id TEXT NOT NULL REFERENCES sanctuary_spaces (id),
+  space_id TEXT NOT NULL REFERENCES public.sanctuary_spaces (id),
   author_id TEXT NOT NULL,
   author_name TEXT NOT NULL,
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS sanctuary_comments (
+CREATE TABLE IF NOT EXISTS public.sanctuary_comments (
   id TEXT PRIMARY KEY,
-  reflection_id TEXT NOT NULL REFERENCES sanctuary_reflections (id),
-  parent_comment_id TEXT REFERENCES sanctuary_comments (id),
+  reflection_id TEXT NOT NULL REFERENCES public.sanctuary_reflections (id),
+  parent_comment_id TEXT REFERENCES public.sanctuary_comments (id),
   author_id TEXT NOT NULL,
   author_name TEXT NOT NULL,
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS direct_messages (
+CREATE TABLE IF NOT EXISTS public.direct_messages (
   id TEXT PRIMARY KEY,
   sender_id TEXT NOT NULL,
   recipient_id TEXT NOT NULL,
@@ -546,10 +555,21 @@ BEGIN
     RAISE EXCEPTION
       'powersync publishes schema public and would publish crud_upload_receipts';
   END IF;
+  IF to_regclass('public.crud_upload_receipts') IS NOT NULL AND EXISTS (
+    SELECT 1
+    FROM pg_publication_rel
+    JOIN pg_publication
+      ON pg_publication.oid = pg_publication_rel.prpubid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_publication_rel.prrelid = to_regclass('public.crud_upload_receipts')
+  ) THEN
+    RAISE EXCEPTION
+      'powersync already publishes crud_upload_receipts';
+  END IF;
 END
 $$;
 
-CREATE TABLE IF NOT EXISTS crud_upload_receipts (
+CREATE TABLE IF NOT EXISTS public.crud_upload_receipts (
   id TEXT PRIMARY KEY,
   subject TEXT NOT NULL,
   applied INTEGER NOT NULL
@@ -557,23 +577,51 @@ CREATE TABLE IF NOT EXISTS crud_upload_receipts (
 
 -- refuge_app can change sanctuary rows. Receipts stay append-only: no
 -- UPDATE, DELETE, or TRUNCATE, so a retry cannot erase a completed upload.
-GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_spaces TO refuge_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_reflections TO refuge_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_comments TO refuge_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON direct_messages TO refuge_app;
-GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
-REVOKE UPDATE, DELETE, TRUNCATE ON crud_upload_receipts FROM refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_spaces TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_reflections TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_comments TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.direct_messages TO refuge_app;
+GRANT SELECT, INSERT ON public.crud_upload_receipts TO refuge_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON public.crud_upload_receipts FROM refuge_app;
 
 -- Replication grants and publication membership apply only when that role or
 -- publication already exists, so a scratch database can still create tables.
 DO $$
 BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'refuge_admin') THEN
+    ALTER TABLE public.crud_upload_receipts OWNER TO refuge_admin;
+    IF EXISTS (
+      SELECT 1
+      FROM pg_namespace
+      JOIN pg_roles ON pg_roles.oid = pg_namespace.nspowner
+      WHERE pg_namespace.nspname = 'public'
+        AND pg_roles.rolname IN ('refuge_app', 'powersync_role')
+    ) THEN
+      ALTER SCHEMA public OWNER TO refuge_admin;
+    END IF;
+  ELSIF EXISTS (
+    SELECT 1
+    FROM pg_class
+    JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
+    JOIN pg_roles ON pg_roles.oid = pg_class.relowner
+    WHERE pg_namespace.nspname = 'public'
+      AND pg_class.relname = 'crud_upload_receipts'
+      AND pg_roles.rolname IN ('refuge_app', 'powersync_role')
+  ) OR EXISTS (
+    SELECT 1
+    FROM pg_namespace
+    JOIN pg_roles ON pg_roles.oid = pg_namespace.nspowner
+    WHERE pg_namespace.nspname = 'public'
+      AND pg_roles.rolname IN ('refuge_app', 'powersync_role')
+  ) THEN
+    RAISE EXCEPTION
+      'create NOLOGIN role refuge_admin before this script';
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync_role') THEN
-    ALTER TABLE crud_upload_receipts OWNER TO powersync_role;
-    GRANT SELECT ON sanctuary_spaces TO powersync_role;
-    GRANT SELECT ON sanctuary_reflections TO powersync_role;
-    GRANT SELECT ON sanctuary_comments TO powersync_role;
-    GRANT SELECT ON direct_messages TO powersync_role;
+    GRANT SELECT ON public.sanctuary_spaces TO powersync_role;
+    GRANT SELECT ON public.sanctuary_reflections TO powersync_role;
+    GRANT SELECT ON public.sanctuary_comments TO powersync_role;
+    GRANT SELECT ON public.direct_messages TO powersync_role;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'powersync') THEN
     RETURN;
@@ -646,7 +694,7 @@ Future<void> verifySanctuaryTables(CrudSql database) {
 Future<void> _probeSanctuaryTables(CrudSql database) async {
   for (final table in _sanctuaryTables) {
     try {
-      await database.query('SELECT 1 FROM $table LIMIT 0', const {});
+      await database.query('SELECT 1 FROM ${_public(table)} LIMIT 0', const {});
     } on DatabaseQueryException catch (error) {
       if (!_schemaUnavailable(error.code)) rethrow;
       throw StateError(_schemaMessage(table));
@@ -723,6 +771,7 @@ Future<String> readCrudBody(
   final builder = BytesBuilder(copy: false);
   final iterator = StreamIterator(chunks);
   final watch = Stopwatch()..start();
+  Object? failure;
   try {
     while (true) {
       final left = timeout - watch.elapsed;
@@ -738,8 +787,12 @@ Future<String> readCrudBody(
       }
       builder.add(chunk);
     }
+  } catch (error) {
+    failure = error;
+    unawaited(iterator.cancel());
+    rethrow;
   } finally {
-    await iterator.cancel();
+    if (failure == null) await iterator.cancel();
   }
   return utf8.decode(builder.takeBytes());
 }
@@ -1067,7 +1120,7 @@ Future<bool> _slugOwnedByOtherId(
 ) async {
   if (table != 'sanctuary_spaces' || !values.containsKey('slug')) return false;
   final rows = await database.query(
-    'SELECT id FROM sanctuary_spaces WHERE slug = @slug',
+    'SELECT id FROM public.sanctuary_spaces WHERE slug = @slug',
     {'slug': values['slug']},
   );
   return rows.any((row) => row.first != id);
@@ -1126,7 +1179,8 @@ Future<_LockedRow> _lockedRow(
     return const _LockedRow(exists: false, owner: null, matches: false);
   }
   final rows = await database.query(
-    'SELECT ${selected.join(', ')} FROM $table WHERE id = @id FOR UPDATE',
+    'SELECT ${selected.join(', ')} FROM ${_public(table)} '
+    'WHERE id = @id FOR UPDATE',
     {'id': id},
   );
   if (rows.length != 1) {
@@ -1169,7 +1223,7 @@ Future<int> _applyClaimed(
           total += result.body['applied']! as int;
         }
         await tx.execute(
-          'INSERT INTO crud_upload_receipts (id, subject, applied) '
+          'INSERT INTO public.crud_upload_receipts (id, subject, applied) '
           'VALUES (@id, @subject, @applied)',
           {'id': receiptId, 'subject': subject, 'applied': total},
         );
@@ -1211,7 +1265,7 @@ Future<void> _lockBatchRows(
     });
   for (final (table, id) in unique) {
     await database.query(
-      'SELECT id FROM $table WHERE id = @id FOR UPDATE',
+      'SELECT id FROM ${_public(table)} WHERE id = @id FOR UPDATE',
       {'id': id},
     );
   }
@@ -1244,14 +1298,29 @@ String _receiptDigest(Object? parts) =>
     sha256.convert(utf8.encode(jsonEncode(parts))).toString();
 
 Map<String, Object?>? _canonicalOpData(Map<String, Object?>? data) {
-  if (data == null) return null;
-  final keys = data.keys.toList()..sort();
-  return {for (final key in keys) key: data[key]};
+  final canonical = _canonicalValue(data);
+  if (canonical is! Map) return null;
+  return {
+    for (final entry in canonical.entries) '${entry.key}': entry.value,
+  };
+}
+
+/// Map keys are sorted at every level. List order stays, so two retries of
+/// the same edit share a receipt even when object key order differs.
+Object? _canonicalValue(Object? value) {
+  if (value is Map) {
+    final keys = [for (final key in value.keys) '$key']..sort();
+    return {for (final key in keys) key: _canonicalValue(value[key])};
+  }
+  if (value is List) {
+    return [for (final item in value) _canonicalValue(item)];
+  }
+  return value;
 }
 
 Future<int?> _savedUpload(CrudSql database, String id, String subject) async {
   final rows = await database.query(
-    'SELECT applied FROM crud_upload_receipts '
+    'SELECT applied FROM public.crud_upload_receipts '
     'WHERE id = @id AND subject = @subject',
     {'id': id, 'subject': subject},
   );
@@ -1290,7 +1359,7 @@ Future<({bool exists, String? owner})> _rowState(
   final column = ownerColumn(table);
   final selected = column ?? 'id';
   final rows = await database.query(
-    'SELECT $selected FROM $table WHERE id = @id',
+    'SELECT $selected FROM ${_public(table)} WHERE id = @id',
     {'id': id},
   );
   if (rows.isEmpty) return (exists: false, owner: null);
