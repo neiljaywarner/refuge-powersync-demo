@@ -554,6 +554,38 @@ void main() {
     expect(loads, 1);
   });
 
+  test('a failed unknown-key refresh does not start the cooldown', () async {
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) {
+          return SecureTokenCertificates(
+            byKid: {'old-key': certificate},
+            expiresAt: now.add(const .new(hours: 1)),
+          );
+        }
+        if (loads == 2) {
+          throw const CertificateFetchException('certificate fetch failed');
+        }
+        return SecureTokenCertificates(
+          byKid: {'old-key': certificate, 'rotated-key': certificate},
+          expiresAt: now.add(const .new(hours: 1)),
+        );
+      },
+    );
+    final rotated = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+    });
+    expect((await exchange.exchange(rotated)).status, 503);
+    expect(loads, 2);
+    expect((await exchange.exchange(rotated)).status, 200);
+    expect(loads, 3);
+  });
+
   test('a failed certificate load can be retried', () async {
     var loads = 0;
     final exchange = PowerSyncTokenExchange(

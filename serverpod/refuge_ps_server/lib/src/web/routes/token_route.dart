@@ -16,8 +16,9 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 /// certificate load. A successful document is cached until
 /// [SecureTokenCertificates.expiresAt]. Concurrent exchanges share one
 /// in-flight load. An unknown `kid` reloads at most once per
-/// [unknownKidRefreshCooldown], measured after that load. A request that
-/// arrives during the reload waits for it. Other rejections do not reload.
+/// [unknownKidRefreshCooldown], measured after a successful reload. A
+/// request that arrives during the reload waits for it. A failed reload
+/// does not start the cooldown. Other rejections do not reload.
 class PowerSyncTokenExchange {
   /// Creates an exchange. [clock] defaults to the current time.
   PowerSyncTokenExchange({
@@ -75,11 +76,10 @@ class PowerSyncTokenExchange {
         final refreshed = await pending;
         return _issue(rawBody, refreshed.byKid);
       }
-      // After the load, so a slow fetch does not shrink the cooldown.
-      final now = _clock().toUtc();
-      if (!_unknownKidRefreshDue(now)) return result;
-      _unknownKidRefreshAt = now.add(unknownKidRefreshCooldown);
+      // After the initial load, so a slow fetch does not shrink the interval.
+      if (!_unknownKidRefreshDue(_clock().toUtc())) return result;
       final refreshed = await _load(refresh: true);
+      _unknownKidRefreshAt = _clock().toUtc().add(unknownKidRefreshCooldown);
       return _issue(rawBody, refreshed.byKid);
     } on CertificateFetchException {
       return const TokenHttpResult(503, {'error': 'certificate fetch failed'});
