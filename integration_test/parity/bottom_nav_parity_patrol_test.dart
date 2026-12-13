@@ -1,3 +1,4 @@
+import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
 import 'package:refuge_powersync_demo/main.dart' as app;
 import 'package:refuge_testing/refuge_testing.dart';
