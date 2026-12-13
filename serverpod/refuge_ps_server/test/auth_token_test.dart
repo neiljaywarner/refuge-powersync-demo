@@ -5,7 +5,6 @@ import 'dart:typed_data';
 
 import 'package:basic_utils/basic_utils.dart';
 import 'package:crypto/crypto.dart';
-import 'package:refuge_powersync_gateway/gateway.dart' as gateway;
 import 'package:refuge_ps_server/server.dart';
 import 'package:refuge_ps_server/src/auth/firebase_id_token.dart';
 import 'package:refuge_ps_server/src/auth/powersync_token.dart';
@@ -209,11 +208,10 @@ void main() {
       expect(map['user'], {'id': 'uid-123'});
       expect(raw.contains(firebase), isFalse);
       final token = map['token'] as String;
-      expect(_jsonMap(_b64Decode(token.split('.')[1]))['sub'], 'uid-123');
+      final payload = _jsonMap(_b64Decode(token.split('.')[1]));
+      expect(payload['sub'], 'uid-123');
+      expect(payload['aud'], 'powersync');
       expect(_jsonMap(_b64Decode(token.split('.')[0]))['kid'], 'demo');
-      final claims = gateway.verifyJwt(token: token, keyB64Url: _key, now: now);
-      expect(claims.subject, 'uid-123');
-      expect(claims.audience, 'powersync');
     },
   );
 

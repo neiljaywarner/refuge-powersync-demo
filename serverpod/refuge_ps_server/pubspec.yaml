@@ -16,8 +16,6 @@ dependencies:
 
 dev_dependencies:
   lints: '>=3.0.0 <7.0.0'
-  refuge_powersync_gateway:
-    path: ../../server
   serverpod_test: 4.2.0
   test: ^1.25.5
 
