@@ -45,13 +45,24 @@ class CertificateFetchException implements Exception {
 /// Google's x509 certificates and the time they should be reloaded.
 class SecureTokenCertificates {
   /// Creates a certificate set. [expiresAt] is when the cache is stale.
-  const SecureTokenCertificates({required this.byKid, required this.expiresAt});
+  ///
+  /// [singleUse] is set only for an explicit `max-age=0` document. A
+  /// positive lifetime that runs out while the body is read is not
+  /// single-use.
+  const SecureTokenCertificates({
+    required this.byKid,
+    required this.expiresAt,
+    this.singleUse = false,
+  });
 
   /// `kid` to certificate PEM.
   final Map<String, String> byKid;
 
   /// Exclusive end of the cache window, from the response `max-age`.
   final DateTime expiresAt;
+
+  /// The fetching request may use this document once and must not cache it.
+  final bool singleUse;
 }
 
 /// Checks a Firebase ID token with an injected certificate set and clock.
@@ -234,11 +245,13 @@ class _CertificateRead {
     }
     if (_cancelled) throw _cancelledFetch;
     if (response.statusCode != 200) throw _cancelledFetch;
+    final fields = response.headers[HttpHeaders.cacheControlHeader] ?? const [];
     return SecureTokenCertificates(
       byKid: _certificateMap(
         _decodeCertificates(utf8.decode(bytes.takeBytes())),
       ),
       expiresAt: expiresAt,
+      singleUse: _explicitZeroMaxAge(fields),
     );
   }
 
@@ -294,6 +307,9 @@ int? _maxAgeSeconds(List<String> fields) {
   }
   return seconds;
 }
+
+/// Explicit `max-age=0`, including a quoted zero. An absent directive is not.
+bool _explicitZeroMaxAge(List<String> fields) => _maxAgeSeconds(fields) == 0;
 
 /// `max-age=5` and `max-age="5"` are the same decimal.
 int? _maxAgeArgument(String raw) {

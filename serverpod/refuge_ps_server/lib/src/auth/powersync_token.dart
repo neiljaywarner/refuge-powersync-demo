@@ -19,7 +19,9 @@ class TokenHttpResult {
 ///
 /// The header `kid` is `demo` and `aud` is `powersync`. [keyB64Url] is the
 /// raw key material in `PS_JWK_K`, not a JSON web key document. HS256
-/// requires at least 32 decoded bytes.
+/// requires at least 32 decoded bytes. `infra/powersync/service.yaml`
+/// checks that same audience, `kid`, and key. The subject is the Firebase
+/// uid copied below.
 ///
 /// This route accepts a Firebase ID token only. The gateway password login
 /// stays on the gateway until a later removal (ADR 0006) and signs

@@ -23,14 +23,14 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 /// A body that stops arriving is cut off after [bodyTimeout].
 ///
 /// A document is cached only while [SecureTokenCertificates.expiresAt] is
-/// still ahead of the clock. The request that fetched a `max-age=0`
-/// document may use it once. That result clears the previous cache, so a
-/// superseded key cannot keep minting. Later requests do not see it. A
-/// waiter that receives a document whose freshness already ended starts
-/// one reload.
-/// That reload's waiter gets 503 when the result is stale and no fresh
-/// cache remains. The fast path returns a fresh cache when no load is in
-/// flight.
+/// still ahead of the clock. The request that fetched an explicit
+/// `max-age=0` document may use it once. That result clears the previous
+/// cache, so a superseded key cannot keep minting. Later requests do not
+/// see it. A positive lifetime that ends while the body is downloading is
+/// not used to mint. That request reloads once, or returns 503 when the
+/// reload is stale and no fresh cache remains. A waiter that receives a
+/// document whose freshness already ended takes the same reload. The fast
+/// path returns a fresh cache when no load is in flight.
 ///
 /// Concurrent exchanges share one in-flight load. An unknown `kid` reloads
 /// at most once per [unknownKidRefreshCooldown], measured after a successful
@@ -214,16 +214,7 @@ class PowerSyncTokenExchange {
         if (cached == null) rethrow;
         return (certificates: cached, fromFailedRefresh: true);
       }
-      if (_isFresh(loaded)) {
-        return (certificates: loaded, fromFailedRefresh: false);
-      }
-      // One reload. A waiter of that reload does not reuse a stale result.
-      if (!bounded) return _load(refresh: true, bounded: true);
-      final cached = _fresh();
-      if (cached == null) {
-        throw const CertificateFetchException('certificate fetch failed');
-      }
-      return (certificates: cached, fromFailedRefresh: true);
+      return _accept(loaded, owner: false, bounded: bounded);
     }
     final cached = _cached;
     if (!refresh && cached != null && _isFresh(cached)) {
@@ -231,7 +222,31 @@ class PowerSyncTokenExchange {
     }
     final loading = _fetch();
     _loading = loading;
-    return (certificates: await loading, fromFailedRefresh: false);
+    return _accept(await loading, owner: true, bounded: bounded);
+  }
+
+  /// A fresh document is cached by [_fetch]. An explicit `max-age=0`
+  /// document is used once by the request that fetched it. Any other stale
+  /// document, including one whose positive lifetime ended during the
+  /// download, is reloaded once. The waiter of that reload gets 503 when
+  /// nothing fresh remains.
+  Future<_Loaded> _accept(
+    SecureTokenCertificates loaded, {
+    required bool owner,
+    required bool bounded,
+  }) {
+    if (_isFresh(loaded)) {
+      return Future.value((certificates: loaded, fromFailedRefresh: false));
+    }
+    if (owner && loaded.singleUse) {
+      return Future.value((certificates: loaded, fromFailedRefresh: false));
+    }
+    if (!bounded) return _load(refresh: true, bounded: true);
+    final cached = _fresh();
+    if (cached == null) {
+      throw const CertificateFetchException('certificate fetch failed');
+    }
+    return Future.value((certificates: cached, fromFailedRefresh: true));
   }
 
   bool _isFresh(SecureTokenCertificates certs) =>

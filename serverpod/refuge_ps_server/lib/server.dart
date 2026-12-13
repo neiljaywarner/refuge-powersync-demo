@@ -156,19 +156,33 @@ Map<String, String> _outerTokenEnv(
 }
 
 /// Reads the two token settings. Other names stay available for `${...}`.
+///
+/// A quoted value may span lines, and that whole value is one assignment.
+/// Compose and this reader then see the same key. A tab after `export` is
+/// the same prefix as a space. An unterminated quote does not throw and
+/// does not publish the following lines as other keys.
 Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
   final values = <String, String>{};
   final defined = <String, String>{};
-  for (final line in raw.split('\n')) {
-    final trimmed = line.trim();
-    if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
-    final body = trimmed.startsWith('export ')
-        ? trimmed.substring(7).trim()
-        : trimmed;
-    final separator = _assignment(body);
-    if (separator <= 0) continue;
-    final name = body.substring(0, separator).trim();
-    final parsed = _dotenvValue(body.substring(separator + 1));
+  final source = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  var index = 0;
+  while (index < source.length) {
+    index = _statementStart(source, index);
+    if (index >= source.length) break;
+    if (source.startsWith('export', index) &&
+        index + 6 < source.length &&
+        _horizontalSpace(source.codeUnitAt(index + 6))) {
+      index = _skipHorizontal(source, index + 6);
+    }
+    final separated = _keyAndSeparator(source, index);
+    if (separated == null) {
+      index = _lineEnd(source, index);
+      continue;
+    }
+    index = _skipHorizontal(source, separated.valueAt);
+    final parsed = _scanValue(source, index);
+    index = parsed.next;
+    if (!parsed.assign) continue;
     final String resolved;
     try {
       resolved = _interpolate(
@@ -182,17 +196,81 @@ Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
       // The message is not a value. Drop any earlier assignment of this
       // name so a later reference does not keep the rejected value.
       // Startup continues and the token route reports the mint unavailable.
-      defined.remove(name);
-      values.remove(name);
+      defined.remove(separated.name);
+      values.remove(separated.name);
       continue;
     }
-    defined[name] = resolved;
-    if (name == 'FIREBASE_PROJECT_ID' || name == 'PS_JWK_K') {
-      values[name] = resolved;
+    defined[separated.name] = resolved;
+    if (separated.name == 'FIREBASE_PROJECT_ID' ||
+        separated.name == 'PS_JWK_K') {
+      values[separated.name] = resolved;
     }
   }
   return values;
 }
+
+int _statementStart(String source, int index) {
+  while (index < source.length) {
+    final unit = source.codeUnitAt(index);
+    if (unit == 0x0a || _horizontalSpace(unit)) {
+      index++;
+      continue;
+    }
+    if (source[index] == '#') {
+      index = _lineEnd(source, index);
+      continue;
+    }
+    return index;
+  }
+  return index;
+}
+
+int _lineEnd(String source, int index) {
+  final newline = source.indexOf('\n', index);
+  return newline < 0 ? source.length : newline + 1;
+}
+
+int _skipHorizontal(String source, int index) {
+  while (index < source.length && _horizontalSpace(source.codeUnitAt(index))) {
+    index++;
+  }
+  return index;
+}
+
+/// Space, tab, and the other Compose spaces that are not a line break.
+bool _horizontalSpace(int unit) =>
+    unit == 0x09 ||
+    unit == 0x0b ||
+    unit == 0x0c ||
+    unit == 0x0d ||
+    unit == 0x20;
+
+({String name, int valueAt})? _keyAndSeparator(String source, int index) {
+  final start = index;
+  while (index < source.length) {
+    final unit = source.codeUnitAt(index);
+    if (unit == 0x3d || unit == 0x3a) {
+      final name = source.substring(start, index).trim();
+      if (name.isEmpty || !_nameUnits(name)) return null;
+      return (name: name, valueAt: index + 1);
+    }
+    if (unit == 0x0a) return null;
+    index++;
+  }
+  return null;
+}
+
+bool _nameUnits(String name) => name.codeUnits.every(_keyUnit);
+
+bool _keyUnit(int unit) =>
+    unit == 0x5f ||
+    unit == 0x2e ||
+    unit == 0x2d ||
+    unit == 0x5b ||
+    unit == 0x5d ||
+    (unit >= 0x30 && unit <= 0x39) ||
+    (unit >= 0x41 && unit <= 0x5a) ||
+    (unit >= 0x61 && unit <= 0x7a);
 
 /// Explicit non-empty arguments win before any file read.
 ({String projectId, String jwtKeyB64Url}) _resolvedMintSettings(
@@ -214,31 +292,49 @@ Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
   return (projectId: settings.projectId, jwtKeyB64Url: settings.jwtKeyB64Url);
 }
 
-/// A quoted value keeps its text. An unquoted value drops a `#` comment.
+/// A quoted value keeps its text, including newlines. An unquoted value
+/// stops at the line break and drops a `#` comment.
 ///
 /// Double quotes decode Compose escapes, then interpolation runs. `\$`
 /// becomes a literal `$`. Single quotes stay literal, including backslashes.
-({String text, bool interpolate}) _dotenvValue(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return (text: '', interpolate: false);
-  final quote = trimmed[0];
-  if (quote == "'" || quote == '"') {
-    final quoted = _readQuoted(trimmed, quote);
-    if (quoted != null) return quoted;
+/// [assign] is false when a quote never closes, so later lines stay inside
+/// that value and are not read as other keys.
+({String text, bool interpolate, int next, bool assign}) _scanValue(
+  String source,
+  int index,
+) {
+  if (index >= source.length) {
+    return (text: '', interpolate: false, next: index, assign: true);
   }
-  final comment = RegExp(r'[ \t]#').firstMatch(trimmed);
-  final text = comment == null
-      ? trimmed
-      : trimmed.substring(0, comment.start).trimRight();
-  return (text: text, interpolate: true);
+  final quote = source[index];
+  if (quote == "'" || quote == '"') {
+    final quoted = _scanQuoted(source, index, quote);
+    if (quoted != null) return quoted;
+    return (text: '', interpolate: false, next: source.length, assign: false);
+  }
+  final newline = source.indexOf('\n', index);
+  final end = newline < 0 ? source.length : newline;
+  var text = source.substring(index, end);
+  final comment = RegExp(r'[ \t]#').firstMatch(text);
+  if (comment != null) text = text.substring(0, comment.start);
+  return (
+    text: text.trimRight(),
+    interpolate: true,
+    next: newline < 0 ? source.length : newline + 1,
+    assign: true,
+  );
 }
 
 /// The inside of a quoted assignment, or null when the quote never closes.
-({String text, bool interpolate})? _readQuoted(String raw, String quote) {
+({String text, bool interpolate, int next, bool assign})? _scanQuoted(
+  String source,
+  int start,
+  String quote,
+) {
   final chars = StringBuffer();
   var escaped = false;
-  for (var i = 1; i < raw.length; i++) {
-    final char = raw[i];
+  for (var i = start + 1; i < source.length; i++) {
+    final char = source[i];
     if (char != quote) {
       if (!escaped && char == r'\') {
         escaped = true;
@@ -257,8 +353,13 @@ Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
       continue;
     }
     final inner = chars.toString();
-    if (quote == "'") return (text: inner, interpolate: false);
-    return (text: _expandEscapes(inner), interpolate: true);
+    final text = quote == "'" ? inner : _expandEscapes(inner);
+    return (
+      text: text,
+      interpolate: quote == '"',
+      next: i + 1,
+      assign: true,
+    );
   }
   return null;
 }
@@ -298,14 +399,6 @@ String? _unquoteEscape(String match) {
     if (unit < 0x30 || unit > 0x37) return null;
   }
   return String.fromCharCode(int.parse(digits, radix: 8));
-}
-
-/// First `=` or `:`. Later delimiters stay in the value.
-int _assignment(String body) {
-  final equals = body.indexOf('=');
-  final colon = body.indexOf(':');
-  if (equals < 0 || (colon >= 0 && colon < equals)) return colon;
-  return equals;
 }
 
 /// A required Compose variable was unset, or `:?` saw an empty value.
