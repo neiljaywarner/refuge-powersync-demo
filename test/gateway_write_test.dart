@@ -125,10 +125,13 @@ void main() {
             config: FeatureConfig.communityOnly,
           ),
       ];
-      final split = planGatewayBatches(small);
+      final split = planGatewayBatches(small, uploadId: 'split');
       expect(split, hasLength(2));
+      expect(split.first['uploadId'], 'split:0');
+      expect(split.last['uploadId'], 'split:1');
       expect((split.first['crud']! as List).length, gatewayBatchLimit);
       expect((split.last['crud']! as List).length, 1);
+      expect(() => planGatewayBatches(small), throwsArgumentError);
       expect(() => planGatewayBatch(small), throwsArgumentError);
 
       final bulky = planGatewayWrite(
@@ -138,8 +141,33 @@ void main() {
         opData: {'body': 'x' * 40000},
         config: FeatureConfig.communityOnly,
       );
-      final pair = planGatewayBatches([bulky, bulky]);
+      final pair = planGatewayBatches([bulky, bulky], uploadId: 'pair');
       expect(pair, hasLength(2));
+      expect(pair.first['uploadId'], 'pair:0');
+      expect(pair.last['uploadId'], 'pair:1');
+      expect(() => planGatewayBatches([bulky, bulky]), throwsArgumentError);
+
+      GatewayWrite chunk(String body) => planGatewayWrite(
+        op: 'PATCH',
+        table: 'sanctuary_reflections',
+        id: 'reflection-1',
+        opData: {'body': body},
+        config: FeatureConfig.communityOnly,
+      );
+      final repeated = [
+        chunk('A' * 40000),
+        chunk('B' * 40000),
+        chunk('A' * 40000),
+      ];
+      expect(() => planGatewayBatches(repeated), throwsArgumentError);
+      final named = planGatewayBatches(repeated, uploadId: 'aba');
+      final retriedBodies = planGatewayBatches(repeated, uploadId: 'aba');
+      expect(named.map((body) => body['uploadId']), [
+        'aba:0',
+        'aba:1',
+        'aba:2',
+      ]);
+      expect(retriedBodies, named);
       expect(
         () => planGatewayBatches([
           planGatewayWrite(
@@ -157,6 +185,7 @@ void main() {
       await expectLater(
         postGatewayBatches(
           writes: small,
+          uploadId: 'split',
           post:
               ({
                 required String httpMethod,

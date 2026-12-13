@@ -1,5 +1,7 @@
 -- Additive sanctuary tables for the Serverpod CRUD upload.
--- Safe to run more than once. Does not alter infra/postgres/01-init.sql.
+-- Safe to run more than once on a database that already has refuge_app.
+-- Run this as the table owner, not as refuge_app. POST /batch only checks
+-- these tables. A fresh database can use infra/postgres/01-init.sql instead.
 
 CREATE TABLE IF NOT EXISTS sanctuary_spaces (
   id TEXT PRIMARY KEY,
@@ -45,3 +47,8 @@ CREATE TABLE IF NOT EXISTS crud_upload_receipts (
   subject TEXT NOT NULL,
   applied INTEGER NOT NULL
 );
+
+-- Append-only for the application role. UPDATE and DELETE would let a retry
+-- erase a completed upload and replay it.
+GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
+REVOKE UPDATE, DELETE ON crud_upload_receipts FROM refuge_app;

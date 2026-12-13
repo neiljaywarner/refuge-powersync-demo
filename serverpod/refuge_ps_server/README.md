@@ -17,8 +17,14 @@ PowerSync, the token issuer, and this server:
     serverpod start
 
 `DATABASE_PASSWORD` is required. For a local demo database only, set
-`CRUD_ALLOW_DEMO_PASSWORD=true` to use the password `demo-only`. Do not set
-that flag anywhere else.
+`CRUD_ALLOW_DEMO_PASSWORD=true` and `DATABASE_PASSWORD=demo-only`. Do not set
+that flag anywhere else. The sample env leaves both empty.
+
+`POST /batch` does not create tables. Run `sql/sanctuary_crud.sql` as the
+table owner on a database that already has `refuge_app`, or start from
+`infra/postgres/01-init.sql`. The server only checks that the sanctuary
+tables and `crud_upload_receipts` are readable. `refuge_app` may `SELECT`
+and `INSERT` receipts. `UPDATE` and `DELETE` stay revoked.
 
 When `DATABASE_SSLMODE` is unset, localhost uses `disable` and every other
 host uses `verifyFull`. Set `DATABASE_SSLMODE=require` only for a deployment

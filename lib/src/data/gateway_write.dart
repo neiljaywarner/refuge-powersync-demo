@@ -129,14 +129,23 @@ Map<String, Object?> planGatewayBatch(
 /// operations and [gatewayBatchMaxBytes] UTF-8 bytes.
 ///
 /// Each chunk is named `[uploadId]` plus its index when [uploadId] is set, so
-/// a retry of this attempt names the same chunks. Omit it and the server
-/// hashes the operations instead.
+/// a retry of this attempt names the same chunks. An upload that needs more
+/// than one request must pass [uploadId], so two chunks with the same body
+/// do not share a receipt. A single request may omit it, and the server then
+/// hashes the caller and the operations.
 List<Map<String, Object?>> planGatewayBatches(
   Iterable<GatewayWrite> writes, {
   String? uploadId,
 }) {
   _requireUploadId(uploadId);
   final chunks = _chunkWrites(writes, uploadId: uploadId);
+  if (chunks.length > 1 && uploadId == null) {
+    throw ArgumentError.value(
+      uploadId,
+      'uploadId',
+      'is required when an upload needs more than one request',
+    );
+  }
   _requireChunkIds(uploadId, chunks.length);
   return [
     for (var index = 0; index < chunks.length; index++)
@@ -219,9 +228,11 @@ List<List<GatewayWrite>> _chunkWrites(
 /// result, and a newer title stays. A later upload passes a new [uploadId].
 /// An empty [writes] list posts nothing.
 ///
-/// Omitting [uploadId] asks the server to hash the caller and the operations.
-/// A later identical body is then the same upload: it does not restore the
-/// original title, and it does not replace a newer one.
+/// Omitting [uploadId] is only valid for one request. The server then hashes
+/// the caller and the operations. A later identical body is the same upload:
+/// it does not restore the original title, and it does not replace a newer
+/// one. An upload split across requests must pass [uploadId] so each chunk,
+/// including a repeated body, has its own receipt.
 Future<void> postGatewayBatches({
   required Iterable<GatewayWrite> writes,
   required Future<int> Function({

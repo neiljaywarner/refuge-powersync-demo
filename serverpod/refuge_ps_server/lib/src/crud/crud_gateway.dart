@@ -469,7 +469,9 @@ CrudPlan planDelete({
 /// from the working directory or the runtime image.
 const _sanctuaryCrudSql = '''
 -- Additive sanctuary tables for the Serverpod CRUD upload.
--- Safe to run more than once. Does not alter infra/postgres/01-init.sql.
+-- Safe to run more than once on a database that already has refuge_app.
+-- Run this as the table owner, not as refuge_app. POST /batch only checks
+-- these tables. A fresh database can use infra/postgres/01-init.sql instead.
 
 CREATE TABLE IF NOT EXISTS sanctuary_spaces (
   id TEXT PRIMARY KEY,
@@ -515,22 +517,37 @@ CREATE TABLE IF NOT EXISTS crud_upload_receipts (
   subject TEXT NOT NULL,
   applied INTEGER NOT NULL
 );
+
+-- Append-only for the application role. UPDATE and DELETE would let a retry
+-- erase a completed upload and replay it.
+GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
+REVOKE UPDATE, DELETE ON crud_upload_receipts FROM refuge_app;
 ''';
 
 /// Returns the additive sanctuary schema. The checked-in `sql/` script matches
 /// this string; the running server does not open that file.
 String loadSanctuarySchema() => _sanctuaryCrudSql;
 
+const _sanctuaryTables = [
+  'sanctuary_spaces',
+  'sanctuary_reflections',
+  'sanctuary_comments',
+  'direct_messages',
+  'crud_upload_receipts',
+];
+
 final _schemaReady = Expando<Future<void>>();
 
-/// Creates the sanctuary tables once for [database].
+/// Checks that the sanctuary tables and the receipt table are readable.
 ///
-/// A failed attempt is forgotten so the next request can try again. Concurrent
-/// callers share that one attempt, so two uploads do not create the same table.
-Future<void> ensureSanctuaryTables(CrudSql database) {
+/// [POST /batch] calls this and does not create tables. An empty database is
+/// prepared with [bootstrapSanctuaryTables] or `sql/sanctuary_crud.sql`. A
+/// failed check is forgotten so the next request can try again after a
+/// migration. Concurrent callers share that one attempt.
+Future<void> verifySanctuaryTables(CrudSql database) {
   final existing = _schemaReady[database];
   if (existing != null) return existing;
-  final ready = _createSanctuaryTables(database);
+  final ready = _probeSanctuaryTables(database);
   _schemaReady[database] = ready;
   return ready.catchError((Object error, StackTrace stack) {
     if (identical(_schemaReady[database], ready)) {
@@ -540,23 +557,50 @@ Future<void> ensureSanctuaryTables(CrudSql database) {
   });
 }
 
-Future<void> _createSanctuaryTables(CrudSql database) async {
-  for (final statement in _statements(loadSanctuarySchema())) {
+Future<void> _probeSanctuaryTables(CrudSql database) async {
+  for (final table in _sanctuaryTables) {
     try {
-      await database.execute(statement, const {});
-    } catch (error) {
-      if (!_receiptTableProvisioned(statement, error)) rethrow;
-      await database.query(
-        'SELECT id FROM crud_upload_receipts LIMIT 0',
-        const {},
-      );
+      await database.query('SELECT 1 FROM $table LIMIT 0', const {});
+    } on DatabaseQueryException catch (error) {
+      if (!_schemaUnavailable(error.code)) rethrow;
+      throw StateError(_schemaMessage(table));
+    } on pg.ServerException catch (error) {
+      if (!_schemaUnavailable(error.code)) rethrow;
+      throw StateError(_schemaMessage(table));
     }
   }
 }
 
-bool _receiptTableProvisioned(String statement, Object error) =>
-    statement.contains('CREATE TABLE IF NOT EXISTS crud_upload_receipts') &&
-    _sqlState(error) == '42501';
+bool _schemaUnavailable(String? code) => code == '42P01' || code == '42501';
+
+String _schemaMessage(String table) =>
+    '$table is not provisioned. Run sql/sanctuary_crud.sql before POST /batch.';
+
+final _bootstrapped = Expando<Future<void>>();
+
+/// Creates the sanctuary tables and grants receipt read and insert.
+///
+/// This is the empty-database path. [POST /batch] does not call it. A failed
+/// attempt is forgotten so the next call can try again. Concurrent callers
+/// share that one attempt.
+Future<void> bootstrapSanctuaryTables(CrudSql database) {
+  final existing = _bootstrapped[database];
+  if (existing != null) return existing;
+  final ready = _bootstrapSanctuaryTables(database);
+  _bootstrapped[database] = ready;
+  return ready.catchError((Object error, StackTrace stack) {
+    if (identical(_bootstrapped[database], ready)) {
+      _bootstrapped[database] = null;
+    }
+    Error.throwWithStackTrace(error, stack);
+  });
+}
+
+Future<void> _bootstrapSanctuaryTables(CrudSql database) async {
+  for (final statement in _statements(loadSanctuarySchema())) {
+    await database.execute(statement, const {});
+  }
+}
 
 /// Largest CRUD body, matching the gateway's read limit.
 const crudMaxBodyBytes = 64 * 1024;
@@ -731,7 +775,7 @@ Future<CrudHttpResult> applyBatch({
   }
   final receiptId = _uploadReceiptId(claims.subject, operations, uploadId);
   try {
-    await ensureSanctuaryTables(database);
+    await verifySanctuaryTables(database);
     final applied = await _applyClaimed(
       database,
       receiptId: receiptId,
@@ -844,6 +888,9 @@ Future<CrudHttpResult> _write(
   required Map<String, Object?> values,
 }) async {
   final owner = ownerColumn(table);
+  if (owner != null && values.containsKey(owner) && values[owner] != subject) {
+    throw OwnershipException('$owner must match the caller');
+  }
   final full = isFullRow(table, values);
   final locked = await _lockedRow(
     database,
@@ -1120,7 +1167,7 @@ Future<CrudHttpResult> _delete(
   final owner = ownerColumn(table);
   if (owner != null && affected == 0) {
     final state = await _rowState(database, table, id);
-    if (state.exists) {
+    if (state.exists && state.owner != subject) {
       throw const OwnershipException('row is owned by someone else');
     }
   }

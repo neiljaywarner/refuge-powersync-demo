@@ -18,12 +18,16 @@ final class MissingPowerSyncKeyException implements Exception {
 
 /// Returns [key] when it can verify PowerSync tokens.
 ///
-/// An empty key is a known HMAC secret. A value that is not base64url, or
-/// that decodes to fewer than 32 bytes, fails the same way. Call this before
+/// An empty key is a known HMAC secret. A value that is not unpadded
+/// base64url, or that decodes to fewer than 32 bytes, fails the same way.
+/// `+`, `/`, and `=` are rejected before decoding. Call this before
 /// registering CRUD.
 String requirePowerSyncKey(String? key) {
   if (key == null || key.isEmpty) {
     throw const MissingPowerSyncKeyException();
+  }
+  if (!_unpaddedBase64Url(key)) {
+    throw const MissingPowerSyncKeyException('PS_JWK_K must be base64url');
   }
   final List<int> bytes;
   try {
@@ -38,6 +42,9 @@ String requirePowerSyncKey(String? key) {
   }
   return key;
 }
+
+bool _unpaddedBase64Url(String key) =>
+    RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(key);
 
 /// A PowerSync JWT could not be trusted.
 final class JwtException implements Exception {

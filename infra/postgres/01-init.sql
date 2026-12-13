@@ -57,8 +57,9 @@ CREATE TABLE app_users (
   role_label TEXT NOT NULL
 );
 
--- Not published. Created here so POST /batch can read and insert receipts
--- when the application role cannot CREATE in this schema.
+-- Not published. POST /batch checks this table and does not create it.
+-- refuge_app may SELECT and INSERT only, so a retry cannot delete a receipt
+-- and replay a committed upload.
 CREATE TABLE crud_upload_receipts (
   id TEXT PRIMARY KEY,
   subject TEXT NOT NULL,
@@ -68,8 +69,13 @@ CREATE TABLE crud_upload_receipts (
 GRANT USAGE ON SCHEMA public TO powersync_role;
 GRANT SELECT ON sanctuary_spaces, sanctuary_reflections, sanctuary_comments, direct_messages
   TO powersync_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_spaces TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_reflections TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_comments TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON direct_messages TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON app_users TO refuge_app;
 GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
+REVOKE UPDATE, DELETE ON crud_upload_receipts FROM refuge_app;
 
 CREATE PUBLICATION powersync FOR TABLE
   sanctuary_spaces,

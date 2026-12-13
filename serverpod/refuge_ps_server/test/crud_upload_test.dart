@@ -125,6 +125,8 @@ void main() {
     expect(sql, contains('create table if not exists sanctuary_comments'));
     expect(sql, contains('create table if not exists direct_messages'));
     expect(sql, contains('create table if not exists crud_upload_receipts'));
+    expect(sql, contains('grant select, insert on crud_upload_receipts'));
+    expect(sql, contains('revoke update, delete on crud_upload_receipts'));
     expect(sql, isNot(contains('drop table')));
     expect(sql, isNot(contains('app_users')));
   });
@@ -139,6 +141,24 @@ void main() {
     });
     Directory.current = empty.path;
     expect(loadSanctuarySchema(), checkedIn);
+  });
+
+  test('an external password and database name are used whole', () {
+    final endpoint = _publicationEndpoint(
+      host: 'db.example',
+      port: 5432,
+      database: 'refuge_ps_generated',
+      username: 'postgres',
+      password: 'test:only',
+      unix: false,
+    );
+    expect(endpoint.password, 'test:only');
+    expect(endpoint.database, 'refuge_ps_generated');
+    expect(endpoint.isUnixSocket, isFalse);
+    expect(
+      _unixSocketFile('/var/lib/pgdata', '../run', 5433),
+      '/var/lib/run/.s.PGSQL.5433',
+    );
   });
 
   test('a token expires at the exp second and stays valid before it', () {
@@ -265,6 +285,18 @@ void main() {
     expect(requirePowerSyncKey(_key), _key);
     expect(
       () => requirePowerSyncKey('not base64!!!'),
+      throwsA(isA<MissingPowerSyncKeyException>()),
+    );
+    expect(
+      () => requirePowerSyncKey('$_key+'),
+      throwsA(isA<MissingPowerSyncKeyException>()),
+    );
+    expect(
+      () => requirePowerSyncKey('$_key/'),
+      throwsA(isA<MissingPowerSyncKeyException>()),
+    );
+    expect(
+      () => requirePowerSyncKey('$_key='),
       throwsA(isA<MissingPowerSyncKeyException>()),
     );
     expect(
@@ -530,15 +562,15 @@ void main() {
     'sanctuary tables are created once, and a failure can be retried',
     () async {
       final sql = _SchemaCounter();
-      final first = ensureSanctuaryTables(sql);
-      final second = ensureSanctuaryTables(sql);
+      final first = bootstrapSanctuaryTables(sql);
+      final second = bootstrapSanctuaryTables(sql);
       await Future.wait([first, second]);
-      expect(sql.executes, 5);
+      expect(sql.executes, 7);
 
       final failing = _SchemaCounter(failFirst: true);
-      await expectLater(ensureSanctuaryTables(failing), throwsStateError);
-      await ensureSanctuaryTables(failing);
-      expect(failing.executes, 6);
+      await expectLater(bootstrapSanctuaryTables(failing), throwsStateError);
+      await bootstrapSanctuaryTables(failing);
+      expect(failing.executes, 8);
     },
   );
 
@@ -621,6 +653,74 @@ void main() {
     expect(database.writes, 0);
   });
 
+  test('a supplied owner is checked before a matching patch returns', () async {
+    final mismatch = _LateOwnerSql(owner: 'maya', body: 'A quiet note');
+    final rejected = await applyBatch(
+      database: mismatch,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [
+          _patch('sanctuary_reflections', 'reflection-1', const {
+            'author_id': 'alex',
+            'body': 'A quiet note',
+          }),
+        ],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(rejected.status, 403);
+    expect(rejected.body['error'], 'author_id must match the caller');
+    expect(mismatch.writes, 0);
+
+    final match = _LateOwnerSql(owner: 'maya', body: 'A quiet note');
+    final accepted = await applyBatch(
+      database: match,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [
+          _patch('sanctuary_reflections', 'reflection-1', const {
+            'author_id': 'maya',
+            'body': 'A quiet note',
+          }),
+        ],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(accepted.status, 200);
+    expect(accepted.body, {'applied': 1});
+    expect(match.writes, 0);
+  });
+
+  test('a delete of a later same-owner row stays success', () async {
+    final same = _VisibleDelete(owner: 'maya');
+    final kept = await applyBatch(
+      database: same,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [_delete('sanctuary_reflections', 'reflection-1')],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(kept.status, 200);
+    expect(kept.body, {'applied': 0});
+
+    final other = _VisibleDelete(owner: 'alex');
+    final denied = await applyBatch(
+      database: other,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [_delete('sanctuary_reflections', 'reflection-1')],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(denied.status, 403);
+    expect(denied.body['error'], 'row is owned by someone else');
+  });
+
   test(
     'a batch claims its upload before writing and locks rows in id order',
     () async {
@@ -667,6 +767,9 @@ void main() {
 
   test('a raced retry returns the stored count and does not write', () async {
     final gate = _ReceiptGate();
+    addTearDown(() {
+      if (!gate.releaseWrite.isCompleted) gate.releaseWrite.complete();
+    });
     final leader = applyBatch(
       database: _GateSql(gate, leader: true),
       authorization: 'Bearer ${tokenFor('maya')}',
@@ -677,7 +780,16 @@ void main() {
       jwtKeyB64Url: _key,
       now: _now,
     );
-    await gate.reachedWrite.future;
+    final opened = await Future.any<Object?>([
+      gate.reachedWrite.future,
+      leader,
+    ]);
+    if (opened is CrudHttpResult) {
+      fail(
+        'leader finished before the write barrier: '
+        '${opened.status} ${opened.body}',
+      );
+    }
     final retry = applyBatch(
       database: _GateSql(gate, leader: false),
       authorization: 'Bearer ${tokenFor('maya')}',
@@ -702,15 +814,18 @@ void main() {
     expect(gate.secondWrites, 0);
   });
 
-  test('a provisioned receipt table does not need schema create', () async {
-    final ready = _NoCreateReceipts();
-    await ensureSanctuaryTables(ready);
-    expect(ready.probed, isTrue);
-    final missing = _NoCreateReceipts(missing: true);
+  test('preprovisioned tables are checked without runtime DDL', () async {
+    final ready = _SchemaProbe();
+    await verifySanctuaryTables(ready);
+    expect(ready.ddl, 0);
+    expect(ready.probes, 5);
+    final missing = _SchemaProbe(missing: 'crud_upload_receipts');
     await expectLater(
-      ensureSanctuaryTables(missing),
+      verifySanctuaryTables(missing),
       throwsA(isA<StateError>()),
     );
+    expect(missing.ddl, 0);
+    expect(missing.probes, 5);
   });
 
   test('a deadlock is retried and another query error is not', () async {
@@ -766,6 +881,10 @@ void main() {
   });
 
   withServerpod('CRUD upload', (sessionBuilder, endpoints) {
+    setUpAll(() async {
+      await _publicationAdapter(sessionBuilder);
+    });
+
     test('a repeated put stays one row', () async {
       final opened = await _open(sessionBuilder);
       await _send(
@@ -1634,8 +1753,72 @@ void main() {
       expect(await _count(opened.database, 'sanctuary_spaces'), 0);
     });
 
+    test('chunked bodies A then B then A keep the last body', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
+      );
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put(
+            'sanctuary_reflections',
+            'reflection-1',
+            _reflection(body: 'seed'),
+          ),
+        ],
+      );
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        uploadId: 'aba:0',
+        crud: [
+          _patch('sanctuary_reflections', 'reflection-1', const {'body': 'A'}),
+        ],
+      );
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        uploadId: 'aba:1',
+        crud: [
+          _patch('sanctuary_reflections', 'reflection-1', const {'body': 'B'}),
+        ],
+      );
+      final replay = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        uploadId: 'aba:0',
+        crud: [
+          _patch('sanctuary_reflections', 'reflection-1', const {'body': 'A'}),
+        ],
+      );
+      expect(replay.statusCode, 200);
+      expect(replay.body, {'applied': 1});
+      expect(
+        await _text(opened.database, 'sanctuary_reflections', 'reflection-1'),
+        'B',
+      );
+      final last = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        uploadId: 'aba:2',
+        crud: [
+          _patch('sanctuary_reflections', 'reflection-1', const {'body': 'A'}),
+        ],
+      );
+      expect(last.statusCode, 200);
+      expect(last.body, {'applied': 1});
+      expect(
+        await _text(opened.database, 'sanctuary_reflections', 'reflection-1'),
+        'A',
+      );
+    });
+
     test('sort_order 2147483648 is 409 and stores neither row', () async {
-      final sql = await _publicationAdapter();
+      final sql = await _publicationAdapter(sessionBuilder);
       final result = await applyBatch(
         database: sql,
         authorization: 'Bearer ${tokenFor('adapter-user')}',
@@ -1665,7 +1848,11 @@ void main() {
     test(
       'a repeated put of the same id stores the row and a receipt',
       () async {
-        final sql = await _publicationAdapter();
+        final sql = await _publicationAdapter(sessionBuilder);
+        final session = sessionBuilder.build();
+        final live = await session.db.unsafeQuery('SELECT current_database()');
+        final seen = await sql.query('SELECT current_database()', const {});
+        expect(seen.single.single, live.first[0]);
         final before = await _receipts(sql, 'adapter-user');
         final first = await applyBatch(
           database: sql,
@@ -1716,7 +1903,7 @@ void main() {
     test(
       'the publication adapter retries 40P01 and not 42601',
       () async {
-        final sql = await _publicationAdapter();
+        final sql = await _publicationAdapter(sessionBuilder);
         final deadlock = _AdapterFault(
           sql,
           faultSql:
@@ -2045,22 +2232,21 @@ final class _GateSql implements CrudSql {
   }
 }
 
-/// Receipt DDL is denied, and the follow-up read proves the table exists.
-final class _NoCreateReceipts implements CrudSql {
-  _NoCreateReceipts({this.missing = false});
+/// Every DDL statement is denied. Probes of preprovisioned tables succeed.
+final class _SchemaProbe implements CrudSql {
+  _SchemaProbe({this.missing});
 
-  final bool missing;
-  var probed = false;
+  final String? missing;
+  var ddl = 0;
+  var probes = 0;
 
   @override
   Future<int> execute(String sql, Map<String, Object?> parameters) async {
-    if (sql.contains('CREATE TABLE IF NOT EXISTS crud_upload_receipts')) {
-      throw DatabaseQueryException(
-        'permission denied for schema public',
-        code: '42501',
-      );
-    }
-    return 0;
+    ddl += 1;
+    throw DatabaseQueryException(
+      'permission denied for schema public',
+      code: '42501',
+    );
   }
 
   @override
@@ -2068,9 +2254,39 @@ final class _NoCreateReceipts implements CrudSql {
     String sql,
     Map<String, Object?> parameters,
   ) async {
-    if (!sql.contains('crud_upload_receipts')) throw StateError(sql);
-    probed = true;
-    if (missing) throw StateError('missing receipt table');
+    probes += 1;
+    final table = sql.split(' ').elementAtOrNull(3);
+    if (table != null && table == missing) {
+      throw DatabaseQueryException('relation does not exist', code: '42P01');
+    }
+    return const [];
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
+}
+
+/// A delete that changes nothing, then a row that is visible afterwards.
+final class _VisibleDelete implements CrudSql {
+  _VisibleDelete({required this.owner});
+
+  final String owner;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async =>
+      sql.startsWith('DELETE') ? 0 : 1;
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    if (sql.startsWith('SELECT author_id')) {
+      return [
+        [owner],
+      ];
+    }
     return const [];
   }
 
@@ -2230,6 +2446,7 @@ Future<({HttpServer server, CrudSql database})> _open(
   TestSessionBuilder sessionBuilder,
 ) async {
   final database = SessionCrudSql(sessionBuilder.build());
+  await bootstrapSanctuaryTables(database);
   final server = await _serve(database);
   addTearDown(() => server.close(force: true));
   return (server: server, database: database);
@@ -2337,29 +2554,28 @@ Future<Object?> _column(
 
 pg.Pool<void>? _adapterPool;
 
-Future<PostgresCrudSql> _publicationAdapter() async {
+Future<PostgresCrudSql> _publicationAdapter(
+  TestSessionBuilder sessionBuilder,
+) async {
   final existing = _adapterPool;
   if (existing != null) return PostgresCrudSql(existing);
-  final socket = Directory('.serverpod/test/run').listSync().firstWhere((
-    entity,
-  ) {
-    return entity.path.contains('.s.PGSQL.');
-  });
+  final session = sessionBuilder.build();
+  final configured = session.serverpod.config.database;
+  if (configured == null) {
+    throw StateError('CRUD adapter tests require a database');
+  }
+  final endpoint = await _resolvedEndpoint(session, configured);
   final pool = pg.Pool.withEndpoints(
-    [
-      pg.Endpoint(
-        host: socket.path,
-        database: 'refuge_ps_test',
-        username: 'postgres',
-        password: _testDatabasePassword(),
-        isUnixSocket: true,
-      ),
-    ],
-    settings: pg.PoolSettings(sslMode: pg.SslMode.disable),
+    [endpoint],
+    settings: pg.PoolSettings(
+      sslMode: configured.requireSsl
+          ? pg.SslMode.verifyFull
+          : pg.SslMode.disable,
+    ),
   );
   _adapterPool = pool;
+  final sql = PostgresCrudSql(pool);
   addTearDown(() async {
-    final sql = PostgresCrudSql(pool);
     try {
       await sql.execute(
         "DELETE FROM sanctuary_spaces WHERE id IN "
@@ -2367,7 +2583,7 @@ Future<PostgresCrudSql> _publicationAdapter() async {
         const {},
       );
       await sql.execute(
-        "DELETE FROM crud_upload_receipts WHERE subject = @subject",
+        'DELETE FROM crud_upload_receipts WHERE subject = @subject',
         const {'subject': 'adapter-user'},
       );
     } finally {
@@ -2375,24 +2591,94 @@ Future<PostgresCrudSql> _publicationAdapter() async {
       if (identical(_adapterPool, pool)) _adapterPool = null;
     }
   });
-  return PostgresCrudSql(pool);
+  await _ensureRefugeRole(sql);
+  await bootstrapSanctuaryTables(sql);
+  return sql;
 }
 
-String _testDatabasePassword() {
-  final file = File('config/passwords.yaml');
-  if (!file.existsSync()) return 'test-only';
-  var inTest = false;
-  for (final line in file.readAsLinesSync()) {
-    if (line.startsWith('test:')) {
-      inTest = true;
+Future<pg.Endpoint> _resolvedEndpoint(
+  Session session,
+  DatabaseConfig configured,
+) async {
+  final live = await session.db.unsafeQuery('''
+SELECT current_database(),
+       current_setting('port'),
+       current_setting('data_directory'),
+       current_setting('unix_socket_directories'),
+       inet_server_addr()::text
+''');
+  final row = live.first;
+  final database = row[0]! as String;
+  final port = int.parse('${row[1]}');
+  final address = row[4] as String?;
+  final tcp = address != null && address.isNotEmpty;
+  final host = tcp
+      ? (configured.host.isEmpty ? address : configured.host)
+      : _unixSocketFile(row[2]! as String, row[3]! as String, port);
+  return _publicationEndpoint(
+    host: host,
+    port: port,
+    database: database,
+    username: configured.user,
+    password: configured.password,
+    unix: !tcp,
+  );
+}
+
+pg.Endpoint _publicationEndpoint({
+  required String host,
+  required int port,
+  required String database,
+  required String username,
+  required String password,
+  required bool unix,
+}) => pg.Endpoint(
+  host: host,
+  port: port,
+  database: database,
+  username: username,
+  password: password,
+  isUnixSocket: unix,
+);
+
+String _unixSocketFile(String dataDirectory, String sockets, int port) {
+  final configured = sockets.split(',').first.trim();
+  if (configured.isEmpty) {
+    throw StateError('PostgreSQL did not report a unix socket directory');
+  }
+  final directory = configured.startsWith('/')
+      ? configured
+      : _joinPath(dataDirectory, configured);
+  final normalized = directory.endsWith('/') ? directory : '$directory/';
+  return '$normalized.s.PGSQL.$port';
+}
+
+String _joinPath(String base, String relative) {
+  final parts = [...base.split('/'), ...relative.split('/')];
+  final resolved = <String>[];
+  for (final part in parts) {
+    if (part.isEmpty || part == '.') continue;
+    if (part == '..') {
+      if (resolved.isNotEmpty) resolved.removeLast();
       continue;
     }
-    if (inTest && line.isNotEmpty && !line.startsWith(' ')) break;
-    if (!inTest || !line.trimLeft().startsWith('database:')) continue;
-    return line.split(':').last.trim().replaceAll("'", '').replaceAll('"', '');
+    resolved.add(part);
   }
-  return 'test-only';
+  return '/${resolved.join('/')}';
 }
+
+Future<void> _ensureRefugeRole(PostgresCrudSql sql) => sql.execute(
+  r'''
+DO $$
+BEGIN
+  CREATE ROLE refuge_app;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END
+$$
+''',
+  const {},
+);
 
 Future<int> _receipts(PostgresCrudSql sql, String subject) async {
   final rows = await sql.query(
