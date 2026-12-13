@@ -4,16 +4,14 @@ import '../features/feature_config.dart';
 
 /// One local PowerSync op, posted as a single-item `POST /batch`.
 class GatewayWrite {
-  /// Creates a write. [opData] is copied so a later change to the caller's
-  /// map cannot resize a chunk that was already planned.
+  /// Creates a write. [opData] is deep-copied so a later change to the
+  /// caller's maps or lists cannot resize a chunk that was already planned.
   GatewayWrite({
     required this.op,
     required this.table,
     required this.id,
     Map<String, Object?>? opData,
-  }) : opData = opData == null
-           ? null
-           : Map<String, Object?>.unmodifiable(Map<String, Object?>.of(opData));
+  }) : opData = _snapshot(opData);
 
   /// `PUT`, `PATCH`, or `DELETE`.
   final String op;
@@ -253,3 +251,20 @@ Map<String, Object?> _batchBody(
 
 int _batchBytes(List<GatewayWrite> writes, {String? uploadId}) =>
     utf8.encode(jsonEncode(_batchBody(writes, uploadId: uploadId))).length;
+
+Map<String, Object?>? _snapshot(Map<String, Object?>? value) =>
+    value == null ? null : _snapshotMap(value);
+
+Map<String, Object?> _snapshotMap(Map<dynamic, dynamic> value) =>
+    Map<String, Object?>.unmodifiable({
+      for (final entry in value.entries)
+        '${entry.key}': _snapshotValue(entry.value),
+    });
+
+Object? _snapshotValue(Object? value) => switch (value) {
+  Map() => _snapshotMap(value),
+  List() => List<Object?>.unmodifiable([
+    for (final item in value) _snapshotValue(item),
+  ]),
+  _ => value,
+};

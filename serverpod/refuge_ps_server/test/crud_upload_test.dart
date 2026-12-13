@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:postgres/postgres.dart' as pg;
 import 'package:refuge_ps_server/src/crud/crud_gateway.dart';
 import 'package:refuge_ps_server/src/crud/powersync_bearer.dart';
 import 'package:refuge_ps_server/src/web/routes/crud_route.dart';
@@ -164,6 +166,91 @@ void main() {
       ).subject,
       'maya',
     );
+    final claims = {
+      'sub': 'maya',
+      'aud': 'powersync',
+      'iat': _now.millisecondsSinceEpoch ~/ 1000,
+      'exp': _now.millisecondsSinceEpoch ~/ 1000 + 3600,
+    };
+    expect(
+      verifyPowerSyncBearer(
+        token: _signedToken(header: _hs256Header, payload: claims),
+        keyB64Url: _key,
+        now: _now,
+      ).subject,
+      'maya',
+    );
+    expect(
+      () => verifyPowerSyncBearer(
+        token: _signedToken(
+          header: _hs256Header,
+          payload: {
+            ...claims,
+            'nbf': _now.millisecondsSinceEpoch ~/ 1000 + 30,
+          },
+        ),
+        keyB64Url: _key,
+        now: _now,
+      ),
+      throwsA(isA<JwtException>()),
+    );
+    expect(
+      verifyPowerSyncBearer(
+        token: _signedToken(
+          header: _hs256Header,
+          payload: {...claims, 'nbf': _now.millisecondsSinceEpoch ~/ 1000},
+        ),
+        keyB64Url: _key,
+        now: _now,
+      ).subject,
+      'maya',
+    );
+  });
+
+  test('the JOSE header must be an object with alg HS256', () {
+    final payload = {
+      'sub': 'maya',
+      'aud': 'powersync',
+      'iat': _now.millisecondsSinceEpoch ~/ 1000,
+      'exp': _now.millisecondsSinceEpoch ~/ 1000 + 3600,
+    };
+    expect(
+      () => verifyPowerSyncBearer(
+        token: _signedToken(
+          header: {'alg': 'none', 'typ': 'JWT', 'kid': 'demo'},
+          payload: payload,
+        ),
+        keyB64Url: _key,
+        now: _now,
+      ),
+      throwsA(isA<JwtException>()),
+    );
+    expect(
+      () => verifyPowerSyncBearer(
+        token: _signedToken(
+          header: {'alg': 'RS256', 'typ': 'JWT', 'kid': 'demo'},
+          payload: payload,
+        ),
+        keyB64Url: _key,
+        now: _now,
+      ),
+      throwsA(isA<JwtException>()),
+    );
+    final signingInput = '${_b64Part('not-json')}.${_b64Part(payload)}';
+    final mac = Hmac(sha256, _keyBytes()).convert(utf8.encode(signingInput));
+    final broken = '$signingInput.${_b64Part(mac.bytes)}';
+    expect(
+      () => verifyPowerSyncBearer(token: broken, keyB64Url: _key, now: _now),
+      throwsA(isA<JwtException>()),
+    );
+    expect(
+      () => verifyPowerSyncBearer(
+        token: '$signingInput.',
+        keyB64Url: _key,
+        now: _now,
+      ),
+      throwsA(isA<JwtException>()),
+    );
   });
 
   test('an empty PowerSync key is refused before a token can be trusted', () {
@@ -304,7 +391,7 @@ void main() {
     expect(cancelled, isTrue);
   });
 
-  test('crud writes target the database PowerSync replicates', () {
+  test('crud writes target the database PowerSync replicates', () async {
     expect(() => crudDatabaseTarget(const {}), throwsStateError);
     final target = crudDatabaseTarget(const {
       'CRUD_ALLOW_DEMO_PASSWORD': 'true',
@@ -333,6 +420,33 @@ void main() {
       'DATABASE_SSLMODE': 'disable',
     });
     expect(clear.sslMode.name, 'disable');
+    final shared = crudDatabaseTarget(const {
+      'DATABASE_HOST': 'db-a.example',
+      'DATABASE_PASSWORD': 'secret',
+      'DATABASE_NAME': 'refuge_powersync',
+    });
+    final same = crudDatabaseTarget(const {
+      'DATABASE_HOST': 'db-a.example',
+      'DATABASE_PASSWORD': 'secret',
+      'DATABASE_NAME': 'refuge_powersync',
+    });
+    final otherHost = crudDatabaseTarget(const {
+      'DATABASE_HOST': 'db-b.example',
+      'DATABASE_PASSWORD': 'secret',
+      'DATABASE_NAME': 'refuge_powersync',
+    });
+    final otherPassword = crudDatabaseTarget(const {
+      'DATABASE_HOST': 'db-a.example',
+      'DATABASE_PASSWORD': 'other-secret',
+      'DATABASE_NAME': 'refuge_powersync',
+    });
+    final firstPool = await connectCrudDatabase(shared);
+    final secondPool = await connectCrudDatabase(same);
+    final thirdPool = await connectCrudDatabase(otherHost);
+    final fourthPool = await connectCrudDatabase(otherPassword);
+    expect(identical(firstPool, secondPool), isTrue);
+    expect(identical(firstPool, thirdPool), isFalse);
+    expect(identical(firstPool, fourthPool), isFalse);
     final compose = File('../../infra/compose.yaml').readAsStringSync();
     expect(compose, contains('@postgres:5432/${target.database}'));
     final scaffold = File('config/development.yaml').readAsStringSync();
@@ -448,23 +562,63 @@ void main() {
     expect(database.committed, isTrue);
   });
 
-  test('a unique conflict on the same id commits the batch', () async {
-    final database = _ReplaySql(
-      conflictDetail: 'Key (id)=(space-1) already exists.',
-    );
+  test(
+    'a same-id conflict commits only after the savepoint rolls back',
+    () async {
+      final database = _AbortingUniqueSql();
+      final result = await applyBatch(
+        database: database,
+        authorization: 'Bearer ${tokenFor('maya')}',
+        rawBody: jsonEncode({
+          'crud': [_put('sanctuary_spaces', 'space-1', _space())],
+        }),
+        jwtKeyB64Url: _key,
+        now: _now,
+      );
+      expect(result.status, 200);
+      expect(result.body, {'applied': 1});
+      expect(database.recovered, isTrue);
+      expect(database.receipt, isTrue);
+    },
+  );
+
+  test('a patch of a row inserted for someone else is forbidden', () async {
+    final database = _LateOwnerSql(owner: 'alex', body: 'A quiet note');
     final result = await applyBatch(
       database: database,
       authorization: 'Bearer ${tokenFor('maya')}',
       rawBody: jsonEncode({
-        'crud': [_put('sanctuary_spaces', 'space-1', _space())],
+        'crud': [
+          _patch('sanctuary_reflections', 'reflection-1', const {
+            'body': 'A quiet note',
+          }),
+        ],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 403);
+    expect(database.writes, 0);
+  });
+
+  test('a patch that matches the caller row writes nothing', () async {
+    final database = _LateOwnerSql(owner: 'maya', body: 'A quiet note');
+    final result = await applyBatch(
+      database: database,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [
+          _patch('sanctuary_reflections', 'reflection-1', const {
+            'body': 'A quiet note',
+          }),
+        ],
       }),
       jwtKeyB64Url: _key,
       now: _now,
     );
     expect(result.status, 200);
     expect(result.body, {'applied': 1});
-    expect(database.writes, 1);
-    expect(database.committed, isTrue);
+    expect(database.writes, 0);
   });
 
   test(
@@ -546,6 +700,17 @@ void main() {
     expect(retried.status, 200);
     expect(retried.body, {'applied': 1});
     expect(gate.secondWrites, 0);
+  });
+
+  test('a provisioned receipt table does not need schema create', () async {
+    final ready = _NoCreateReceipts();
+    await ensureSanctuaryTables(ready);
+    expect(ready.probed, isTrue);
+    final missing = _NoCreateReceipts(missing: true);
+    await expectLater(
+      ensureSanctuaryTables(missing),
+      throwsA(isA<StateError>()),
+    );
   });
 
   test('a deadlock is retried and another query error is not', () async {
@@ -1468,6 +1633,157 @@ void main() {
       expect(rejected.body, {'error': 'invalid column value'});
       expect(await _count(opened.database, 'sanctuary_spaces'), 0);
     });
+
+    test('sort_order 2147483648 is 409 and stores neither row', () async {
+      final sql = await _publicationAdapter();
+      final result = await applyBatch(
+        database: sql,
+        authorization: 'Bearer ${tokenFor('adapter-user')}',
+        rawBody: jsonEncode({
+          'uploadId': 'sort-overflow',
+          'crud': [
+            _put('sanctuary_spaces', 'space-int-ok', _space(slug: 'int-ok')),
+            _put(
+              'sanctuary_spaces',
+              'space-int-over',
+              _space(slug: 'int-over', sortOrder: 2147483648),
+            ),
+          ],
+        }),
+        jwtKeyB64Url: _key,
+        now: _now,
+      );
+      expect(result.status, 409);
+      expect(result.body, {'error': 'invalid column value'});
+      final stored = await sql.query(
+        'SELECT id FROM sanctuary_spaces WHERE slug IN (@ok, @over)',
+        {'ok': 'int-ok', 'over': 'int-over'},
+      );
+      expect(stored, isEmpty);
+    });
+
+    test(
+      'a repeated put of the same id stores the row and a receipt',
+      () async {
+        final sql = await _publicationAdapter();
+        final before = await _receipts(sql, 'adapter-user');
+        final first = await applyBatch(
+          database: sql,
+          authorization: 'Bearer ${tokenFor('adapter-user')}',
+          rawBody: jsonEncode({
+            'uploadId': 'repeat-a',
+            'crud': [
+              _put(
+                'sanctuary_spaces',
+                'space-repeat',
+                _space(slug: 'repeat-row', title: 'Quiet'),
+              ),
+            ],
+          }),
+          jwtKeyB64Url: _key,
+          now: _now,
+        );
+        final second = await applyBatch(
+          database: sql,
+          authorization: 'Bearer ${tokenFor('adapter-user')}',
+          rawBody: jsonEncode({
+            'uploadId': 'repeat-b',
+            'crud': [
+              _put(
+                'sanctuary_spaces',
+                'space-repeat',
+                _space(slug: 'repeat-row', title: 'Loud'),
+              ),
+            ],
+          }),
+          jwtKeyB64Url: _key,
+          now: _now,
+        );
+        expect(first.status, 200);
+        expect(second.status, 200);
+        expect(second.body, {'applied': 1});
+        final stored = await sql.query(
+          'SELECT title FROM sanctuary_spaces WHERE id = @id',
+          {'id': 'space-repeat'},
+        );
+        expect(stored, [
+          ['Loud'],
+        ]);
+        expect(await _receipts(sql, 'adapter-user'), before + 2);
+      },
+    );
+
+    test(
+      'the publication adapter retries 40P01 and not 42601',
+      () async {
+        final sql = await _publicationAdapter();
+        final deadlock = _AdapterFault(
+          sql,
+          faultSql:
+              "DO \$\$ BEGIN RAISE EXCEPTION 'deadlock detected' "
+              "USING ERRCODE = '40P01'; END \$\$",
+        );
+        final result = await applyBatch(
+          database: deadlock,
+          authorization: 'Bearer ${tokenFor('adapter-user')}',
+          rawBody: jsonEncode({
+            'uploadId': 'deadlock-1',
+            'crud': [
+              _put(
+                'sanctuary_spaces',
+                'space-deadlock',
+                _space(slug: 'deadlock', title: 'Held'),
+              ),
+            ],
+          }),
+          jwtKeyB64Url: _key,
+          now: _now,
+        );
+        expect(result.status, 200);
+        expect(result.body, {'applied': 1});
+        expect(deadlock.transactions, 2);
+        final stored = await sql.query(
+          'SELECT title FROM sanctuary_spaces WHERE id = @id',
+          {'id': 'space-deadlock'},
+        );
+        expect(stored, [
+          ['Held'],
+        ]);
+
+        final syntax = _AdapterFault(sql, faultSql: 'SELECT (');
+        await expectLater(
+          applyBatch(
+            database: syntax,
+            authorization: 'Bearer ${tokenFor('adapter-user')}',
+            rawBody: jsonEncode({
+              'uploadId': 'syntax-1',
+              'crud': [
+                _put(
+                  'sanctuary_spaces',
+                  'space-syntax',
+                  _space(slug: 'syntax', title: 'Nope'),
+                ),
+              ],
+            }),
+            jwtKeyB64Url: _key,
+            now: _now,
+          ),
+          throwsA(
+            isA<pg.ServerException>().having(
+              (error) => error.code,
+              'code',
+              '42601',
+            ),
+          ),
+        );
+        expect(syntax.transactions, 1);
+        final absent = await sql.query(
+          'SELECT id FROM sanctuary_spaces WHERE id = @id',
+          {'id': 'space-syntax'},
+        );
+        expect(absent, isEmpty);
+      },
+    );
   });
 }
 
@@ -1729,6 +2045,141 @@ final class _GateSql implements CrudSql {
   }
 }
 
+/// Receipt DDL is denied, and the follow-up read proves the table exists.
+final class _NoCreateReceipts implements CrudSql {
+  _NoCreateReceipts({this.missing = false});
+
+  final bool missing;
+  var probed = false;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    if (sql.contains('CREATE TABLE IF NOT EXISTS crud_upload_receipts')) {
+      throw DatabaseQueryException(
+        'permission denied for schema public',
+        code: '42501',
+      );
+    }
+    return 0;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    if (!sql.contains('crud_upload_receipts')) throw StateError(sql);
+    probed = true;
+    if (missing) throw StateError('missing receipt table');
+    return const [];
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
+}
+
+/// Aborts after 23505 until the gateway rolls back to its savepoint.
+final class _AbortingUniqueSql implements CrudSql {
+  var recovered = false;
+  var receipt = false;
+  var aborted = false;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    if (sql.startsWith('ROLLBACK TO SAVEPOINT')) {
+      recovered = true;
+      aborted = false;
+      return 0;
+    }
+    if (aborted) throw StateError('transaction is aborted');
+    if (sql.contains('ON CONFLICT') && parameters['id'] == 'space-1') {
+      aborted = true;
+      throw DatabaseUniqueViolationException(
+        'duplicate key value violates unique constraint',
+        code: '23505',
+        detail: 'Key (id)=(space-1) already exists.',
+      );
+    }
+    if (sql.startsWith('INSERT INTO crud_upload_receipts')) receipt = true;
+    return 0;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async => const [];
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
+}
+
+/// The row lock misses, then the locked read sees [owner].
+final class _LateOwnerSql implements CrudSql {
+  _LateOwnerSql({required this.owner, required this.body});
+
+  final String owner;
+  final String body;
+  var writes = 0;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    if (sql.contains('sanctuary_reflections') &&
+        (sql.startsWith('UPDATE') || sql.contains('ON CONFLICT'))) {
+      writes += 1;
+    }
+    return 1;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    if (sql.startsWith('SELECT author_id,')) {
+      return [
+        [owner, body],
+      ];
+    }
+    return const [];
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
+}
+
+/// Runs [faultSql] through [PostgresCrudSql] on the first transaction.
+final class _AdapterFault implements CrudSql {
+  _AdapterFault(this.inner, {required this.faultSql});
+
+  final PostgresCrudSql inner;
+  final String faultSql;
+  var transactions = 0;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) =>
+      inner.execute(sql, parameters);
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) => inner.query(sql, parameters);
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) {
+    transactions += 1;
+    final attempt = transactions;
+    return inner.transaction((tx) async {
+      if (attempt == 1) await tx.execute(faultSql, const {});
+      return action(tx);
+    });
+  }
+}
+
 /// Fails the first transaction with [code], then applies the batch.
 final class _FlakySql implements CrudSql {
   _FlakySql(this.code);
@@ -1882,4 +2333,92 @@ Future<Object?> _column(
     {'id': id},
   );
   return rows.single.single;
+}
+
+pg.Pool<void>? _adapterPool;
+
+Future<PostgresCrudSql> _publicationAdapter() async {
+  final existing = _adapterPool;
+  if (existing != null) return PostgresCrudSql(existing);
+  final socket = Directory('.serverpod/test/run').listSync().firstWhere((
+    entity,
+  ) {
+    return entity.path.contains('.s.PGSQL.');
+  });
+  final pool = pg.Pool.withEndpoints(
+    [
+      pg.Endpoint(
+        host: socket.path,
+        database: 'refuge_ps_test',
+        username: 'postgres',
+        password: _testDatabasePassword(),
+        isUnixSocket: true,
+      ),
+    ],
+    settings: pg.PoolSettings(sslMode: pg.SslMode.disable),
+  );
+  _adapterPool = pool;
+  addTearDown(() async {
+    final sql = PostgresCrudSql(pool);
+    try {
+      await sql.execute(
+        "DELETE FROM sanctuary_spaces WHERE id IN "
+        "('space-int-ok', 'space-int-over', 'space-repeat', 'space-deadlock')",
+        const {},
+      );
+      await sql.execute(
+        "DELETE FROM crud_upload_receipts WHERE subject = @subject",
+        const {'subject': 'adapter-user'},
+      );
+    } finally {
+      await pool.close();
+      if (identical(_adapterPool, pool)) _adapterPool = null;
+    }
+  });
+  return PostgresCrudSql(pool);
+}
+
+String _testDatabasePassword() {
+  final file = File('config/passwords.yaml');
+  if (!file.existsSync()) return 'test-only';
+  var inTest = false;
+  for (final line in file.readAsLinesSync()) {
+    if (line.startsWith('test:')) {
+      inTest = true;
+      continue;
+    }
+    if (inTest && line.isNotEmpty && !line.startsWith(' ')) break;
+    if (!inTest || !line.trimLeft().startsWith('database:')) continue;
+    return line.split(':').last.trim().replaceAll("'", '').replaceAll('"', '');
+  }
+  return 'test-only';
+}
+
+Future<int> _receipts(PostgresCrudSql sql, String subject) async {
+  final rows = await sql.query(
+    'SELECT count(*)::int FROM crud_upload_receipts WHERE subject = @subject',
+    {'subject': subject},
+  );
+  return rows.single.single as int;
+}
+
+const _hs256Header = {'alg': 'HS256', 'typ': 'JWT', 'kid': 'demo'};
+
+String _signedToken({
+  required Map<String, Object?> header,
+  required Map<String, Object?> payload,
+}) {
+  final signingInput = '${_b64Part(header)}.${_b64Part(payload)}';
+  final mac = Hmac(sha256, _keyBytes()).convert(utf8.encode(signingInput));
+  return '$signingInput.${_b64Part(mac.bytes)}';
+}
+
+String _b64Part(Object value) {
+  final bytes = value is List<int> ? value : utf8.encode(jsonEncode(value));
+  return base64Url.encode(bytes).replaceAll('=', '');
+}
+
+List<int> _keyBytes() {
+  final padded = _key.padRight(_key.length + ((4 - _key.length % 4) % 4), '=');
+  return base64Url.decode(padded);
 }

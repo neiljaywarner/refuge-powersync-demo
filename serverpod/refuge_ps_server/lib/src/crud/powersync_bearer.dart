@@ -125,6 +125,15 @@ PowerSyncClaims verifyPowerSyncBearer({
   }
   final parts = token.split('.');
   if (parts.length != 3) throw const JwtException('malformed');
+  final Object? header;
+  try {
+    header = jsonDecode(utf8.decode(_decodePart(parts[0])));
+  } on FormatException {
+    throw const JwtException('malformed');
+  }
+  if (header is! Map || header['alg'] != 'HS256') {
+    throw const JwtException('badAlgorithm');
+  }
   final mac = Hmac(sha256, key).convert(
     utf8.encode('${parts[0]}.${parts[1]}'),
   );
@@ -144,6 +153,10 @@ PowerSyncClaims verifyPowerSyncBearer({
   final current =
       (now ?? DateTime.now().toUtc()).millisecondsSinceEpoch ~/ 1000;
   if (exp is! int || exp <= current) throw const JwtException('expired');
+  final nbf = payload['nbf'];
+  if (nbf != null && (nbf is! int || current < nbf)) {
+    throw const JwtException('notYetValid');
+  }
   if (payload['aud'] != 'powersync') throw const JwtException('badAudience');
   final sub = payload['sub'];
   if (sub is! String || sub.isEmpty) throw const JwtException('missingSubject');

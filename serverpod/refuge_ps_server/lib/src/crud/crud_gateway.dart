@@ -206,11 +206,15 @@ bool _localHost(String host) =>
 String _text(String? value, String fallback) =>
     value == null || value.isEmpty ? fallback : value;
 
-PostgresCrudSql? _publicationSql;
+final _publicationPools = <String, PostgresCrudSql>{};
 
-/// Opens one pool to [target] and reuses it for later calls.
+/// Opens one pool per distinct [target] and reuses it for later calls.
+///
+/// Host, port, database, user, password, and TLS mode are all part of the
+/// key. A second call with the same target returns the same pool.
 Future<CrudSql> connectCrudDatabase(CrudDatabaseTarget target) async {
-  final existing = _publicationSql;
+  final key = _poolKey(target);
+  final existing = _publicationPools[key];
   if (existing != null) return existing;
   final pool = pg.Pool.withEndpoints(
     [
@@ -228,9 +232,13 @@ Future<CrudSql> connectCrudDatabase(CrudDatabaseTarget target) async {
     ),
   );
   final sql = PostgresCrudSql(pool);
-  _publicationSql = sql;
+  _publicationPools[key] = sql;
   return sql;
 }
+
+String _poolKey(CrudDatabaseTarget target) =>
+    '${target.host}\u0000${target.port}\u0000${target.database}\u0000'
+    '${target.username}\u0000${target.password}\u0000${target.sslMode.name}';
 
 /// [CrudSql] for the PowerSync publication database.
 final class PostgresCrudSql implements CrudSql {
@@ -534,9 +542,21 @@ Future<void> ensureSanctuaryTables(CrudSql database) {
 
 Future<void> _createSanctuaryTables(CrudSql database) async {
   for (final statement in _statements(loadSanctuarySchema())) {
-    await database.execute(statement, const {});
+    try {
+      await database.execute(statement, const {});
+    } catch (error) {
+      if (!_receiptTableProvisioned(statement, error)) rethrow;
+      await database.query(
+        'SELECT id FROM crud_upload_receipts LIMIT 0',
+        const {},
+      );
+    }
   }
 }
+
+bool _receiptTableProvisioned(String statement, Object error) =>
+    statement.contains('CREATE TABLE IF NOT EXISTS crud_upload_receipts') &&
+    _sqlState(error) == '42501';
 
 /// Largest CRUD body, matching the gateway's read limit.
 const crudMaxBodyBytes = 64 * 1024;
@@ -823,22 +843,22 @@ Future<CrudHttpResult> _write(
   required String subject,
   required Map<String, Object?> values,
 }) async {
-  final state = await _rowState(database, table, id);
   final owner = ownerColumn(table);
-  if (owner != null && state.exists && state.owner != subject) {
-    throw const OwnershipException('row is owned by someone else');
-  }
   final full = isFullRow(table, values);
-  if (method == 'PUT' && !full && !state.exists) {
-    throw ArgumentError('missing required fields for insert');
-  }
-  if (await _storedRowMatches(
+  final locked = await _lockedRow(
     database,
     table,
     id,
     values,
     fullPut: method == 'PUT' && full,
-  )) {
+  );
+  if (owner != null && locked.exists && locked.owner != subject) {
+    throw const OwnershipException('row is owned by someone else');
+  }
+  if (method == 'PUT' && !full && !locked.exists) {
+    throw ArgumentError('missing required fields for insert');
+  }
+  if (locked.matches) {
     return const CrudHttpResult(200, {'applied': 1});
   }
   if (await _slugOwnedByOtherId(database, table, id, values)) {
@@ -852,7 +872,7 @@ Future<CrudHttpResult> _write(
       : planPatch(table: table, id: id, subject: subject, values: values);
   final int affected;
   try {
-    affected = await database.execute(plan.sql, plan.parameters);
+    affected = await _executeWrite(database, plan.sql, plan.parameters);
   } on DatabaseForeignKeyViolationException {
     return const CrudHttpResult(409, {'error': 'referenced row is missing'});
   } on DatabaseUniqueViolationException catch (error) {
@@ -901,28 +921,78 @@ Future<bool> _slugOwnedByOtherId(
   return rows.any((row) => row.first != id);
 }
 
-Future<bool> _storedRowMatches(
+/// Runs one write. The publication adapter aborts the transaction on error,
+/// so that path rolls back to a savepoint first. Serverpod already does that
+/// around each statement.
+Future<int> _executeWrite(
+  CrudSql database,
+  String sql,
+  Map<String, Object?> parameters,
+) async {
+  if (database is _SessionTx) return database.execute(sql, parameters);
+  await database.execute('SAVEPOINT crud_write', const {});
+  try {
+    final affected = await database.execute(sql, parameters);
+    await database.execute('RELEASE SAVEPOINT crud_write', const {});
+    return affected;
+  } catch (error) {
+    await database.execute('ROLLBACK TO SAVEPOINT crud_write', const {});
+    rethrow;
+  }
+}
+
+/// Owner and compared values from one `FOR UPDATE` read.
+final class _LockedRow {
+  const _LockedRow({
+    required this.exists,
+    required this.owner,
+    required this.matches,
+  });
+
+  final bool exists;
+  final String? owner;
+  final bool matches;
+}
+
+Future<_LockedRow> _lockedRow(
   CrudSql database,
   String table,
   String id,
   Map<String, Object?> values, {
   required bool fullPut,
 }) async {
-  final columns = [
+  final owner = ownerColumn(table);
+  final compared = [
     for (final column in _columns[table]!)
-      if (column != 'id' && (fullPut || values.containsKey(column))) column,
+      if (column != 'id' &&
+          column != owner &&
+          (fullPut || values.containsKey(column)))
+        column,
   ];
-  if (columns.isEmpty) return false;
+  final selected = [?owner, ...compared];
+  if (selected.isEmpty) {
+    return const _LockedRow(exists: false, owner: null, matches: false);
+  }
   final rows = await database.query(
-    'SELECT ${columns.join(', ')} FROM $table WHERE id = @id FOR UPDATE',
+    'SELECT ${selected.join(', ')} FROM $table WHERE id = @id FOR UPDATE',
     {'id': id},
   );
-  if (rows.length != 1) return false;
-  final stored = rows.single;
-  for (var index = 0; index < columns.length; index++) {
-    if (stored[index] != values[columns[index]]) return false;
+  if (rows.length != 1) {
+    return const _LockedRow(exists: false, owner: null, matches: false);
   }
-  return true;
+  final stored = rows.single;
+  var index = 0;
+  String? storedOwner;
+  if (owner != null) {
+    storedOwner = stored[index] as String?;
+    index += 1;
+  }
+  var matches = compared.isNotEmpty;
+  for (final column in compared) {
+    if (stored[index] != values[column]) matches = false;
+    index += 1;
+  }
+  return _LockedRow(exists: true, owner: storedOwner, matches: matches);
 }
 
 const _uploadAttempts = 3;
@@ -953,11 +1023,20 @@ Future<int> _applyClaimed(
         );
         return total;
       });
-    } on DatabaseQueryException catch (error) {
-      if (attempt == _uploadAttempts || !_retryableQuery(error.code)) rethrow;
+    } catch (error) {
+      if (attempt == _uploadAttempts || !_retryableSqlState(error)) rethrow;
     }
   }
 }
+
+bool _retryableSqlState(Object error) =>
+    _sqlState(error) == '40P01' || _sqlState(error) == '40001';
+
+String? _sqlState(Object error) => switch (error) {
+  DatabaseQueryException(:final code) => code,
+  pg.ServerException(:final code) => code,
+  _ => null,
+};
 
 Future<void> _claimUpload(CrudSql database, String id) async {
   await database.query(
@@ -985,8 +1064,6 @@ Future<void> _lockBatchRows(
     );
   }
 }
-
-bool _retryableQuery(String? code) => code == '40P01' || code == '40001';
 
 String _uploadReceiptId(
   String subject,

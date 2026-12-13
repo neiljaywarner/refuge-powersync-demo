@@ -57,10 +57,19 @@ CREATE TABLE app_users (
   role_label TEXT NOT NULL
 );
 
+-- Not published. Created here so POST /batch can read and insert receipts
+-- when the application role cannot CREATE in this schema.
+CREATE TABLE crud_upload_receipts (
+  id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  applied INTEGER NOT NULL
+);
+
 GRANT USAGE ON SCHEMA public TO powersync_role;
 GRANT SELECT ON sanctuary_spaces, sanctuary_reflections, sanctuary_comments, direct_messages
   TO powersync_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO refuge_app;
+GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
 
 CREATE PUBLICATION powersync FOR TABLE
   sanctuary_spaces,

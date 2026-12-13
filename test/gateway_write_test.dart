@@ -81,6 +81,36 @@ void main() {
       (planGatewayBatches(snapshotted).single['crud']! as List).first,
       containsPair('opData', {'body': 'short'}),
     );
+
+    final tags = <Object?>['a'];
+    final meta = <String, Object?>{'note': 'short'};
+    final nested = [
+      planGatewayWrite(
+        op: 'PUT',
+        table: 'sanctuary_reflections',
+        id: 'reflection-tags',
+        opData: {'body': 'short', 'tags': tags},
+        config: FeatureConfig.communityOnly,
+      ),
+      planGatewayWrite(
+        op: 'PUT',
+        table: 'sanctuary_reflections',
+        id: 'reflection-meta',
+        opData: {'body': 'short', 'meta': meta},
+        config: FeatureConfig.communityOnly,
+      ),
+    ];
+    tags.add('x' * 40000);
+    meta['note'] = 'x' * 40000;
+    final postedNested = planGatewayBatches(nested);
+    expect(postedNested, hasLength(1));
+    expect(
+      (postedNested.single['crud']! as List).first,
+      containsPair('opData', {
+        'body': 'short',
+        'tags': ['a'],
+      }),
+    );
   });
 
   test(

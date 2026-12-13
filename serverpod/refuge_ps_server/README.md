@@ -1,12 +1,17 @@
 # refuge_ps_server
 
-Start the server from the `serverpod/` directory with a PowerSync HMAC key and
-the publication database password. An empty or invalid `PS_JWK_K` stops
-startup before the route is registered. The key must be base64url and decode
-to at least 32 bytes.
+Start the server from the `serverpod/` directory. Reuse the `PS_JWK_K`
+already configured for PowerSync and the token issuer, and pass that same
+value here. An empty or invalid key stops startup before the route is
+registered. The key must be base64url and decode to at least 32 bytes.
+
+A fresh setup with no key yet can create one. Install that same value on
+PowerSync, the token issuer, and this server:
+
+    python3 -c 'import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))'
 
     cd refuge_ps_server
-    export PS_JWK_K="$(python3 -c 'import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))')"
+    export PS_JWK_K='the-shared-key'
     export DATABASE_HOST='127.0.0.1'
     export DATABASE_PASSWORD='your-password'
     serverpod start

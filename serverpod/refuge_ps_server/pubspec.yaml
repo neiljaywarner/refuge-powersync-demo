@@ -9,6 +9,9 @@ environment:
 resolution: workspace
 
 dependencies:
+  # Public packages from pub.dev. pub.refugesite.com hosts refuge_* only.
+  # Do not point these at Forgejo or replace them with a path dependency.
+  # tool/ci_guard.dart publishes refuge packages when FORGEJO_PUB_TOKEN is unset.
   crypto: ^3.0.2
   postgres: 3.7.0
   serverpod: 4.2.0
