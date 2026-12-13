@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:basic_utils/basic_utils.dart';
 import 'package:crypto/crypto.dart';
+import 'package:refuge_powersync_gateway/gateway.dart' as gateway;
 import 'package:refuge_ps_server/server.dart';
 import 'package:refuge_ps_server/src/auth/firebase_id_token.dart';
 import 'package:refuge_ps_server/src/auth/powersync_token.dart';
@@ -210,6 +211,9 @@ void main() {
       final token = map['token'] as String;
       expect(_jsonMap(_b64Decode(token.split('.')[1]))['sub'], 'uid-123');
       expect(_jsonMap(_b64Decode(token.split('.')[0]))['kid'], 'demo');
+      final claims = gateway.verifyJwt(token: token, keyB64Url: _key, now: now);
+      expect(claims.subject, 'uid-123');
+      expect(claims.audience, 'powersync');
     },
   );
 
@@ -343,6 +347,7 @@ void main() {
     addTearDown(() => server.close());
     final accepted = Completer<Socket>();
     server.listen((socket) {
+      addTearDown(socket.destroy);
       if (!accepted.isCompleted) accepted.complete(socket);
     });
     await expectLater(
@@ -364,7 +369,6 @@ void main() {
         if (!closed.isCompleted) closed.complete();
       },
     );
-    addTearDown(socket.destroy);
     await closed.future.timeout(const .new(seconds: 2));
   });
 
@@ -407,6 +411,137 @@ void main() {
     );
     expect(certs.byKid['test-key'], 'pem');
     expect(certs.expiresAt, now.add(const .new(seconds: 120)));
+  });
+
+  test('separate cache-control fields still honor max-age', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.add(HttpHeaders.cacheControlHeader, 'public')
+        ..headers.add(HttpHeaders.cacheControlHeader, 'max-age=120')
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () => now,
+    );
+    expect(certs.expiresAt, now.add(const .new(seconds: 120)));
+  });
+
+  test('s-maxage does not override max-age', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(
+          HttpHeaders.cacheControlHeader,
+          's-maxage=600, max-age=60',
+        )
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () => now,
+    );
+    expect(certs.expiresAt, now.add(const .new(seconds: 60)));
+  });
+
+  test('a refused ipv4 address is skipped for the next one', () async {
+    final server = await HttpServer.bind(InternetAddress('127.0.0.2'), 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=120')
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://certs.invalid:${server.port}/certs'),
+      clock: () => now,
+      lookupIpv4: (_) async => [
+        InternetAddress.loopbackIPv4,
+        InternetAddress('127.0.0.2'),
+      ],
+    );
+    expect(certs.byKid['test-key'], 'pem');
+  });
+
+  test('a timed out lookup does not open a socket', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close());
+    var accepted = 0;
+    server.listen((socket) {
+      accepted++;
+      socket.destroy();
+    });
+    await expectLater(
+      fetchSecureTokenCertificates(
+        url: Uri.parse('https://127.0.0.1:${server.port}/certs'),
+        timeout: const .new(milliseconds: 200),
+        clock: () => now,
+        lookupIpv4: (_) async {
+          await Future<void>.delayed(const .new(milliseconds: 500));
+          return [InternetAddress.loopbackIPv4];
+        },
+      ),
+      throwsA(isA<CertificateFetchException>()),
+    );
+    await Future<void>.delayed(const .new(milliseconds: 400));
+    expect(accepted, 0);
+  });
+
+  test('a tls socket error stays inside the fetch', () async {
+    final context = SecurityContext(withTrustedRoots: false)
+      ..useCertificateChainBytes(utf8.encode(certificate))
+      ..usePrivateKeyBytes(
+        utf8.encode(CryptoUtils.encodeRSAPrivateKeyToPem(privateKey)),
+      );
+    final server = await SecureServerSocket.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+      context,
+    );
+    addTearDown(() => server.close());
+    server.listen(
+      (socket) {
+        unawaited(
+          Future<void>.delayed(const .new(milliseconds: 50), socket.destroy),
+        );
+      },
+      onError: (Object _) {},
+    );
+    final zoneErrors = <Object>[];
+    Object? failure;
+    await runZonedGuarded(
+      () async {
+        try {
+          await expectLater(
+            fetchSecureTokenCertificates(
+              url: Uri.parse('https://127.0.0.1:${server.port}/certs'),
+              clock: () => now,
+              onBadCertificate: (_) => true,
+              timeout: const .new(seconds: 2),
+            ),
+            throwsA(isA<CertificateFetchException>()),
+          );
+          await Future<void>.delayed(const .new(milliseconds: 50));
+        } on Object catch (error) {
+          failure = error;
+        }
+      },
+      (error, _) => zoneErrors.add(error),
+    );
+    expect(failure, isNull);
+    expect(zoneErrors, isEmpty);
   });
 
   test('a missing firebase token does not load certificates', () async {
@@ -820,6 +955,36 @@ DEMO_PASSWORD=demo-only
     );
     expect(settings.projectId, 'demo-project');
     expect(settings.jwtKeyB64Url, _key);
+  });
+
+  test('process settings skip an unreadable dotenv', () {
+    final settings = tokenMintSettings(
+      environment: {
+        'FIREBASE_PROJECT_ID': 'demo-project',
+        'PS_JWK_K': _key,
+      },
+      readDotenv: () => throw const FileSystemException('.env'),
+    );
+    expect(settings.projectId, 'demo-project');
+    expect(settings.jwtKeyB64Url, _key);
+  });
+
+  test('an inline dotenv comment is not part of the key', () {
+    final plain = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'PS_JWK_K=$_key # local key\n'
+          'FIREBASE_PROJECT_ID=demo-project',
+    );
+    final quoted = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'PS_JWK_K="$_key # keep"\n'
+          'FIREBASE_PROJECT_ID=demo-project',
+    );
+    expect(plain.jwtKeyB64Url, _key);
+    expect(plain.projectId, 'demo-project');
+    expect(quoted.jwtKeyB64Url, '$_key # keep');
   });
 
   test('a bogus kid does not block a later key rotation', () async {

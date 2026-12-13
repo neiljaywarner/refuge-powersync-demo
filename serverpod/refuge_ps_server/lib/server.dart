@@ -58,11 +58,11 @@ void registerPowerSyncTokenRoute(
   Future<SecureTokenCertificates> Function()? loadCertificates,
   DateTime Function()? clock,
 }) {
-  final settings = tokenMintSettings();
+  final settings = _resolvedMintSettings(projectId, jwtKeyB64Url);
   pod.webServer.addRoute(
     TokenRoute(
-      projectId: projectId ?? settings.projectId,
-      jwtKeyB64Url: jwtKeyB64Url ?? settings.jwtKeyB64Url,
+      projectId: settings.projectId,
+      jwtKeyB64Url: settings.jwtKeyB64Url,
       loadCertificates: loadCertificates ?? fetchSecureTokenCertificates,
       clock: clock,
     ),
@@ -72,29 +72,35 @@ void registerPowerSyncTokenRoute(
 
 /// Firebase project id and the PowerSync HMAC key.
 ///
-/// A non-empty process value wins. Otherwise the nearest `.env` supplies it,
-/// which is the file PowerSync reads when an operator follows the local
-/// launch steps. `serverpod start` does not load that file itself. The key
-/// is not logged.
+/// A non-empty process value wins. The nearest `.env` is read only for a
+/// setting that is still empty, which is the file PowerSync reads when an
+/// operator follows the local launch steps. `serverpod start` does not load
+/// that file itself. The key is not logged.
 ({String projectId, String jwtKeyB64Url}) tokenMintSettings({
   Map<String, String>? environment,
   Map<String, String>? dotenv,
   String? dotenvText,
+  Map<String, String> Function()? readDotenv,
 }) {
   final env = environment ?? Platform.environment;
-  final file =
-      dotenv ??
-      (dotenvText == null ? _nearestTokenEnv() : _tokenEnv(dotenvText));
-  String value(String name) {
+  String fromProcess(String name) {
     final current = env[name];
     if (current != null && current.isNotEmpty) return current;
-    return file[name] ?? '';
+    return '';
   }
 
-  return (
-    projectId: value('FIREBASE_PROJECT_ID'),
-    jwtKeyB64Url: value('PS_JWK_K'),
-  );
+  var projectId = fromProcess('FIREBASE_PROJECT_ID');
+  var jwtKeyB64Url = fromProcess('PS_JWK_K');
+  if (projectId.isEmpty || jwtKeyB64Url.isEmpty) {
+    final file =
+        dotenv ??
+        (dotenvText != null
+            ? _tokenEnv(dotenvText)
+            : (readDotenv ?? _nearestTokenEnv)());
+    if (projectId.isEmpty) projectId = file['FIREBASE_PROJECT_ID'] ?? '';
+    if (jwtKeyB64Url.isEmpty) jwtKeyB64Url = file['PS_JWK_K'] ?? '';
+  }
+  return (projectId: projectId, jwtKeyB64Url: jwtKeyB64Url);
 }
 
 Map<String, String> _nearestTokenEnv() {
@@ -127,11 +133,35 @@ Map<String, String> _tokenEnv(String raw) {
   return values;
 }
 
-String _unquote(String value) {
-  if (value.length < 2) return value;
-  final quote = value[0];
-  if ((quote == '"' || quote == "'") && value.endsWith(quote)) {
-    return value.substring(1, value.length - 1);
+/// Explicit non-empty arguments win. Otherwise [tokenMintSettings] fills
+/// the gaps, and that reads `.env` only for a value still missing.
+({String projectId, String jwtKeyB64Url}) _resolvedMintSettings(
+  String? projectId,
+  String? jwtKeyB64Url,
+) {
+  final project = projectId ?? '';
+  final key = jwtKeyB64Url ?? '';
+  if (project.isNotEmpty && key.isNotEmpty) {
+    return (projectId: project, jwtKeyB64Url: key);
   }
-  return value;
+  final settings = tokenMintSettings();
+  return (
+    projectId: project.isNotEmpty ? project : settings.projectId,
+    jwtKeyB64Url: key.isNotEmpty ? key : settings.jwtKeyB64Url,
+  );
+}
+
+/// Compose-compatible value: a quoted value keeps its text, and an unquoted
+/// value drops a whitespace-led `#` comment.
+String _unquote(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return '';
+  final quote = trimmed[0];
+  if (quote == '"' || quote == "'") {
+    final end = trimmed.indexOf(quote, 1);
+    if (end > 0) return trimmed.substring(1, end);
+  }
+  final comment = RegExp(r'[ \t]#').firstMatch(trimmed);
+  if (comment == null) return trimmed;
+  return trimmed.substring(0, comment.start).trimRight();
 }

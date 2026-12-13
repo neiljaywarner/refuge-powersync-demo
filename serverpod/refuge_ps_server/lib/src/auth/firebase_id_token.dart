@@ -144,16 +144,20 @@ void _requireNotAfter(Object? claim, int now, String code) {
 /// bounds the headers and the body. A missing `max-age` is cached for one
 /// hour. `max-age=0` is immediately stale. [clock] sets
 /// [SecureTokenCertificates.expiresAt]. [onBadCertificate] stays null in
-/// production, so TLS hostname verification stays on.
+/// production, so TLS hostname verification stays on. [lookupIpv4] replaces
+/// DNS in tests. A timed-out fetch cancels the attempt before it connects.
 Future<SecureTokenCertificates> fetchSecureTokenCertificates({
   Uri? url,
   HttpClient? client,
   DateTime Function()? clock,
   Duration timeout = const .new(seconds: 10),
   bool Function(X509Certificate certificate)? onBadCertificate,
+  Future<List<InternetAddress>> Function(String host)? lookupIpv4,
 }) async {
   final target = url ?? Uri.parse(secureTokenCertificateUrl);
-  final http = client ?? _ipv4Client(onBadCertificate: onBadCertificate);
+  final http =
+      client ??
+      _ipv4Client(onBadCertificate: onBadCertificate, lookup: lookupIpv4);
   final reading = _readCertificates(http, target, clock ?? DateTime.now);
   reading.ignore();
   try {
@@ -188,87 +192,179 @@ Future<SecureTokenCertificates> _readCertificates(
 }
 
 Duration _certificateTtl(HttpClientResponse response) {
-  final header = response.headers.value(HttpHeaders.cacheControlHeader);
-  final match = header == null
-      ? null
-      : RegExp(r'max-age=(\d+)').firstMatch(header);
-  final seconds = match == null ? null : int.tryParse(match[1]!);
+  final seconds = _maxAgeSeconds(
+    response.headers[HttpHeaders.cacheControlHeader] ?? const [],
+  );
   if (seconds == null) return const .new(hours: 1);
   return .new(seconds: seconds);
 }
 
+/// Reads `max-age` by directive name from every Cache-Control field.
+///
+/// `s-maxage` does not match. The last `max-age` wins. A missing directive
+/// returns null so the caller keeps the one-hour fallback.
+int? _maxAgeSeconds(List<String> fields) {
+  int? seconds;
+  for (final field in fields) {
+    for (final part in field.split(',')) {
+      final directive = part.trim().toLowerCase();
+      const name = 'max-age=';
+      if (!directive.startsWith(name)) continue;
+      seconds = int.tryParse(directive.substring(name.length).trim());
+    }
+  }
+  return seconds;
+}
+
 HttpClient _ipv4Client({
   bool Function(X509Certificate certificate)? onBadCertificate,
+  Future<List<InternetAddress>> Function(String host)? lookup,
 }) {
   final http = HttpClient()..connectionTimeout = const .new(seconds: 10);
+  final resolve = lookup ?? _lookupIpv4;
   http.connectionFactory = (uri, proxyHost, proxyPort) => _ipv4Connect(
     uri,
     proxyHost,
     proxyPort,
     onBadCertificate: onBadCertificate,
+    lookup: resolve,
   );
   return http;
 }
 
-/// Connects over IPv4. Direct HTTPS is wrapped with the request host as SNI,
-/// because [HttpClient] does not upgrade a factory socket itself.
+Future<List<InternetAddress>> _lookupIpv4(String host) =>
+    InternetAddress.lookup(host, type: .IPv4);
+
+/// Returns a task before DNS or TCP so a timeout can cancel the attempt.
+///
+/// Each IPv4 address is tried when the previous one refuses. Direct HTTPS
+/// keeps [Uri.host] as the TLS name.
 Future<ConnectionTask<Socket>> _ipv4Connect(
   Uri uri,
   String? proxyHost,
   int? proxyPort, {
   bool Function(X509Certificate certificate)? onBadCertificate,
-}) async {
-  final host = proxyHost ?? uri.host;
-  final port = proxyPort ?? uri.port;
-  final addresses = await InternetAddress.lookup(host, type: .IPv4);
-  if (addresses.isEmpty) {
-    throw const SocketException('no ipv4 address');
-  }
-  final address = addresses.first;
-  if (uri.scheme == 'https' && proxyHost == null) {
-    return _tlsConnection(
-      address,
-      port,
-      uri.host,
-      onBadCertificate: onBadCertificate,
-    );
-  }
-  return ConnectionTask.fromSocket(
-    Socket.connect(address, port, timeout: const .new(seconds: 10)),
-    () {},
+  required Future<List<InternetAddress>> Function(String host) lookup,
+}) {
+  final session = _Ipv4Session(
+    uri: uri,
+    proxyHost: proxyHost,
+    proxyPort: proxyPort,
+    onBadCertificate: onBadCertificate,
+    lookup: lookup,
   );
+  return Future.value(session.task);
 }
 
-/// Upgrades [address]. [host] is the TLS name. Cancel closes the raw socket
-/// while the handshake is still running.
-///
-/// [SecureSocket.secure] detaches that socket, and [Socket.destroy] then
-/// returns without closing it. The raw socket is kept so cancel can close it.
-Future<ConnectionTask<Socket>> _tlsConnection(
-  InternetAddress address,
-  int port,
-  String host, {
-  bool Function(X509Certificate certificate)? onBadCertificate,
-}) async {
-  final raw = await RawSocket.connect(
-    address,
-    port,
-    timeout: const .new(seconds: 10),
-  );
-  var upgraded = false;
-  final handshake =
-      RawSecureSocket.secure(
+class _Ipv4Session {
+  _Ipv4Session({
+    required this.uri,
+    required this.proxyHost,
+    required this.proxyPort,
+    required this.onBadCertificate,
+    required this.lookup,
+  }) {
+    task = ConnectionTask.fromSocket(_open(), _cancel);
+  }
+
+  final Uri uri;
+  final String? proxyHost;
+  final int? proxyPort;
+  final bool Function(X509Certificate certificate)? onBadCertificate;
+  final Future<List<InternetAddress>> Function(String host) lookup;
+  late final ConnectionTask<Socket> task;
+  var _cancelled = false;
+  ConnectionTask<RawSocket>? _rawConnect;
+  ConnectionTask<Socket>? _plainConnect;
+  RawSocket? _raw;
+  Socket? _socket;
+
+  void _cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _rawConnect?.cancel();
+    _plainConnect?.cancel();
+    final raw = _raw;
+    if (raw != null) {
+      unawaited(raw.close().then<void>((_) {}, onError: (_, _) {}));
+    }
+    _socket?.destroy();
+  }
+
+  Future<Socket> _open() async {
+    final host = proxyHost ?? uri.host;
+    final port = proxyPort ?? uri.port;
+    final addresses = await lookup(host);
+    if (_cancelled) throw const SocketException('connection cancelled');
+    if (addresses.isEmpty) throw const SocketException('no ipv4 address');
+    final secure = uri.scheme == 'https' && proxyHost == null;
+    SocketException? refused;
+    for (final address in addresses) {
+      if (_cancelled) throw const SocketException('connection cancelled');
+      try {
+        if (secure) return await _tls(address, port, uri.host);
+        return await _plain(address, port);
+      } on SocketException catch (error) {
+        if (_cancelled) rethrow;
+        refused = error;
+      }
+    }
+    throw refused ?? const SocketException('no ipv4 address');
+  }
+
+  Future<Socket> _plain(InternetAddress address, int port) async {
+    final connecting = await Socket.startConnect(address, port);
+    if (_cancelled) {
+      connecting.cancel();
+      throw const SocketException('connection cancelled');
+    }
+    _plainConnect = connecting;
+    final socket = await connecting.socket;
+    _plainConnect = null;
+    if (_cancelled) {
+      socket.destroy();
+      throw const SocketException('connection cancelled');
+    }
+    _socket = socket;
+    return socket;
+  }
+
+  Future<Socket> _tls(InternetAddress address, int port, String host) async {
+    final connecting = await RawSocket.startConnect(address, port);
+    if (_cancelled) {
+      connecting.cancel();
+      throw const SocketException('connection cancelled');
+    }
+    _rawConnect = connecting;
+    final raw = await connecting.socket;
+    _rawConnect = null;
+    if (_cancelled) {
+      unawaited(raw.close().then<void>((_) {}, onError: (_, _) {}));
+      throw const SocketException('connection cancelled');
+    }
+    _raw = raw;
+    try {
+      final secure = await RawSecureSocket.secure(
         raw,
         host: host,
         onBadCertificate: onBadCertificate,
-      ).then<Socket>((secure) {
-        upgraded = true;
-        return _TlsSocket(secure);
-      });
-  return ConnectionTask.fromSocket(handshake, () {
-    if (upgraded) return;
-    unawaited(raw.close().then<void>((_) {}, onError: (_, _) {}));
-  });
+      );
+      _raw = null;
+      if (_cancelled) {
+        unawaited(secure.close().then<void>((_) {}, onError: (_, _) {}));
+        throw const SocketException('connection cancelled');
+      }
+      final socket = _TlsSocket(secure);
+      _socket = socket;
+      return socket;
+    } on Object {
+      _raw = null;
+      if (!_cancelled) {
+        unawaited(raw.close().then<void>((_) {}, onError: (_, _) {}));
+      }
+      rethrow;
+    }
+  }
 }
 
 /// Byte stream over a finished TLS socket. HttpClient writes the request here.
@@ -279,6 +375,8 @@ class _TlsSocket extends Stream<Uint8List> implements Socket {
       onError: _fail,
       onDone: _finish,
     );
+    // HttpClient reads the byte stream and does not listen to [done].
+    unawaited(done.then<void>((_) {}, onError: (_, _) {}));
   }
 
   final RawSecureSocket _raw;
@@ -418,7 +516,8 @@ class _TlsSocket extends Stream<Uint8List> implements Socket {
       _incoming.addError(error, stackTrace ?? StackTrace.current);
       unawaited(_incoming.close());
     }
-    if (!_done.isCompleted) _done.completeError(error, stackTrace);
+    // One error path. The byte stream keeps it visible to HttpClient.
+    if (!_done.isCompleted) _done.complete();
   }
 
   void _finish() {
