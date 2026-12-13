@@ -26,6 +26,10 @@ const _shortKey = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMS1ieXRlcyEhIQ';
 const _keep = Object();
 
 void main() {
+  final savedOverrides = HttpOverrides.current;
+  HttpOverrides.global = _DirectHttp();
+  tearDownAll(() => HttpOverrides.global = savedOverrides);
+
   late RSAPrivateKey privateKey;
   late String certificate;
 
@@ -286,6 +290,44 @@ void main() {
       expect(certs.expiresAt, now.add(const .new(seconds: 120)));
     },
   );
+
+  test('certificate freshness subtracts a nonzero Age header', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=120')
+        ..headers.set(HttpHeaders.ageHeader, '110')
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () => now,
+    );
+    expect(certs.expiresAt, now.add(const .new(seconds: 10)));
+  });
+
+  test('an Age header past max-age makes the document stale', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=120')
+        ..headers.set(HttpHeaders.ageHeader, '120')
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () => now,
+    );
+    expect(certs.expiresAt, now);
+  });
 
   test('a certificate document without max-age expires in one hour', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -627,19 +669,46 @@ void main() {
 
   test('a transport failure fetching certificates is unavailable', () async {
     final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    final port = probe.port;
-    await probe.close();
+    addTearDown(() => probe.close());
+    probe.listen((socket) => socket.destroy());
     final result = await PowerSyncTokenExchange(
       projectId: 'demo-project',
       jwtKeyB64Url: _key,
       clock: () => now,
       loadCertificates: () => fetchSecureTokenCertificates(
-        url: Uri.parse('http://127.0.0.1:$port/certs'),
+        url: Uri.parse('http://127.0.0.1:${probe.port}/certs'),
         timeout: const .new(seconds: 2),
       ),
     ).exchange(jsonEncode({'firebaseIdToken': firebaseToken()}));
     expect(result.status, 503);
     expect(result.body, {'error': 'certificate fetch failed'});
+  });
+
+  test('a blank project id is unavailable before certificates load', () async {
+    var loads = 0;
+    final result = await PowerSyncTokenExchange(
+      projectId: ' ',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        return certificateSet();
+      },
+    ).exchange(jsonEncode({'firebaseIdToken': 'present'}));
+    expect(result.status, 500);
+    expect(result.body, {'error': 'token mint unavailable'});
+    expect(loads, 0);
+  });
+
+  test('a token for another configured project is rejected', () async {
+    final result = await PowerSyncTokenExchange(
+      projectId: 'other-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async => certificateSet(),
+    ).exchange(jsonEncode({'firebaseIdToken': firebaseToken()}));
+    expect(result.status, 401);
+    expect(result.body, {'error': 'badAudience'});
   });
 
   test('an oversized body is rejected before certificates load', () async {
@@ -742,6 +811,47 @@ void main() {
     expect((await first).status, 200);
     expect((await second).status, 200);
     expect(loads, 2);
+  });
+
+  test('a fresh key waits for an in-flight certificate refresh', () async {
+    final started = Completer<void>();
+    final gate = Completer<void>();
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) {
+          return SecureTokenCertificates(
+            byKid: {'old-key': certificate},
+            expiresAt: now.add(const .new(hours: 1)),
+          );
+        }
+        if (loads == 2) {
+          if (!started.isCompleted) started.complete();
+          await gate.future;
+        }
+        return SecureTokenCertificates(
+          byKid: {'rotated-key': certificate},
+          expiresAt: now.add(const .new(hours: 1)),
+        );
+      },
+    );
+    final oldToken = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'old-key'),
+    });
+    expect((await exchange.exchange(oldToken)).status, 200);
+    final refreshing = exchange.exchange(
+      jsonEncode({'firebaseIdToken': firebaseToken(kid: 'rotated-key')}),
+    );
+    await started.future;
+    final during = exchange.exchange(oldToken);
+    gate.complete();
+    expect((await refreshing).status, 200);
+    expect((await during).status, 401);
+    expect((await during).body, {'error': 'unknownKey'});
   });
 
   test('the refresh cooldown starts after the certificate load', () async {
@@ -985,6 +1095,88 @@ DEMO_PASSWORD=demo-only
     expect(quoted.jwtKeyB64Url, '$_key # keep');
   });
 
+  test('a missing setting survives an unreadable dotenv', () {
+    var reads = 0;
+    final settings = tokenMintSettings(
+      environment: {'PS_JWK_K': _key},
+      readDotenv: () {
+        reads++;
+        throw const FileSystemException('.env');
+      },
+    );
+    expect(reads, 1);
+    expect(settings.jwtKeyB64Url, _key);
+    expect(settings.projectId, '');
+  });
+
+  test('the dotenv beside env example wins over a package file', () {
+    final root = Directory.systemTemp.createTempSync('token-env');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final pkg = Directory('${root.path}/serverpod/refuge_ps_server')
+      ..createSync(recursive: true);
+    File('${root.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
+    File('${root.path}/.env').writeAsStringSync(
+      'FIREBASE_PROJECT_ID=from-root\nPS_JWK_K=$_key\n',
+    );
+    File('${pkg.path}/.env').writeAsStringSync(
+      'FIREBASE_PROJECT_ID=from-package\nPS_JWK_K=cGFja2FnZQ\n',
+    );
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: pkg,
+    );
+    expect(settings.projectId, 'from-root');
+    expect(settings.jwtKeyB64Url, _key);
+  });
+
+  test('dotenv interpolation uses the same value compose expands', () {
+    final expanded = tokenMintSettings(
+      environment: {'LOCAL_PS_KEY': _key},
+      dotenvText:
+          'PS_JWK_K=\${LOCAL_PS_KEY}\n'
+          'FIREBASE_PROJECT_ID=demo-project\n',
+    );
+    final quoted = tokenMintSettings(
+      environment: {'LOCAL_PS_KEY': _key},
+      dotenvText:
+          'PS_JWK_K="\${LOCAL_PS_KEY}"\n'
+          'FIREBASE_PROJECT_ID=demo-project\n',
+    );
+    final literal = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          "PS_JWK_K='\${LOCAL_PS_KEY}'\n"
+          'FIREBASE_PROJECT_ID=demo-project\n',
+    );
+    final fallback = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'PS_JWK_K=\${LOCAL_PS_KEY:-$_key}\n'
+          'FIREBASE_PROJECT_ID=demo-project\n',
+    );
+    expect(expanded.jwtKeyB64Url, _key);
+    expect(quoted.jwtKeyB64Url, _key);
+    expect(literal.jwtKeyB64Url, '\${LOCAL_PS_KEY}');
+    expect(fallback.jwtKeyB64Url, _key);
+  });
+
+  test('local certificate clients bypass HTTP_PROXY', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response.statusCode = 204;
+      unawaited(request.response.close());
+    });
+    final client = HttpClient();
+    addTearDown(client.close);
+    final request = await client.getUrl(
+      Uri.parse('http://127.0.0.1:${server.port}/'),
+    );
+    final response = await request.close();
+    expect(response.statusCode, 204);
+    await response.drain<void>();
+  });
+
   test('a bogus kid does not block a later key rotation', () async {
     var current = now;
     var loads = 0;
@@ -1014,6 +1206,16 @@ DEMO_PASSWORD=demo-only
     expect((await exchange.exchange(rotated)).status, 200);
     expect(loads, 3);
   });
+}
+
+class _DirectHttp extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)..findProxy = (_) => 'DIRECT';
+
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'PROXY 127.0.0.1:9';
 }
 
 void _putClaim(Map<String, Object?> claims, String name, Object? value) {

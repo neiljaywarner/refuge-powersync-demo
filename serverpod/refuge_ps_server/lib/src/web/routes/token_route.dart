@@ -69,6 +69,9 @@ class PowerSyncTokenExchange {
         'error': 'firebaseIdToken is required',
       });
     }
+    if (projectId.trim().isEmpty) {
+      return const TokenHttpResult(500, {'error': 'token mint unavailable'});
+    }
     try {
       final certificates = await _load(refresh: false);
       var result = _issue(rawBody, certificates.byKid);
@@ -100,14 +103,14 @@ class PowerSyncTokenExchange {
   }
 
   Future<SecureTokenCertificates> _load({required bool refresh}) {
+    final pending = _loading;
+    if (pending != null) return pending;
     final cached = _cached;
     if (!refresh &&
         cached != null &&
         _clock().toUtc().isBefore(cached.expiresAt)) {
       return Future.value(cached);
     }
-    final pending = _loading;
-    if (pending != null) return pending;
     final loading = _fetch();
     _loading = loading;
     return loading;

@@ -72,15 +72,17 @@ void registerPowerSyncTokenRoute(
 
 /// Firebase project id and the PowerSync HMAC key.
 ///
-/// A non-empty process value wins. The nearest `.env` is read only for a
-/// setting that is still empty, which is the file PowerSync reads when an
-/// operator follows the local launch steps. `serverpod start` does not load
-/// that file itself. The key is not logged.
+/// A non-empty process value wins. `.env` is read only for a setting that is
+/// still empty. The file next to `.env.example` wins over a closer package
+/// file, which is the file Compose reads for `PS_JWK_K`. An unreadable file
+/// leaves that setting empty. `serverpod start` does not load the file
+/// itself. The key is not logged.
 ({String projectId, String jwtKeyB64Url}) tokenMintSettings({
   Map<String, String>? environment,
   Map<String, String>? dotenv,
   String? dotenvText,
   Map<String, String> Function()? readDotenv,
+  Directory? dotenvDirectory,
 }) {
   final env = environment ?? Platform.environment;
   String fromProcess(String name) {
@@ -92,32 +94,69 @@ void registerPowerSyncTokenRoute(
   var projectId = fromProcess('FIREBASE_PROJECT_ID');
   var jwtKeyB64Url = fromProcess('PS_JWK_K');
   if (projectId.isEmpty || jwtKeyB64Url.isEmpty) {
-    final file =
-        dotenv ??
-        (dotenvText != null
-            ? _tokenEnv(dotenvText)
-            : (readDotenv ?? _nearestTokenEnv)());
+    final file = _tokenFile(
+      env,
+      dotenv: dotenv,
+      dotenvText: dotenvText,
+      readDotenv: readDotenv,
+      start: dotenvDirectory,
+    );
     if (projectId.isEmpty) projectId = file['FIREBASE_PROJECT_ID'] ?? '';
     if (jwtKeyB64Url.isEmpty) jwtKeyB64Url = file['PS_JWK_K'] ?? '';
   }
   return (projectId: projectId, jwtKeyB64Url: jwtKeyB64Url);
 }
 
-Map<String, String> _nearestTokenEnv() {
-  var dir = Directory.current;
+Map<String, String> _tokenFile(
+  Map<String, String> environment, {
+  Map<String, String>? dotenv,
+  String? dotenvText,
+  Map<String, String> Function()? readDotenv,
+  Directory? start,
+}) {
+  if (dotenv != null) return dotenv;
+  if (dotenvText != null) return _tokenEnv(dotenvText, environment);
+  if (readDotenv != null) {
+    try {
+      return readDotenv();
+    } on FileSystemException {
+      return const {};
+    }
+  }
+  return _outerTokenEnv(environment, start: start);
+}
+
+/// The `.env` beside `.env.example` wins. A closer package file does not.
+Map<String, String> _outerTokenEnv(
+  Map<String, String> environment, {
+  Directory? start,
+}) {
+  var dir = start ?? Directory.current;
+  File? nearest;
+  File? marked;
   for (var depth = 0; depth < 5; depth++) {
-    final file = File('${dir.path}/.env');
-    if (file.existsSync()) return _tokenEnv(file.readAsStringSync());
+    final envFile = File('${dir.path}/.env');
+    if (envFile.existsSync()) {
+      nearest ??= envFile;
+      if (File('${dir.path}/.env.example').existsSync()) marked = envFile;
+    }
     final parent = dir.parent;
     if (parent.path == dir.path) break;
     dir = parent;
   }
-  return const {};
+  final chosen = marked ?? nearest;
+  if (chosen == null) return const {};
+  try {
+    return _tokenEnv(chosen.readAsStringSync(), environment);
+  } on FileSystemException {
+    return const {};
+  }
 }
 
-/// Reads only the two token settings. Other lines are ignored.
-Map<String, String> _tokenEnv(String raw) {
+/// Reads the two token settings. Other names stay available for `${...}`.
+Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
   final values = <String, String>{};
+  final defined = <String, String>{};
   for (final line in raw.split('\n')) {
     final trimmed = line.trim();
     if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
@@ -127,14 +166,22 @@ Map<String, String> _tokenEnv(String raw) {
     final separator = body.indexOf('=');
     if (separator <= 0) continue;
     final name = body.substring(0, separator).trim();
-    if (name != 'FIREBASE_PROJECT_ID' && name != 'PS_JWK_K') continue;
-    values[name] = _unquote(body.substring(separator + 1).trim());
+    final parsed = _dotenvValue(body.substring(separator + 1));
+    final resolved = _interpolate(
+      parsed.text,
+      interpolate: parsed.interpolate,
+      environment: environment,
+      file: defined,
+    );
+    defined[name] = resolved;
+    if (name == 'FIREBASE_PROJECT_ID' || name == 'PS_JWK_K') {
+      values[name] = resolved;
+    }
   }
   return values;
 }
 
-/// Explicit non-empty arguments win. Otherwise [tokenMintSettings] fills
-/// the gaps, and that reads `.env` only for a value still missing.
+/// Explicit non-empty arguments win before any file read.
 ({String projectId, String jwtKeyB64Url}) _resolvedMintSettings(
   String? projectId,
   String? jwtKeyB64Url,
@@ -144,24 +191,119 @@ Map<String, String> _tokenEnv(String raw) {
   if (project.isNotEmpty && key.isNotEmpty) {
     return (projectId: project, jwtKeyB64Url: key);
   }
-  final settings = tokenMintSettings();
-  return (
-    projectId: project.isNotEmpty ? project : settings.projectId,
-    jwtKeyB64Url: key.isNotEmpty ? key : settings.jwtKeyB64Url,
+  final settings = tokenMintSettings(
+    environment: {
+      ...Platform.environment,
+      if (project.isNotEmpty) 'FIREBASE_PROJECT_ID': project,
+      if (key.isNotEmpty) 'PS_JWK_K': key,
+    },
   );
+  return (projectId: settings.projectId, jwtKeyB64Url: settings.jwtKeyB64Url);
 }
 
-/// Compose-compatible value: a quoted value keeps its text, and an unquoted
-/// value drops a whitespace-led `#` comment.
-String _unquote(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) return '';
+/// A quoted value keeps its text. An unquoted value drops a `#` comment.
+({String text, bool interpolate}) _dotenvValue(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return (text: '', interpolate: false);
   final quote = trimmed[0];
-  if (quote == '"' || quote == "'") {
+  if (quote == "'" || quote == '"') {
     final end = trimmed.indexOf(quote, 1);
-    if (end > 0) return trimmed.substring(1, end);
+    if (end > 0) {
+      return (text: trimmed.substring(1, end), interpolate: quote == '"');
+    }
   }
   final comment = RegExp(r'[ \t]#').firstMatch(trimmed);
-  if (comment == null) return trimmed;
-  return trimmed.substring(0, comment.start).trimRight();
+  final text = comment == null
+      ? trimmed
+      : trimmed.substring(0, comment.start).trimRight();
+  return (text: text, interpolate: true);
+}
+
+/// Compose substitution. A process value wins over an earlier file value.
+String _interpolate(
+  String value, {
+  required bool interpolate,
+  required Map<String, String> environment,
+  required Map<String, String> file,
+}) {
+  if (!interpolate || !value.contains('\$')) return value;
+  final out = StringBuffer();
+  for (var i = 0; i < value.length; i++) {
+    if (value[i] != '\$') {
+      out.write(value[i]);
+      continue;
+    }
+    if (i + 1 < value.length && value[i + 1] == '\$') {
+      out.write('\$');
+      i++;
+      continue;
+    }
+    if (i + 1 < value.length && value[i + 1] == '{') {
+      final end = value.indexOf('}', i + 2);
+      if (end < 0) {
+        out.write(value[i]);
+        continue;
+      }
+      out.write(_composeExpr(value.substring(i + 2, end), environment, file));
+      i = end;
+      continue;
+    }
+    final name = RegExp(
+      r'[A-Za-z_][A-Za-z0-9_]*',
+    ).matchAsPrefix(value, i + 1);
+    if (name == null) {
+      out.write('\$');
+      continue;
+    }
+    out.write(_lookupVar(name.group(0)!, environment, file) ?? '');
+    i = name.end - 1;
+  }
+  return out.toString();
+}
+
+String _composeExpr(
+  String expr,
+  Map<String, String> environment,
+  Map<String, String> file,
+) {
+  final empty = expr.indexOf(':-');
+  if (empty > 0) {
+    final name = expr.substring(0, empty);
+    final fallback = expr.substring(empty + 2);
+    final current = _lookupVar(name, environment, file);
+    if (current == null || current.isEmpty) {
+      return _interpolate(
+        fallback,
+        interpolate: true,
+        environment: environment,
+        file: file,
+      );
+    }
+    return current;
+  }
+  final unset = expr.indexOf('-');
+  if (unset > 0) {
+    final name = expr.substring(0, unset);
+    final current = _lookupVar(name, environment, file);
+    if (current == null) {
+      return _interpolate(
+        expr.substring(unset + 1),
+        interpolate: true,
+        environment: environment,
+        file: file,
+      );
+    }
+    return current;
+  }
+  return _lookupVar(expr, environment, file) ?? '';
+}
+
+String? _lookupVar(
+  String name,
+  Map<String, String> environment,
+  Map<String, String> file,
+) {
+  if (environment.containsKey(name)) return environment[name];
+  if (file.containsKey(name)) return file[name];
+  return null;
 }

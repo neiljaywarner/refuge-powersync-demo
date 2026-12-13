@@ -196,7 +196,15 @@ Duration _certificateTtl(HttpClientResponse response) {
     response.headers[HttpHeaders.cacheControlHeader] ?? const [],
   );
   if (seconds == null) return const .new(hours: 1);
-  return .new(seconds: seconds);
+  final remaining = seconds - _responseAge(response);
+  if (remaining <= 0) return .zero;
+  return .new(seconds: remaining);
+}
+
+int _responseAge(HttpClientResponse response) {
+  final header = response.headers.value(HttpHeaders.ageHeader);
+  if (header == null) return 0;
+  return int.tryParse(header.trim()) ?? 0;
 }
 
 /// Reads `max-age` by directive name from every Cache-Control field.
