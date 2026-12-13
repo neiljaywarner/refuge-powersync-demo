@@ -142,6 +142,11 @@ void main() {
     );
     expect(sql, contains("public.sanctuary_spaces'::regclass"));
     expect(sql, contains('puballtables'));
+    expect(sql, contains('pg_publication_namespace'));
+    expect(
+      sql,
+      contains('alter table crud_upload_receipts owner to powersync_role'),
+    );
     final receipts = sql.indexOf(
       'create table if not exists crud_upload_receipts',
     );

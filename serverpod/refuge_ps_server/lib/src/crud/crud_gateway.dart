@@ -533,6 +533,19 @@ BEGIN
     RAISE EXCEPTION
       'powersync is FOR ALL TABLES and would publish crud_upload_receipts';
   END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM pg_publication_namespace
+    JOIN pg_publication
+      ON pg_publication.oid = pg_publication_namespace.pnpubid
+    JOIN pg_namespace
+      ON pg_namespace.oid = pg_publication_namespace.pnnspid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_namespace.nspname = 'public'
+  ) THEN
+    RAISE EXCEPTION
+      'powersync publishes schema public and would publish crud_upload_receipts';
+  END IF;
 END
 $$;
 
@@ -556,6 +569,7 @@ REVOKE UPDATE, DELETE, TRUNCATE ON crud_upload_receipts FROM refuge_app;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync_role') THEN
+    ALTER TABLE crud_upload_receipts OWNER TO powersync_role;
     GRANT SELECT ON sanctuary_spaces TO powersync_role;
     GRANT SELECT ON sanctuary_reflections TO powersync_role;
     GRANT SELECT ON sanctuary_comments TO powersync_role;

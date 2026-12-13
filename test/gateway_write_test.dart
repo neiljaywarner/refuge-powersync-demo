@@ -223,6 +223,7 @@ void main() {
         ),
         throwsA(
           isA<GatewayUploadException>()
+              .having((error) => error.mayCorrect, 'mayCorrect', isTrue)
               .having((error) => error.committed, 'committed', isEmpty)
               .having((error) => error.pending, 'pending', small),
         ),
@@ -246,6 +247,7 @@ void main() {
         );
       } on GatewayUploadException catch (error) {
         resumedFailure = error;
+        expect(error.mayCorrect, isTrue);
         expect(error.committed, [named.first]);
         expect(error.pending, repeated.skip(1));
         final again = planGatewayBatches(
@@ -257,6 +259,86 @@ void main() {
         expect(again[1]['uploadId'], isNot(named[1]['uploadId']));
       }
       expect(resumedFailure, isA<GatewayUploadException>());
+
+      Object? unconfirmed;
+      try {
+        await postGatewayBatches(
+          writes: repeated,
+          uploadId: 'aba',
+          post:
+              ({
+                required String httpMethod,
+                required String path,
+                required Map<String, Object?> body,
+              }) async =>
+                  body['uploadId'].toString().startsWith('aba:1:') ? 504 : 200,
+        );
+      } on GatewayUploadException catch (error) {
+        unconfirmed = error;
+        expect(error.mayCorrect, isFalse);
+        expect(error.committed, named.take(2));
+        expect(error.pending, [repeated.last]);
+        final kept = planGatewayBatches(
+          [chunk('C' * 40000)],
+          uploadId: 'aba',
+          committed: error.committed,
+        );
+        expect(kept[0], named[0]);
+        expect(kept[1], named[1]);
+        expect(kept[2]['uploadId'], isNot(named[2]['uploadId']));
+      }
+      expect(unconfirmed, isA<GatewayUploadException>());
+
+      Object? dropped;
+      try {
+        await postGatewayBatches(
+          writes: repeated,
+          uploadId: 'aba',
+          post:
+              ({
+                required String httpMethod,
+                required String path,
+                required Map<String, Object?> body,
+              }) async {
+                if (body['uploadId'].toString().startsWith('aba:1:')) {
+                  throw StateError('socket closed');
+                }
+                return 200;
+              },
+        );
+      } on GatewayUploadException catch (error) {
+        dropped = error;
+        expect(error.status, 0);
+        expect(error.mayCorrect, isFalse);
+        expect(error.cause, isA<StateError>());
+        expect(error.committed, named.take(2));
+        expect(error.pending, [repeated.last]);
+      }
+      expect(dropped, isA<GatewayUploadException>());
+
+      GatewayWrite keyed(Map<String, Object?> data) => planGatewayWrite(
+        op: 'PATCH',
+        table: 'sanctuary_reflections',
+        id: 'reflection-keys',
+        opData: data,
+        config: FeatureConfig.communityOnly,
+      );
+      final forward = planGatewayBatches([
+        keyed({'b': 1, 'a': 2}),
+      ], uploadId: 'keys');
+      final backward = planGatewayBatches([
+        keyed({'a': 2, 'b': 1}),
+      ], uploadId: 'keys');
+      expect(forward.single['uploadId'], backward.single['uploadId']);
+      final ordered = planGatewayBatches([
+        keyed({'a': 1}),
+        keyed({'a': 2}),
+      ], uploadId: 'order');
+      final reversed = planGatewayBatches([
+        keyed({'a': 2}),
+        keyed({'a': 1}),
+      ], uploadId: 'order');
+      expect(ordered.single['uploadId'], isNot(reversed.single['uploadId']));
 
       final tagged = planGatewayBatches(small.take(2), uploadId: 'tx-7');
       final retried = planGatewayBatches(small.take(2), uploadId: 'tx-7');

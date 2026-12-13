@@ -76,6 +76,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON direct_messages TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON app_users TO refuge_app;
 GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON crud_upload_receipts FROM refuge_app;
+-- refuge_app owns the database, and that role owns schema public, so it could
+-- drop this table. The replication role owns the table instead.
+ALTER TABLE crud_upload_receipts OWNER TO powersync_role;
 
 CREATE PUBLICATION powersync FOR TABLE
   sanctuary_spaces,

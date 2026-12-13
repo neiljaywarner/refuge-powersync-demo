@@ -94,23 +94,34 @@ const gatewayBatchMaxBytes = 64 * 1024;
 final class GatewayUploadException implements Exception {
   /// Creates a failure for HTTP [status].
   ///
-  /// [committed] are chunk bodies that already returned 200. A retry posts
-  /// those maps unchanged. [pending] is the rejected chunk plus every write
-  /// that was not sent. Replan only [pending].
+  /// [committed] are bodies a retry must post unchanged: chunks that returned
+  /// 200, and an in-flight body whose outcome is not a definite rejection.
+  /// [pending] may be replanned only when [mayCorrect] is true. A 4xx
+  /// rejection sets that flag. A 5xx status or a transport error does not:
+  /// the in-flight body stays in [committed] with its original id.
   const GatewayUploadException(
     this.status, {
     this.committed = const [],
     this.pending = const [],
+    this.mayCorrect = false,
+    this.cause,
   });
 
-  /// Status from the chunk that failed.
+  /// Status from the chunk that failed. `0` means [post] threw.
   final int status;
 
-  /// Chunk bodies that already returned 200, in order.
+  /// Chunk bodies a retry posts unchanged, in order.
   final List<Map<String, Object?>> committed;
 
-  /// Writes still to plan: the rejected chunk and the unsent suffix.
+  /// Writes still to plan. Includes the rejected chunk only when [mayCorrect].
   final List<GatewayWrite> pending;
+
+  /// True when the server definitely rejected the chunk, so the caller may
+  /// change those writes. False when the chunk may already be stored.
+  final bool mayCorrect;
+
+  /// Transport failure from the post, when [status] is `0`.
+  final Object? cause;
 
   @override
   String toString() => 'GatewayUploadException: $status';
@@ -191,9 +202,26 @@ String? _chunkUploadId(
 
 String _chunkFingerprint(List<GatewayWrite> writes) => sha256
     .convert(
-      utf8.encode(jsonEncode([for (final write in writes) write.crudItem])),
+      utf8.encode(
+        jsonEncode(
+          _canonicalJson([for (final write in writes) write.crudItem]),
+        ),
+      ),
     )
     .toString();
+
+/// Map keys are sorted so object order does not change the id. Lists stay
+/// in order, including the order of operations.
+Object? _canonicalJson(Object? value) {
+  if (value is Map) {
+    final keys = [for (final key in value.keys) '$key']..sort();
+    return {for (final key in keys) key: _canonicalJson(value[key])};
+  }
+  if (value is List) {
+    return [for (final item in value) _canonicalJson(item)];
+  }
+  return value;
+}
 
 /// Server limit for one `uploadId`, including the chunk suffix.
 const _uploadIdMax = 128;
@@ -301,12 +329,23 @@ Future<void> postGatewayBatches({
   final fresh = planned.skip(committed.length).toList();
   final accepted = <Map<String, Object?>>[];
   for (final body in committed) {
-    final status = await post(httpMethod: 'POST', path: '/batch', body: body);
+    final int status;
+    try {
+      status = await _postChunk(post, body);
+    } on Object catch (error) {
+      throw GatewayUploadException(
+        0,
+        committed: committed,
+        pending: pending,
+        cause: error,
+      );
+    }
     if (status != 200) {
       throw GatewayUploadException(
         status,
         committed: committed,
         pending: pending,
+        mayCorrect: false,
       );
     }
     accepted.add(body);
@@ -314,18 +353,42 @@ Future<void> postGatewayBatches({
   var offset = 0;
   for (final body in fresh) {
     final count = (body['crud']! as List).length;
-    final status = await post(httpMethod: 'POST', path: '/batch', body: body);
+    final int status;
+    try {
+      status = await _postChunk(post, body);
+    } on Object catch (error) {
+      throw GatewayUploadException(
+        0,
+        committed: [...accepted, body],
+        pending: pending.skip(offset + count).toList(),
+        cause: error,
+      );
+    }
     if (status != 200) {
+      final correct = _definiteRejection(status);
       throw GatewayUploadException(
         status,
-        committed: accepted,
-        pending: pending.skip(offset).toList(),
+        committed: correct ? accepted : [...accepted, body],
+        pending: pending.skip(correct ? offset : offset + count).toList(),
+        mayCorrect: correct,
       );
     }
     accepted.add(body);
     offset += count;
   }
 }
+
+Future<int> _postChunk(
+  Future<int> Function({
+    required String httpMethod,
+    required String path,
+    required Map<String, Object?> body,
+  })
+  post,
+  Map<String, Object?> body,
+) => post(httpMethod: 'POST', path: '/batch', body: body);
+
+bool _definiteRejection(int status) => status >= 400 && status < 500;
 
 Map<String, Object?> _batchBody(
   List<GatewayWrite> writes, {

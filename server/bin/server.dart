@@ -6,6 +6,10 @@ import 'dart:typed_data';
 import 'package:postgres/postgres.dart';
 import 'package:refuge_powersync_gateway/gateway.dart';
 
+/// Postgres port from `DATABASE_PORT`. Unset and blank both mean 5432.
+int gatewayDatabasePort(String? raw) =>
+    raw == null || raw.trim().isEmpty ? 5432 : int.parse(raw);
+
 const _maxBodyBytes = 64 * 1024;
 const _bodyReadTimeout = Duration(seconds: 10);
 
@@ -21,7 +25,7 @@ Future<void> main(List<String> args) async {
     return;
   }
   final host = Platform.environment['DATABASE_HOST'] ?? '127.0.0.1';
-  final port = int.parse(Platform.environment['DATABASE_PORT'] ?? '5432');
+  final port = gatewayDatabasePort(Platform.environment['DATABASE_PORT']);
   final listen = int.parse(Platform.environment['GATEWAY_PORT'] ?? '8081');
   final db = Pool<void>.withEndpoints([
     Endpoint(
