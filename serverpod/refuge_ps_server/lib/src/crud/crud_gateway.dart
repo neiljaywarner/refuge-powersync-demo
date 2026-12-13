@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart' as pg;
 import 'package:serverpod/serverpod.dart';
 
@@ -495,6 +496,14 @@ CREATE TABLE IF NOT EXISTS direct_messages (
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Completed POST /batch results. A retry returns the stored count and does
+-- not run those operations again.
+CREATE TABLE IF NOT EXISTS crud_upload_receipts (
+  id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  applied INTEGER NOT NULL
+);
 ''';
 
 /// Returns the additive sanctuary schema. The checked-in `sql/` script matches
@@ -615,6 +624,10 @@ Future<CrudHttpResult> receiveBatch({
 }
 
 /// Applies every op in a `{"crud": [...]}` body, or rolls them all back.
+///
+/// The caller and the operation list identify a completed batch. A retry of
+/// that same list returns the stored applied count and does not run the
+/// operations again, so an earlier write cannot reject the replay.
 Future<CrudHttpResult> applyBatch({
   required CrudSql database,
   required String? authorization,
@@ -641,20 +654,32 @@ Future<CrudHttpResult> applyBatch({
   } on ArgumentError catch (error) {
     return CrudHttpResult(400, {'error': '${error.message}'});
   }
+  final receiptId = _uploadReceiptId(claims.subject, operations);
   try {
     await ensureSanctuaryTables(database);
     final applied = await database.transaction((tx) async {
+      final saved = await _savedUpload(tx, receiptId, claims.subject);
+      if (saved != null) return saved;
       var total = 0;
       for (final operation in operations) {
         final result = await _applyOp(tx, operation, claims.subject);
         if (result.status != 200) throw _BatchRejected(result);
         total += result.body['applied']! as int;
       }
+      await tx.execute(
+        'INSERT INTO crud_upload_receipts (id, subject, applied) '
+        'VALUES (@id, @subject, @applied)',
+        {'id': receiptId, 'subject': claims.subject, 'applied': total},
+      );
       return total;
     });
     return CrudHttpResult(200, {'applied': applied});
   } on _BatchRejected catch (rejected) {
     return rejected.result;
+  } on DatabaseUniqueViolationException {
+    final saved = await _savedUpload(database, receiptId, claims.subject);
+    if (saved != null) return CrudHttpResult(200, {'applied': saved});
+    rethrow;
   } on OwnershipException catch (error) {
     return CrudHttpResult(403, {'error': error.message});
   } on FormatException catch (error) {
@@ -752,7 +777,13 @@ Future<CrudHttpResult> _write(
   if (method == 'PUT' && !full && !state.exists) {
     throw ArgumentError('missing required fields for insert');
   }
-  if (await _storedRowMatches(database, table, id, values)) {
+  if (await _storedRowMatches(
+    database,
+    table,
+    id,
+    values,
+    fullPut: method == 'PUT' && full,
+  )) {
     return const CrudHttpResult(200, {'applied': 1});
   }
   if (await _slugOwnedByOtherId(database, table, id, values)) {
@@ -819,11 +850,12 @@ Future<bool> _storedRowMatches(
   CrudSql database,
   String table,
   String id,
-  Map<String, Object?> values,
-) async {
+  Map<String, Object?> values, {
+  required bool fullPut,
+}) async {
   final columns = [
     for (final column in _columns[table]!)
-      if (column != 'id' && values.containsKey(column)) column,
+      if (column != 'id' && (fullPut || values.containsKey(column))) column,
   ];
   if (columns.isEmpty) return false;
   final rows = await database.query(
@@ -836,6 +868,38 @@ Future<bool> _storedRowMatches(
     if (stored[index] != values[columns[index]]) return false;
   }
   return true;
+}
+
+String _uploadReceiptId(String subject, List<CrudBatchOp> operations) {
+  final payload = jsonEncode({
+    'subject': subject,
+    'crud': [
+      for (final operation in operations)
+        {
+          'op': operation.op,
+          'table': operation.table,
+          'id': operation.id,
+          'opData': _canonicalOpData(operation.data),
+        },
+    ],
+  });
+  return sha256.convert(utf8.encode(payload)).toString();
+}
+
+Map<String, Object?>? _canonicalOpData(Map<String, Object?>? data) {
+  if (data == null) return null;
+  final keys = data.keys.toList()..sort();
+  return {for (final key in keys) key: data[key]};
+}
+
+Future<int?> _savedUpload(CrudSql database, String id, String subject) async {
+  final rows = await database.query(
+    'SELECT applied FROM crud_upload_receipts '
+    'WHERE id = @id AND subject = @subject',
+    {'id': id, 'subject': subject},
+  );
+  if (rows.length != 1) return null;
+  return rows.single.first as int;
 }
 
 Future<CrudHttpResult> _delete(

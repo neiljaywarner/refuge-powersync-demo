@@ -121,6 +121,7 @@ void main() {
     expect(sql, contains('create table if not exists sanctuary_reflections'));
     expect(sql, contains('create table if not exists sanctuary_comments'));
     expect(sql, contains('create table if not exists direct_messages'));
+    expect(sql, contains('create table if not exists crud_upload_receipts'));
     expect(sql, isNot(contains('drop table')));
     expect(sql, isNot(contains('app_users')));
   });
@@ -378,16 +379,16 @@ void main() {
       final first = ensureSanctuaryTables(sql);
       final second = ensureSanctuaryTables(sql);
       await Future.wait([first, second]);
-      expect(sql.executes, 4);
+      expect(sql.executes, 5);
 
       final failing = _SchemaCounter(failFirst: true);
       await expectLater(ensureSanctuaryTables(failing), throwsStateError);
       await ensureSanctuaryTables(failing);
-      expect(failing.executes, 5);
+      expect(failing.executes, 6);
     },
   );
 
-  test('a unique conflict on the same id replays the stored put', () async {
+  test('a put that already matches the stored row writes nothing', () async {
     final database = _ReplaySql(
       conflictDetail: 'Key (id)=(space-1) already exists.',
       stored: const ['quiet', 'Quiet', 'A shared table', 1],
@@ -403,6 +404,27 @@ void main() {
     );
     expect(result.status, 200);
     expect(result.body, {'applied': 1});
+    expect(database.writes, 0);
+    expect(database.committed, isTrue);
+  });
+
+  test('a unique conflict on the same id commits the batch', () async {
+    final database = _ReplaySql(
+      conflictDetail: 'Key (id)=(space-1) already exists.',
+    );
+    final result = await applyBatch(
+      database: database,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [_put('sanctuary_spaces', 'space-1', _space())],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 200);
+    expect(result.body, {'applied': 1});
+    expect(database.writes, 1);
+    expect(database.committed, isTrue);
   });
 
   test('a unique conflict owned by another id is 409', () async {
@@ -928,6 +950,158 @@ void main() {
       );
     });
 
+    test('a full put clears an omitted parent comment id', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
+      );
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [_put('sanctuary_reflections', 'reflection-1', _reflection())],
+      );
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_comments', 'comment-1', _comment()),
+          _put(
+            'sanctuary_comments',
+            'comment-2',
+            _comment(parentCommentId: 'comment-1'),
+          ),
+        ],
+      );
+      final patched = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _patch('sanctuary_comments', 'comment-2', const {
+            'body': 'Edited reply',
+          }),
+        ],
+      );
+      expect(patched.statusCode, 200);
+      expect(
+        await _column(
+          opened.database,
+          'sanctuary_comments',
+          'comment-2',
+          'parent_comment_id',
+        ),
+        'comment-1',
+      );
+      final cleared = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [_put('sanctuary_comments', 'comment-2', _comment())],
+      );
+      expect(cleared.statusCode, 200);
+      expect(
+        await _column(
+          opened.database,
+          'sanctuary_comments',
+          'comment-2',
+          'parent_comment_id',
+        ),
+        isNull,
+      );
+      final repeated = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [_put('sanctuary_comments', 'comment-2', _comment())],
+      );
+      expect(repeated.statusCode, 200);
+      expect(repeated.body, {'applied': 1});
+      expect(
+        await _column(
+          opened.database,
+          'sanctuary_comments',
+          'comment-2',
+          'parent_comment_id',
+        ),
+        isNull,
+      );
+    });
+
+    test('a completed batch retry keeps the final slugs', () async {
+      final opened = await _open(sessionBuilder);
+      final crud = [
+        _put('sanctuary_spaces', 'space-a', _space(slug: 'a', title: 'A')),
+        _patch('sanctuary_spaces', 'space-a', const {'slug': 'b'}),
+        _put('sanctuary_spaces', 'space-b', _space(slug: 'a', title: 'B')),
+      ];
+      final first = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: crud,
+      );
+      expect(first.statusCode, 200);
+      expect(first.body, {'applied': 3});
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-a', 'slug'),
+        'b',
+      );
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-b', 'slug'),
+        'a',
+      );
+      final replay = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: crud,
+      );
+      expect(replay.statusCode, 200);
+      expect(replay.body, {'applied': 3});
+      expect(await _count(opened.database, 'sanctuary_spaces'), 2);
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-a', 'slug'),
+        'b',
+      );
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-b', 'slug'),
+        'a',
+      );
+    });
+
+    test('a completed chunk retry keeps a newer title', () async {
+      final opened = await _open(sessionBuilder);
+      final original = [
+        _put('sanctuary_spaces', 'space-1', _space(title: 'Quiet')),
+      ];
+      final first = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: original,
+      );
+      expect(first.statusCode, 200);
+      final edited = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _patch('sanctuary_spaces', 'space-1', const {'title': 'Newer'}),
+        ],
+      );
+      expect(edited.statusCode, 200);
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-1', 'title'),
+        'Newer',
+      );
+      final replay = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: original,
+      );
+      expect(replay.statusCode, 200);
+      expect(replay.body, {'applied': 1});
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-1', 'title'),
+        'Newer',
+      );
+    });
+
     test('a null parent comment id is stored', () async {
       final opened = await _open(sessionBuilder);
       await _send(
@@ -1048,10 +1222,12 @@ final class _ReplaySql implements CrudSql {
   final List<Object?> stored;
   final String? slugOwner;
   var committed = false;
+  var writes = 0;
 
   @override
   Future<int> execute(String sql, Map<String, Object?> parameters) async {
     if (sql.contains('ON CONFLICT') && parameters['id'] == 'space-1') {
+      writes += 1;
       throw DatabaseUniqueViolationException(
         'duplicate key value violates unique constraint',
         code: '23505',

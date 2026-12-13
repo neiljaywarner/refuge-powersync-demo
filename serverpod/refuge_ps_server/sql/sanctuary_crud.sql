@@ -37,3 +37,11 @@ CREATE TABLE IF NOT EXISTS direct_messages (
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Completed POST /batch results. A retry returns the stored count and does
+-- not run those operations again.
+CREATE TABLE IF NOT EXISTS crud_upload_receipts (
+  id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  applied INTEGER NOT NULL
+);

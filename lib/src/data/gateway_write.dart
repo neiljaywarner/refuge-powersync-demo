@@ -147,9 +147,11 @@ List<List<GatewayWrite>> _chunkWrites(Iterable<GatewayWrite> writes) {
 
 /// Posts each chunk with [GatewayWrite.httpMethod] and [GatewayWrite.path].
 ///
-/// PowerSync retries the whole client transaction when an upload response is
-/// lost. These chunks are not checkpointed, so that retry sends every op
-/// again. A full put of an id that already exists is an upsert on the server.
+/// PowerSync keeps the client transaction until the upload finishes, and
+/// retries that whole transaction when the response is lost. These chunks
+/// have no resume point, so the next attempt sends every chunk again. The
+/// server stores each completed batch and returns that saved result, so the
+/// resent chunk does not replace a newer row.
 Future<void> postGatewayBatches({
   required Iterable<GatewayWrite> writes,
   required Future<int> Function({
