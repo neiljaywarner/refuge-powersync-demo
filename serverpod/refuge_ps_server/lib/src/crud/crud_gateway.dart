@@ -302,10 +302,21 @@ Future<pg.Result> _run(
       throw DatabaseUniqueViolationException(
         error.message,
         code: error.code,
+        detail: error.detail,
+        tableName: error.tableName,
+        columnName: error.columnName,
+        constraintName: error.constraintName,
       );
     }
-    if (_invalidColumnValue(error.code)) {
-      throw DatabaseQueryException(error.message, code: error.code);
+    if (error.code == '23502' || _invalidColumnValue(error.code)) {
+      throw DatabaseQueryException(
+        error.message,
+        code: error.code,
+        detail: error.detail,
+        tableName: error.tableName,
+        columnName: error.columnName,
+        constraintName: error.constraintName,
+      );
     }
     rethrow;
   }
@@ -741,6 +752,14 @@ Future<CrudHttpResult> _write(
   if (method == 'PUT' && !full && !state.exists) {
     throw ArgumentError('missing required fields for insert');
   }
+  if (await _storedRowMatches(database, table, id, values)) {
+    return const CrudHttpResult(200, {'applied': 1});
+  }
+  if (await _slugOwnedByOtherId(database, table, id, values)) {
+    return const CrudHttpResult(409, {
+      'error': 'row conflicts with an existing value',
+    });
+  }
   final upsert = method == 'PUT' && full;
   final plan = upsert
       ? planUpsert(table: table, id: id, subject: subject, values: values)
@@ -750,11 +769,17 @@ Future<CrudHttpResult> _write(
     affected = await database.execute(plan.sql, plan.parameters);
   } on DatabaseForeignKeyViolationException {
     return const CrudHttpResult(409, {'error': 'referenced row is missing'});
-  } on DatabaseUniqueViolationException {
+  } on DatabaseUniqueViolationException catch (error) {
+    if (_conflictTargetsThisId(error, id)) {
+      return const CrudHttpResult(200, {'applied': 1});
+    }
     return const CrudHttpResult(409, {
       'error': 'row conflicts with an existing value',
     });
   } on DatabaseQueryException catch (error) {
+    if (error.code == '23502') {
+      return const CrudHttpResult(409, {'error': 'required column is null'});
+    }
     if (!_invalidColumnValue(error.code)) rethrow;
     return const CrudHttpResult(409, {'error': 'invalid column value'});
   }
@@ -762,6 +787,55 @@ Future<CrudHttpResult> _write(
     throw const OwnershipException('row is owned by someone else');
   }
   return CrudHttpResult(200, {'applied': affected == 0 ? 0 : 1});
+}
+
+bool _conflictTargetsThisId(DatabaseQueryException error, String id) {
+  final detail = error.detail;
+  const prefix = 'Key (id)=(';
+  const suffix = ') already exists.';
+  if (detail == null ||
+      !detail.startsWith(prefix) ||
+      !detail.endsWith(suffix)) {
+    return false;
+  }
+  return detail.substring(prefix.length, detail.length - suffix.length) == id;
+}
+
+Future<bool> _slugOwnedByOtherId(
+  CrudSql database,
+  String table,
+  String id,
+  Map<String, Object?> values,
+) async {
+  if (table != 'sanctuary_spaces' || !values.containsKey('slug')) return false;
+  final rows = await database.query(
+    'SELECT id FROM sanctuary_spaces WHERE slug = @slug',
+    {'slug': values['slug']},
+  );
+  return rows.any((row) => row.first != id);
+}
+
+Future<bool> _storedRowMatches(
+  CrudSql database,
+  String table,
+  String id,
+  Map<String, Object?> values,
+) async {
+  final columns = [
+    for (final column in _columns[table]!)
+      if (column != 'id' && values.containsKey(column)) column,
+  ];
+  if (columns.isEmpty) return false;
+  final rows = await database.query(
+    'SELECT ${columns.join(', ')} FROM $table WHERE id = @id',
+    {'id': id},
+  );
+  if (rows.length != 1) return false;
+  final stored = rows.single;
+  for (var index = 0; index < columns.length; index++) {
+    if (stored[index] != values[columns[index]]) return false;
+  }
+  return true;
 }
 
 Future<CrudHttpResult> _delete(

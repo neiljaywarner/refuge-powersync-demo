@@ -100,10 +100,18 @@ void main() {
       await expectLater(
         postGatewayBatches(
           writes: small,
-          post: (body) async {
-            posted.add(body);
-            return posted.length == 1 ? 409 : 200;
-          },
+          post:
+              ({
+                required String httpMethod,
+                required String path,
+                required Map<String, Object?> body,
+              }) async {
+                expect(httpMethod, small.first.httpMethod);
+                expect(httpMethod, 'POST');
+                expect(path, '/batch');
+                posted.add(body);
+                return posted.length == 1 ? 409 : 200;
+              },
         ),
         throwsA(isA<GatewayUploadException>()),
       );

@@ -24,7 +24,7 @@ class GatewayWrite {
   /// Column values for `PUT` or `PATCH`. Null for `DELETE`.
   final Map<String, Object?>? opData;
 
-  /// CRUD verb. The local inspector records this, not the HTTP method.
+  /// CRUD verb. The local inspector records this. HTTP uploads use [httpMethod].
   String get method => op;
 
   /// Uploads are one `POST`.
@@ -115,8 +115,11 @@ Map<String, Object?> planGatewayBatch(Iterable<GatewayWrite> writes) {
 
 /// Splits [writes] into `POST /batch` bodies of at most [gatewayBatchLimit]
 /// operations and [gatewayBatchMaxBytes] UTF-8 bytes.
-List<Map<String, Object?>> planGatewayBatches(Iterable<GatewayWrite> writes) {
-  final batches = <Map<String, Object?>>[];
+List<Map<String, Object?>> planGatewayBatches(Iterable<GatewayWrite> writes) =>
+    [for (final chunk in _chunkWrites(writes)) _batchBody(chunk)];
+
+List<List<GatewayWrite>> _chunkWrites(Iterable<GatewayWrite> writes) {
+  final batches = <List<GatewayWrite>>[];
   final current = <GatewayWrite>[];
   for (final write in writes) {
     final next = [...current, write];
@@ -133,22 +136,35 @@ List<Map<String, Object?>> planGatewayBatches(Iterable<GatewayWrite> writes) {
         'operation exceeds the batch body limit',
       );
     }
-    batches.add(_batchBody(current));
+    batches.add([...current]);
     current
       ..clear()
       ..add(write);
   }
-  if (current.isNotEmpty) batches.add(_batchBody(current));
+  if (current.isNotEmpty) batches.add([...current]);
   return batches;
 }
 
-/// Posts each chunk to `/batch` and stops on the first status other than 200.
+/// Posts each chunk with [GatewayWrite.httpMethod] and [GatewayWrite.path].
+///
+/// PowerSync retries the whole client transaction when an upload response is
+/// lost. These chunks are not checkpointed, so that retry sends every op
+/// again. A full put of an id that already exists is an upsert on the server.
 Future<void> postGatewayBatches({
   required Iterable<GatewayWrite> writes,
-  required Future<int> Function(Map<String, Object?> body) post,
+  required Future<int> Function({
+    required String httpMethod,
+    required String path,
+    required Map<String, Object?> body,
+  })
+  post,
 }) async {
-  for (final body in planGatewayBatches(writes)) {
-    final status = await post(body);
+  for (final chunk in _chunkWrites(writes)) {
+    final status = await post(
+      httpMethod: chunk.first.httpMethod,
+      path: chunk.first.path,
+      body: _batchBody(chunk),
+    );
     if (status != 200) throw GatewayUploadException(status);
   }
 }

@@ -387,6 +387,46 @@ void main() {
     },
   );
 
+  test('a unique conflict on the same id replays the stored put', () async {
+    final database = _ReplaySql(
+      conflictDetail: 'Key (id)=(space-1) already exists.',
+      stored: const ['quiet', 'Quiet', 'A shared table', 1],
+    );
+    final result = await applyBatch(
+      database: database,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [_put('sanctuary_spaces', 'space-1', _space())],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 200);
+    expect(result.body, {'applied': 1});
+  });
+
+  test('a unique conflict owned by another id is 409', () async {
+    final database = _ReplaySql(
+      conflictDetail: 'Key (slug)=(quiet) already exists.',
+      slugOwner: 'space-other',
+    );
+    final result = await applyBatch(
+      database: database,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [
+          _put('sanctuary_spaces', 'space-kept', _space(slug: 'kept')),
+          _put('sanctuary_spaces', 'space-1', _space()),
+        ],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 409);
+    expect(result.body, {'error': 'row conflicts with an existing value'});
+    expect(database.committed, isFalse);
+  });
+
   withServerpod('CRUD upload', (sessionBuilder, endpoints) {
     test('a repeated put stays one row', () async {
       final opened = await _open(sessionBuilder);
@@ -806,6 +846,134 @@ void main() {
       expect(await _count(opened.database, 'sanctuary_spaces'), 0);
     });
 
+    test('replaying the same put keeps one row and applies the rest', () async {
+      final opened = await _open(sessionBuilder);
+      final first = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
+      );
+      final replay = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-1', _space()),
+          _put('sanctuary_reflections', 'reflection-1', _reflection()),
+        ],
+      );
+      expect(first.statusCode, 200);
+      expect(replay.statusCode, 200);
+      expect(replay.body, {'applied': 2});
+      expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+      expect(await _count(opened.database, 'sanctuary_reflections'), 1);
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-1', 'slug'),
+        'quiet',
+      );
+    });
+
+    test(
+      'a slug owned by a different id is 409 and leaves the first row',
+      () async {
+        final opened = await _open(sessionBuilder);
+        await _send(
+          opened.server,
+          token: tokenFor('maya'),
+          crud: [_put('sanctuary_spaces', 'space-1', _space())],
+        );
+        final rejected = await _send(
+          opened.server,
+          token: tokenFor('maya'),
+          crud: [
+            _put('sanctuary_spaces', 'space-kept', _space(slug: 'kept')),
+            _put('sanctuary_spaces', 'space-2', _space(title: 'Also quiet')),
+          ],
+        );
+        expect(rejected.statusCode, 409);
+        expect(rejected.body, {
+          'error': 'row conflicts with an existing value',
+        });
+        expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+        expect(
+          await _column(opened.database, 'sanctuary_spaces', 'space-1', 'slug'),
+          'quiet',
+        );
+      },
+    );
+
+    test('a null required column is 409 and rolls the batch back', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-1', _space()),
+          _put('sanctuary_reflections', 'reflection-1', _reflection()),
+        ],
+      );
+      final rejected = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-2', _space(slug: 'kept')),
+          _patch('sanctuary_reflections', 'reflection-1', const {'body': null}),
+        ],
+      );
+      expect(rejected.statusCode, 409);
+      expect(rejected.body, {'error': 'required column is null'});
+      expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+      expect(
+        await _text(opened.database, 'sanctuary_reflections', 'reflection-1'),
+        'A quiet note',
+      );
+    });
+
+    test('a null parent comment id is stored', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
+      );
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [_put('sanctuary_reflections', 'reflection-1', _reflection())],
+      );
+      await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_comments', 'comment-1', _comment()),
+          _put(
+            'sanctuary_comments',
+            'comment-2',
+            _comment(parentCommentId: 'comment-1'),
+          ),
+        ],
+      );
+      final cleared = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _patch('sanctuary_comments', 'comment-2', const {
+            'parent_comment_id': null,
+          }),
+        ],
+      );
+      expect(cleared.statusCode, 200);
+      expect(cleared.body, {'applied': 1});
+      expect(
+        await _column(
+          opened.database,
+          'sanctuary_comments',
+          'comment-2',
+          'parent_comment_id',
+        ),
+        isNull,
+      );
+    });
+
     test('a mistyped column is 409 and rolls the batch back', () async {
       final opened = await _open(sessionBuilder);
       final rejected = await _send(
@@ -867,6 +1035,63 @@ Map<String, Object?> _message() => {
   'sender_name': 'Maya',
   'body': 'Just between us',
 };
+
+/// Unique violations for one id, with the stored row available after rollback.
+final class _ReplaySql implements CrudSql {
+  _ReplaySql({
+    required this.conflictDetail,
+    this.stored = const [],
+    this.slugOwner,
+  });
+
+  final String conflictDetail;
+  final List<Object?> stored;
+  final String? slugOwner;
+  var committed = false;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    if (sql.contains('ON CONFLICT') && parameters['id'] == 'space-1') {
+      throw DatabaseUniqueViolationException(
+        'duplicate key value violates unique constraint',
+        code: '23505',
+        detail: conflictDetail,
+      );
+    }
+    return 0;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    if (sql.contains('WHERE slug')) {
+      if (parameters['slug'] == 'quiet' && slugOwner != null) {
+        return [
+          [slugOwner],
+        ];
+      }
+      return const [];
+    }
+    if (sql.startsWith('SELECT slug,')) {
+      return stored.isEmpty ? const [] : [stored];
+    }
+    if (sql.startsWith('SELECT id ')) {
+      return const [
+        ['space-1'],
+      ];
+    }
+    return const [];
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) async {
+    final result = await action(this);
+    committed = true;
+    return result;
+  }
+}
 
 /// Counts schema statements. The first statement can fail once.
 final class _SchemaCounter implements CrudSql {
