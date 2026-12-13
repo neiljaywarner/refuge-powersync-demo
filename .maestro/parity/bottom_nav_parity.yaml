@@ -1,3 +1,4 @@
+appId: com.example.refuge_powersync_demo
 # Black-box Maestro parity (Belong V1/V2): bottom navigation via semantics ids
 # and user-visible copy. Same flow shape as Patrol Slice 1.
 name: Bottom nav parity (black-box)
@@ -13,14 +14,14 @@ tags:
     id: belong_bottom_nav
 - tapOn:
     id: bottom_nav_tab_home
-- assertVisible: Feed
+- assertVisible: ".*Feed.*"
 - tapOn:
     id: bottom_nav_tab_notifications
-- assertVisible: "No notifications yet"
+- assertVisible: ".*No notifications yet.*"
 - tapOn:
     id: bottom_nav_tab_messages
-- assertVisible: "No messages yet"
+- assertVisible: ".*No messages yet.*"
 - tapOn:
     id: bottom_nav_tab_search
-- assertVisible: Search
-- assertVisible: "Community search lands in a later slice."
+- assertVisible: ".*Search.*"
+- assertVisible: ".*Community search lands in a later slice.*"

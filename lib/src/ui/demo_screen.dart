@@ -124,7 +124,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 message: 'This demo keeps the count on the device.',
               ),
             ],
-            if (tab == BelongTab.messages && config.messagesEnabled) ...[
+            if (tab == BelongTab.messages &&
+                config.messagesEnabled &&
+                signedIn) ...[
               metrics.gapBox,
               if (session.messages.isEmpty)
                 const EmptyStateCard(

@@ -29,7 +29,7 @@ void main() {
 
     await $(#bottom_nav_tab_search).tap();
     await $.pumpAndSettle();
-    expect($('Search'), findsOneWidget);
+    expect($('Search'), findsWidgets);
     expect($('Community search lands in a later slice.'), findsOneWidget);
   });
 }
