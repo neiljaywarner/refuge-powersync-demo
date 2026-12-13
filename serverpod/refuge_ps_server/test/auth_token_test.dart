@@ -454,7 +454,10 @@ void main() {
   });
 
   test('a refused ipv4 address is skipped for the next one', () async {
-    final server = await HttpServer.bind(InternetAddress('127.0.0.2'), 0);
+    final alternate = InternetAddress.fromRawAddress(
+      Uint8List.fromList([127, 0, 0, 2]),
+    );
+    final server = await HttpServer.bind(alternate, 0);
     addTearDown(() => server.close(force: true));
     server.listen((request) {
       request.response
@@ -467,10 +470,7 @@ void main() {
     final certs = await fetchSecureTokenCertificates(
       url: Uri.parse('http://certs.invalid:${server.port}/certs'),
       clock: () => now,
-      lookupIpv4: (_) async => [
-        InternetAddress.loopbackIPv4,
-        InternetAddress('127.0.0.2'),
-      ],
+      lookupIpv4: (_) async => [InternetAddress.loopbackIPv4, alternate],
     );
     expect(certs.byKid['test-key'], 'pem');
   });
