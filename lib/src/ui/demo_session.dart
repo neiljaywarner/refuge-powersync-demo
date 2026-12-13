@@ -699,11 +699,16 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       createdAt: at,
       pending: pending,
     );
+    final pendingIds = pending
+        ? {...state.pendingCommentIds, id}
+        : (Set<String>.from(state.pendingCommentIds)..remove(id));
     state = state.copyWith(
-      comments: [...state.comments, note],
-      pendingCommentIds: pending
-          ? {...state.pendingCommentIds, id}
-          : state.pendingCommentIds,
+      comments: [
+        for (final existing in state.comments)
+          if (existing.id != id) existing,
+        note,
+      ],
+      pendingCommentIds: pendingIds,
     );
     if (!pending) _flushComment(id);
     return id;

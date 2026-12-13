@@ -71,6 +71,46 @@ void main() {
       expect(session.crud, hasLength(1));
     });
 
+    test(
+      'racing addReply and delayed async reply upserts one comment row',
+      () async {
+        final container = ProviderContainer(
+          overrides: [
+            featureConfigProvider.overrideWithValue(
+              FeatureConfig.communityOnly,
+            ),
+            demoClockProvider.overrideWithValue(clock),
+            feedAsyncDelayProvider.overrideWith(
+              (ref) => const Duration(milliseconds: 100),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final notifier = container.read(demoSessionProvider.notifier);
+        notifier.postReflection('Host');
+        final reflectionId = container
+            .read(demoSessionProvider)
+            .reflections
+            .single
+            .id;
+        final delayed = notifier.postCommentAsync(
+          reflectionId: reflectionId,
+          body: 'A nested reply',
+        );
+        notifier.addReply();
+        final mid = container.read(demoSessionProvider);
+        expect(mid.comments, hasLength(1));
+        expect(
+          mid.crud.where((e) => e.table == 'sanctuary_comments'),
+          hasLength(1),
+        );
+        await delayed;
+        final done = container.read(demoSessionProvider);
+        expect(done.comments, hasLength(1));
+        expect(done.comments.single.pending, isFalse);
+      },
+    );
+
     test('sync reply skips pending parent for nesting', () async {
       final container = ProviderContainer(
         overrides: [
