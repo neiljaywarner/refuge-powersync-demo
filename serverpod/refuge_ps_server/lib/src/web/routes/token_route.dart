@@ -14,8 +14,10 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 ///
 /// A body without a string `firebaseIdToken` is rejected before any
 /// certificate load. A successful document is cached until
-/// [SecureTokenCertificates.expiresAt]. An unknown `kid` reloads at most
-/// once per [unknownKidRefreshCooldown]. Other rejections do not reload.
+/// [SecureTokenCertificates.expiresAt]. Concurrent exchanges share one
+/// in-flight load. An unknown `kid` reloads at most once per
+/// [unknownKidRefreshCooldown], measured after that load. A request that
+/// arrives during the reload waits for it. Other rejections do not reload.
 class PowerSyncTokenExchange {
   /// Creates an exchange. [clock] defaults to the current time.
   PowerSyncTokenExchange({
@@ -36,6 +38,7 @@ class PowerSyncTokenExchange {
 
   final DateTime Function() _clock;
   SecureTokenCertificates? _cached;
+  Future<SecureTokenCertificates>? _loading;
   DateTime? _unknownKidRefreshAt;
 
   /// Reads at most [tokenRequestMaxBytes], then [exchange].
@@ -64,10 +67,17 @@ class PowerSyncTokenExchange {
       });
     }
     try {
-      final now = _clock().toUtc();
       final certificates = await _load(refresh: false);
       final result = _issue(rawBody, certificates.byKid);
-      if (!_unknownKey(result) || !_unknownKidRefreshDue(now)) return result;
+      if (!_unknownKey(result)) return result;
+      final pending = _loading;
+      if (pending != null) {
+        final refreshed = await pending;
+        return _issue(rawBody, refreshed.byKid);
+      }
+      // After the load, so a slow fetch does not shrink the cooldown.
+      final now = _clock().toUtc();
+      if (!_unknownKidRefreshDue(now)) return result;
       _unknownKidRefreshAt = now.add(unknownKidRefreshCooldown);
       final refreshed = await _load(refresh: true);
       return _issue(rawBody, refreshed.byKid);
@@ -82,16 +92,28 @@ class PowerSyncTokenExchange {
     return !now.isBefore(at);
   }
 
-  Future<SecureTokenCertificates> _load({required bool refresh}) async {
+  Future<SecureTokenCertificates> _load({required bool refresh}) {
     final cached = _cached;
     if (!refresh &&
         cached != null &&
         _clock().toUtc().isBefore(cached.expiresAt)) {
-      return cached;
+      return Future.value(cached);
     }
-    final loaded = await loadCertificates();
-    _cached = loaded;
-    return loaded;
+    final pending = _loading;
+    if (pending != null) return pending;
+    final loading = _fetch();
+    _loading = loading;
+    return loading;
+  }
+
+  Future<SecureTokenCertificates> _fetch() async {
+    try {
+      final loaded = await loadCertificates();
+      _cached = loaded;
+      return loaded;
+    } finally {
+      _loading = null;
+    }
   }
 
   TokenHttpResult _issue(String rawBody, Map<String, String> certificates) =>

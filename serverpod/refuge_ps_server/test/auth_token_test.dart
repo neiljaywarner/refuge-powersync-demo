@@ -447,6 +447,133 @@ void main() {
     expect(loads, 0);
   });
 
+  test('a second new key waits for the in-flight refresh', () async {
+    final started = Completer<void>();
+    final gate = Completer<void>();
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) {
+          return SecureTokenCertificates(
+            byKid: {'old-key': certificate},
+            expiresAt: now.add(const .new(hours: 1)),
+          );
+        }
+        if (!started.isCompleted) started.complete();
+        await gate.future;
+        return SecureTokenCertificates(
+          byKid: {'old-key': certificate, 'rotated-key': certificate},
+          expiresAt: now.add(const .new(hours: 1)),
+        );
+      },
+    );
+    final oldToken = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'old-key'),
+    });
+    expect((await exchange.exchange(oldToken)).status, 200);
+    expect(loads, 1);
+    final rotated = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+    });
+    final first = exchange.exchange(rotated);
+    await started.future;
+    final second = exchange.exchange(rotated);
+    await Future<void>.delayed(Duration.zero);
+    expect(loads, 2);
+    gate.complete();
+    expect((await first).status, 200);
+    expect((await second).status, 200);
+    expect(loads, 2);
+  });
+
+  test('the refresh cooldown starts after the certificate load', () async {
+    var current = now;
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => current,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) current = now.add(const .new(seconds: 20));
+        return SecureTokenCertificates(
+          byKid: switch (loads) {
+            1 => {'old-key': certificate},
+            2 => {'old-key': certificate, 'rotated-key': certificate},
+            _ => {
+              'old-key': certificate,
+              'rotated-key': certificate,
+              'newer-key': certificate,
+            },
+          },
+          expiresAt: now.add(const .new(hours: 2)),
+        );
+      },
+    );
+    final rotated = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+    });
+    expect((await exchange.exchange(rotated)).status, 200);
+    expect(loads, 2);
+    current = now.add(const .new(seconds: 30));
+    final newer = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'newer-key'),
+    });
+    expect((await exchange.exchange(newer)).status, 401);
+    expect(loads, 2);
+    current = now.add(const .new(seconds: 50));
+    expect((await exchange.exchange(newer)).status, 200);
+    expect(loads, 3);
+  });
+
+  test('concurrent exchanges share one certificate load', () async {
+    final gate = Completer<void>();
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        await gate.future;
+        return certificateSet();
+      },
+    );
+    final body = jsonEncode({'firebaseIdToken': firebaseToken()});
+    final first = exchange.exchange(body);
+    final second = exchange.exchange(body);
+    await Future<void>.delayed(Duration.zero);
+    expect(loads, 1);
+    gate.complete();
+    expect((await first).status, 200);
+    expect((await second).status, 200);
+    expect(loads, 1);
+  });
+
+  test('a failed certificate load can be retried', () async {
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) {
+          throw const CertificateFetchException('certificate fetch failed');
+        }
+        return certificateSet();
+      },
+    );
+    final body = jsonEncode({'firebaseIdToken': firebaseToken()});
+    expect((await exchange.exchange(body)).status, 503);
+    expect((await exchange.exchange(body)).status, 200);
+    expect(loads, 2);
+  });
+
   test('a bogus kid does not block a later key rotation', () async {
     var current = now;
     var loads = 0;
