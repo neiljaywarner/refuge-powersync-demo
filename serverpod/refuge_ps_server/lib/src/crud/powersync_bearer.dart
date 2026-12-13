@@ -18,16 +18,23 @@ final class MissingPowerSyncKeyException implements Exception {
 
 /// Returns [key] when it can verify PowerSync tokens.
 ///
-/// An empty key is a known HMAC secret, and a value that is not base64url
-/// fails the same way. Call this before registering CRUD.
+/// An empty key is a known HMAC secret. A value that is not base64url, or
+/// that decodes to fewer than 32 bytes, fails the same way. Call this before
+/// registering CRUD.
 String requirePowerSyncKey(String? key) {
   if (key == null || key.isEmpty) {
     throw const MissingPowerSyncKeyException();
   }
+  final List<int> bytes;
   try {
-    _b64Decode(key);
+    bytes = _b64Decode(key);
   } on FormatException {
     throw const MissingPowerSyncKeyException('PS_JWK_K must be base64url');
+  }
+  if (bytes.length < 32) {
+    throw const MissingPowerSyncKeyException(
+      'PS_JWK_K must decode to at least 32 bytes',
+    );
   }
   return key;
 }

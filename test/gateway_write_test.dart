@@ -57,6 +57,61 @@ void main() {
   });
 
   test(
+    'uploads split at 50 operations and 64 KiB, then stop on failure',
+    () async {
+      final small = [
+        for (var index = 0; index < gatewayBatchLimit + 1; index++)
+          planGatewayWrite(
+            op: 'DELETE',
+            table: 'sanctuary_reflections',
+            id: 'reflection-$index',
+            config: FeatureConfig.communityOnly,
+          ),
+      ];
+      final split = planGatewayBatches(small);
+      expect(split, hasLength(2));
+      expect((split.first['crud']! as List).length, gatewayBatchLimit);
+      expect((split.last['crud']! as List).length, 1);
+      expect(() => planGatewayBatch(small), throwsArgumentError);
+
+      final bulky = planGatewayWrite(
+        op: 'PUT',
+        table: 'sanctuary_reflections',
+        id: 'reflection-big',
+        opData: {'body': 'x' * 40000},
+        config: FeatureConfig.communityOnly,
+      );
+      final pair = planGatewayBatches([bulky, bulky]);
+      expect(pair, hasLength(2));
+      expect(
+        () => planGatewayBatches([
+          planGatewayWrite(
+            op: 'PUT',
+            table: 'sanctuary_reflections',
+            id: 'reflection-huge',
+            opData: {'body': 'x' * gatewayBatchMaxBytes},
+            config: FeatureConfig.communityOnly,
+          ),
+        ]),
+        throwsArgumentError,
+      );
+
+      final posted = <Map<String, Object?>>[];
+      await expectLater(
+        postGatewayBatches(
+          writes: small,
+          post: (body) async {
+            posted.add(body);
+            return posted.length == 1 ? 409 : 200;
+          },
+        ),
+        throwsA(isA<GatewayUploadException>()),
+      );
+      expect(posted, hasLength(1));
+    },
+  );
+
+  test(
     'disabled table throws StateError and bad id or op throws ArgumentError',
     () {
       expect(

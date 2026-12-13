@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../features/feature_config.dart';
 
 /// One local PowerSync op, posted as a single-item `POST /batch`.
@@ -79,7 +81,81 @@ GatewayWrite planGatewayWrite({
   };
 }
 
+/// Most operations one `POST /batch` accepts. Matches the server limit.
+const gatewayBatchLimit = 50;
+
+/// Largest JSON body one `POST /batch` accepts. Matches the server limit.
+const gatewayBatchMaxBytes = 64 * 1024;
+
+/// A `POST /batch` stopped before later chunks were sent.
+final class GatewayUploadException implements Exception {
+  /// Creates a failure for HTTP [status].
+  const GatewayUploadException(this.status);
+
+  /// Status from the chunk that failed.
+  final int status;
+
+  @override
+  String toString() => 'GatewayUploadException: $status';
+}
+
 /// Joins planned writes into one `POST /batch` body.
-Map<String, Object?> planGatewayBatch(Iterable<GatewayWrite> writes) => {
+///
+/// Throws [ArgumentError] when [writes] need more than one request. Use
+/// [postGatewayBatches] for that input.
+Map<String, Object?> planGatewayBatch(Iterable<GatewayWrite> writes) {
+  final planned = writes.toList();
+  if (planned.isEmpty) return {'crud': <Object?>[]};
+  final batches = planGatewayBatches(planned);
+  if (batches.length != 1) {
+    throw ArgumentError('writes exceed one POST /batch');
+  }
+  return batches.single;
+}
+
+/// Splits [writes] into `POST /batch` bodies of at most [gatewayBatchLimit]
+/// operations and [gatewayBatchMaxBytes] UTF-8 bytes.
+List<Map<String, Object?>> planGatewayBatches(Iterable<GatewayWrite> writes) {
+  final batches = <Map<String, Object?>>[];
+  final current = <GatewayWrite>[];
+  for (final write in writes) {
+    final next = [...current, write];
+    final tooWide = next.length > gatewayBatchLimit;
+    final tooBig = _batchBytes(next) > gatewayBatchMaxBytes;
+    if (!tooWide && !tooBig) {
+      current.add(write);
+      continue;
+    }
+    if (current.isEmpty || _batchBytes([write]) > gatewayBatchMaxBytes) {
+      throw ArgumentError.value(
+        write.id,
+        'writes',
+        'operation exceeds the batch body limit',
+      );
+    }
+    batches.add(_batchBody(current));
+    current
+      ..clear()
+      ..add(write);
+  }
+  if (current.isNotEmpty) batches.add(_batchBody(current));
+  return batches;
+}
+
+/// Posts each chunk to `/batch` and stops on the first status other than 200.
+Future<void> postGatewayBatches({
+  required Iterable<GatewayWrite> writes,
+  required Future<int> Function(Map<String, Object?> body) post,
+}) async {
+  for (final body in planGatewayBatches(writes)) {
+    final status = await post(body);
+    if (status != 200) throw GatewayUploadException(status);
+  }
+}
+
+Map<String, Object?> _batchBody(List<GatewayWrite> writes) => {
   'crud': [for (final write in writes) write.crudItem],
 };
+
+int _batchBytes(List<GatewayWrite> writes) =>
+    utf8.encode(jsonEncode(_batchBody(writes))).length;

@@ -9,7 +9,8 @@ import 'package:test/test.dart';
 
 import 'integration/test_tools/serverpod_test_tools.dart';
 
-const _key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyE';
+const _key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyEhISE';
+const _shortKey = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyE';
 final _now = DateTime.utc(2026, 12, 6, 12);
 
 void main() {
@@ -178,6 +179,10 @@ void main() {
       throwsA(isA<MissingPowerSyncKeyException>()),
     );
     expect(
+      () => requirePowerSyncKey(_shortKey),
+      throwsA(isA<MissingPowerSyncKeyException>()),
+    );
+    expect(
       () => verifyPowerSyncBearer(
         token: tokenFor('maya'),
         keyB64Url: 'not base64!!!',
@@ -197,7 +202,12 @@ void main() {
   });
 
   test('the batch route accepts only post', () {
-    final route = CrudRoute(jwtKeyB64Url: _key);
+    final route = CrudRoute(
+      jwtKeyB64Url: _key,
+      databaseTarget: crudDatabaseTarget(const {
+        'CRUD_ALLOW_DEMO_PASSWORD': 'true',
+      }),
+    );
     expect(route.methods, {Method.post});
   });
 
@@ -260,11 +270,28 @@ void main() {
   });
 
   test('crud writes target the database PowerSync replicates', () {
-    final target = crudDatabaseTarget(const {});
+    expect(() => crudDatabaseTarget(const {}), throwsStateError);
+    final target = crudDatabaseTarget(const {
+      'CRUD_ALLOW_DEMO_PASSWORD': 'true',
+    });
     expect(target.database, 'refuge_powersync');
     expect(target.username, 'refuge_app');
     expect(target.host, '127.0.0.1');
     expect(target.port, 5432);
+    expect(target.password, 'demo-only');
+    expect(target.sslMode.name, 'disable');
+    final remote = crudDatabaseTarget(const {
+      'DATABASE_HOST': 'db.example',
+      'DATABASE_PASSWORD': 'secret',
+    });
+    expect(remote.password, 'secret');
+    expect(remote.sslMode.name, 'require');
+    final clear = crudDatabaseTarget(const {
+      'DATABASE_HOST': 'db.example',
+      'DATABASE_PASSWORD': 'secret',
+      'DATABASE_SSLMODE': 'disable',
+    });
+    expect(clear.sslMode.name, 'disable');
     final compose = File('../../infra/compose.yaml').readAsStringSync();
     expect(compose, contains('@postgres:5432/${target.database}'));
     final scaffold = File('config/development.yaml').readAsStringSync();
@@ -272,7 +299,9 @@ void main() {
     expect(scaffold, contains('name: refuge_ps'));
     final route = CrudRoute(
       jwtKeyB64Url: _key,
-      databaseTarget: crudDatabaseTarget(const {}),
+      databaseTarget: crudDatabaseTarget(const {
+        'CRUD_ALLOW_DEMO_PASSWORD': 'true',
+      }),
     );
     expect(route.databaseTarget.database, 'refuge_powersync');
   });
@@ -776,14 +805,37 @@ void main() {
       expect(rejected.body, {'error': 'row conflicts with an existing value'});
       expect(await _count(opened.database, 'sanctuary_spaces'), 0);
     });
+
+    test('a mistyped column is 409 and rolls the batch back', () async {
+      final opened = await _open(sessionBuilder);
+      final rejected = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-1', _space()),
+          _put(
+            'sanctuary_spaces',
+            'space-2',
+            _space(slug: 'bad', title: 'Bad', sortOrder: 'nope'),
+          ),
+        ],
+      );
+      expect(rejected.statusCode, 409);
+      expect(rejected.body, {'error': 'invalid column value'});
+      expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+    });
   });
 }
 
-Map<String, Object?> _space({String title = 'Quiet'}) => {
-  'slug': 'quiet',
+Map<String, Object?> _space({
+  String title = 'Quiet',
+  String slug = 'quiet',
+  Object? sortOrder = 1,
+}) => {
+  'slug': slug,
   'title': title,
   'description': 'A shared table',
-  'sort_order': 1,
+  'sort_order': sortOrder,
 };
 
 Map<String, Object?> _reflection({

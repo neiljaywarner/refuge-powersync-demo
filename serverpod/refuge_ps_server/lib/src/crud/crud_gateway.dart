@@ -126,6 +126,7 @@ final class CrudDatabaseTarget {
     required this.database,
     required this.username,
     required this.password,
+    required this.sslMode,
   });
 
   /// Postgres host.
@@ -143,6 +144,9 @@ final class CrudDatabaseTarget {
   /// Login password. Omitted from [toString].
   final String password;
 
+  /// TLS mode for the publication connection.
+  final pg.SslMode sslMode;
+
   @override
   String toString() => 'CrudDatabaseTarget($host:$port/$database as $username)';
 }
@@ -151,16 +155,49 @@ final class CrudDatabaseTarget {
 ///
 /// Host, port, and password follow `DATABASE_HOST`, `DATABASE_PORT`, and
 /// `DATABASE_PASSWORD`. The database name stays `refuge_powersync`.
+///
+/// An empty password is `demo-only` only when `CRUD_ALLOW_DEMO_PASSWORD` is
+/// `true`. `DATABASE_SSLMODE` is `disable`, `require`, or `verifyFull`. When
+/// it is unset, local hosts use `disable` and every other host uses `require`.
 CrudDatabaseTarget crudDatabaseTarget(Map<String, String> environment) {
   final rawPort = environment['DATABASE_PORT'];
+  final host = _text(environment['DATABASE_HOST'], '127.0.0.1');
   return CrudDatabaseTarget(
-    host: _text(environment['DATABASE_HOST'], '127.0.0.1'),
+    host: host,
     port: rawPort == null || rawPort.isEmpty ? 5432 : int.parse(rawPort),
     database: 'refuge_powersync',
     username: 'refuge_app',
-    password: environment['DATABASE_PASSWORD'] ?? 'demo-only',
+    password: _databasePassword(environment),
+    sslMode: _sslMode(environment, host),
   );
 }
+
+String _databasePassword(Map<String, String> environment) {
+  final password = environment['DATABASE_PASSWORD'];
+  if (password != null && password.isNotEmpty) return password;
+  if (environment['CRUD_ALLOW_DEMO_PASSWORD'] == 'true') return 'demo-only';
+  throw StateError('DATABASE_PASSWORD is required');
+}
+
+pg.SslMode _sslMode(Map<String, String> environment, String host) {
+  final configured = environment['DATABASE_SSLMODE'];
+  if (configured == null || configured.isEmpty) {
+    return _localHost(host) ? .disable : .require;
+  }
+  return switch (configured) {
+    'disable' => .disable,
+    'require' => .require,
+    'verifyFull' => .verifyFull,
+    _ => throw ArgumentError.value(
+      configured,
+      'DATABASE_SSLMODE',
+      'must be disable, require, or verifyFull',
+    ),
+  };
+}
+
+bool _localHost(String host) =>
+    host == 'localhost' || host == '127.0.0.1' || host == '::1';
 
 String _text(String? value, String fallback) =>
     value == null || value.isEmpty ? fallback : value;
@@ -183,7 +220,7 @@ Future<CrudSql> connectCrudDatabase(CrudDatabaseTarget target) async {
     ],
     settings: pg.PoolSettings(
       maxConnectionCount: 4,
-      sslMode: pg.SslMode.disable,
+      sslMode: target.sslMode,
     ),
   );
   final sql = PostgresCrudSql(pool);
@@ -266,6 +303,9 @@ Future<pg.Result> _run(
         error.message,
         code: error.code,
       );
+    }
+    if (_invalidColumnValue(error.code)) {
+      throw DatabaseQueryException(error.message, code: error.code);
     }
     rethrow;
   }
@@ -714,6 +754,9 @@ Future<CrudHttpResult> _write(
     return const CrudHttpResult(409, {
       'error': 'row conflicts with an existing value',
     });
+  } on DatabaseQueryException catch (error) {
+    if (!_invalidColumnValue(error.code)) rethrow;
+    return const CrudHttpResult(409, {'error': 'invalid column value'});
   }
   if (upsert && owner != null && affected == 0) {
     throw const OwnershipException('row is owned by someone else');
@@ -761,6 +804,9 @@ Future<({bool exists, String? owner})> _rowState(
     owner: column == null ? null : rows.first.first as String?,
   );
 }
+
+bool _invalidColumnValue(String? code) =>
+    code == '22P02' || code == '22007' || code == '22003' || code == '42804';
 
 String _bearer(String? header) {
   if (header == null || !header.startsWith('Bearer ')) {
