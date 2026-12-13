@@ -57,6 +57,7 @@ void registerPowerSyncTokenRoute(
   String? jwtKeyB64Url,
   Future<SecureTokenCertificates> Function()? loadCertificates,
   DateTime Function()? clock,
+  Duration bodyTimeout = tokenBodyReadTimeout,
 }) {
   final settings = _resolvedMintSettings(projectId, jwtKeyB64Url);
   pod.webServer.addRoute(
@@ -65,6 +66,7 @@ void registerPowerSyncTokenRoute(
       jwtKeyB64Url: settings.jwtKeyB64Url,
       loadCertificates: loadCertificates ?? fetchSecureTokenCertificates,
       clock: clock,
+      bodyTimeout: bodyTimeout,
     ),
     '/api/auth/token',
   );
@@ -177,8 +179,11 @@ Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
       );
     } on _RequiredUnset {
       // ${VAR:?message} is unset or empty, or ${VAR?message} is unset.
-      // The message is not a value. Leave the name unset so startup
-      // continues and the token route reports the mint unavailable.
+      // The message is not a value. Drop any earlier assignment of this
+      // name so a later reference does not keep the rejected value.
+      // Startup continues and the token route reports the mint unavailable.
+      defined.remove(name);
+      values.remove(name);
       continue;
     }
     defined[name] = resolved;
@@ -210,21 +215,89 @@ Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
 }
 
 /// A quoted value keeps its text. An unquoted value drops a `#` comment.
+///
+/// Double quotes decode Compose escapes, then interpolation runs. `\$`
+/// becomes a literal `$`. Single quotes stay literal, including backslashes.
 ({String text, bool interpolate}) _dotenvValue(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return (text: '', interpolate: false);
   final quote = trimmed[0];
   if (quote == "'" || quote == '"') {
-    final end = trimmed.indexOf(quote, 1);
-    if (end > 0) {
-      return (text: trimmed.substring(1, end), interpolate: quote == '"');
-    }
+    final quoted = _readQuoted(trimmed, quote);
+    if (quoted != null) return quoted;
   }
   final comment = RegExp(r'[ \t]#').firstMatch(trimmed);
   final text = comment == null
       ? trimmed
       : trimmed.substring(0, comment.start).trimRight();
   return (text: text, interpolate: true);
+}
+
+/// The inside of a quoted assignment, or null when the quote never closes.
+({String text, bool interpolate})? _readQuoted(String raw, String quote) {
+  final chars = StringBuffer();
+  var escaped = false;
+  for (var i = 1; i < raw.length; i++) {
+    final char = raw[i];
+    if (char != quote) {
+      if (!escaped && char == r'\') {
+        escaped = true;
+        continue;
+      }
+      if (escaped) {
+        escaped = false;
+        chars.write(r'\');
+      }
+      chars.write(char);
+      continue;
+    }
+    if (escaped) {
+      escaped = false;
+      chars.write(char);
+      continue;
+    }
+    final inner = chars.toString();
+    if (quote == "'") return (text: inner, interpolate: false);
+    return (text: _expandEscapes(inner), interpolate: true);
+  }
+  return null;
+}
+
+/// Compose double-quote escapes. `\$` is `$$` so interpolation keeps `$`.
+String _expandEscapes(String value) {
+  final pattern = RegExp(r'\\(?:[abcfnrtv$"\\]|0\d{0,3})');
+  return value.replaceAllMapped(pattern, (match) {
+    final text = match.group(0)!;
+    if (text == r'\$') return r'$$';
+    final literal = text.startsWith(r'\0') ? '\\${text.substring(2)}' : text;
+    return _unquoteEscape(literal) ?? text;
+  });
+}
+
+/// One Go-style escape, or null when [match] is not one of them.
+String? _unquoteEscape(String match) {
+  if (match.length < 2 || !match.startsWith(r'\')) return null;
+  const simple = {
+    'a': 0x07,
+    'b': 0x08,
+    'f': 0x0c,
+    'n': 0x0a,
+    'r': 0x0d,
+    't': 0x09,
+    'v': 0x0b,
+    r'\': 0x5c,
+    '"': 0x22,
+  };
+  if (match.length == 2) {
+    final code = simple[match[1]];
+    if (code != null) return String.fromCharCode(code);
+  }
+  final digits = match.substring(1);
+  if (digits.isEmpty || digits.length > 3) return null;
+  for (final unit in digits.codeUnits) {
+    if (unit < 0x30 || unit > 0x37) return null;
+  }
+  return String.fromCharCode(int.parse(digits, radix: 8));
 }
 
 /// First `=` or `:`. Later delimiters stay in the value.
@@ -312,24 +385,33 @@ String _composeExpr(
     return _lookupVar(expr, environment, file) ?? '';
   }
   final current = _lookupVar(name, environment, file);
-  final required = op.op == ':?' || op.op == '?';
-  final rest = required
-      ? ''
-      : _interpolate(
+  final set = current != null;
+  final blank = !set || current.isEmpty;
+  // Expand only the operand this operator selects. An unused fallback
+  // must not fail a required variable the value does not use.
+  final usesRest = switch (op.op) {
+    ':-' => blank,
+    '-' => !set,
+    ':+' => !blank,
+    '+' => set,
+    _ => false,
+  };
+  final rest = usesRest
+      ? _interpolate(
           expr.substring(op.index + op.op.length),
           interpolate: true,
           environment: environment,
           file: file,
-        );
-  final set = current != null;
-  final blank = !set || current.isEmpty;
+        )
+      : '';
+  if (op.op == ':?' && blank) throw const _RequiredUnset();
+  if (op.op == '?' && !set) throw const _RequiredUnset();
   return switch (op.op) {
     ':-' => blank ? rest : current,
-    '-' => set ? current! : rest,
+    '-' => current ?? rest,
     ':+' => blank ? '' : rest,
     '+' => set ? rest : '',
-    ':?' => blank ? throw const _RequiredUnset() : current!,
-    '?' => set ? current! : throw const _RequiredUnset(),
+    ':?' || '?' => current ?? '',
     _ => current ?? '',
   };
 }

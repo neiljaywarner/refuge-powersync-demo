@@ -122,6 +122,10 @@ class FirebaseIdTokenVerifier {
     // Zero skew, same clock second as exp. A claim equal to now is accepted.
     _requireNotAfter(payload['iat'], now, 'badIssuedAt');
     _requireNotAfter(payload['auth_time'], now, 'badAuthTime');
+    // Account disablement is a user-record flag, not an ID token claim.
+    // An issued token stays verifiable until exp. Checking it immediately
+    // needs the Admin SDK (tokensValidAfterTime). This route verifies the
+    // token locally and does not call that API.
     final sub = payload['sub'];
     if (sub is! String || sub.isEmpty) {
       throw const FirebaseTokenException('missingSubject');

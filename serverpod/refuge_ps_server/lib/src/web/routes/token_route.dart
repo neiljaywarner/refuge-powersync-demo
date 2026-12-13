@@ -24,8 +24,10 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 ///
 /// A document is cached only while [SecureTokenCertificates.expiresAt] is
 /// still ahead of the clock. The request that fetched a `max-age=0`
-/// document may use it once. Later requests do not see it. A waiter that
-/// receives a document whose freshness already ended starts one reload.
+/// document may use it once. That result clears the previous cache, so a
+/// superseded key cannot keep minting. Later requests do not see it. A
+/// waiter that receives a document whose freshness already ended starts
+/// one reload.
 /// That reload's waiter gets 503 when the result is stale and no fresh
 /// cache remains. The fast path returns a fresh cache when no load is in
 /// flight.
@@ -88,10 +90,21 @@ class PowerSyncTokenExchange {
   /// A known length over the cap fails before the bytes are pulled. The
   /// listener is on the body's own stream, so cancellation reaches the
   /// producer. The byte cap is applied here for the same reason.
-  Future<String> _readBody(Body body) {
+  ///
+  /// The native adapter reads a known body of at most 1 MiB before the
+  /// route runs. A larger declared length is streamed. Subscribing and
+  /// cancelling that stream lets the client see 413 without sending the
+  /// rest. Waiting for the cancel would wait for the unread upload.
+  Future<String> _readBody(Body body) async {
     final known = body.contentLength;
     if (known != null && known > tokenRequestMaxBytes) {
-      body.consume();
+      if (body.bytes == null) {
+        // Do not wait for cancel. It completes only after the unread
+        // upload ends, which is the wait this status exists to avoid.
+        unawaited(body.read().listen(null).cancel());
+      } else {
+        body.consume();
+      }
       throw MaxBodySizeExceeded(tokenRequestMaxBytes);
     }
     final bytes = BytesBuilder(copy: false);
@@ -158,7 +171,7 @@ class PowerSyncTokenExchange {
           return checked;
         }
       }
-      final published = _cached;
+      final published = _fresh();
       if (published != null && !identical(published, loaded.certificates)) {
         result = _issue(rawBody, published.byKid);
         if (!_unknownKey(result)) return result;
@@ -233,9 +246,9 @@ class PowerSyncTokenExchange {
   Future<SecureTokenCertificates> _fetch() async {
     try {
       final loaded = await Future.sync(loadCertificates);
-      // The fetching request may use a max-age=0 result. Later requests
-      // must not see it.
-      if (_isFresh(loaded)) _cached = loaded;
+      // The fetching request may use a max-age=0 result. It replaces the
+      // previous cache so a superseded key cannot mint from the old set.
+      _cached = _isFresh(loaded) ? loaded : null;
       return loaded;
     } finally {
       _loading = null;
@@ -266,11 +279,13 @@ class TokenRoute extends Route {
     required String jwtKeyB64Url,
     required Future<SecureTokenCertificates> Function() loadCertificates,
     DateTime Function()? clock,
+    Duration bodyTimeout = tokenBodyReadTimeout,
   }) : _exchange = PowerSyncTokenExchange(
          projectId: projectId,
          jwtKeyB64Url: jwtKeyB64Url,
          loadCertificates: loadCertificates,
          clock: clock,
+         bodyTimeout: bodyTimeout,
        ),
        super(methods: const {.post});
 

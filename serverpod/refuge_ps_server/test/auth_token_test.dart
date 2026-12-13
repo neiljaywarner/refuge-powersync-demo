@@ -219,6 +219,75 @@ void main() {
     },
   );
 
+  test('an oversized upload is rejected before the body finishes', () async {
+    var loads = 0;
+    final pod = _tokenPod();
+    registerPowerSyncTokenRoute(
+      pod,
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      loadCertificates: () async {
+        loads++;
+        return certificateSet();
+      },
+      clock: () => now,
+    );
+    await pod.start();
+    addTearDown(() => pod.shutdown(exitProcess: false));
+    final port = pod.webServer.port!;
+    final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
+    addTearDown(socket.destroy);
+    // relic_native reads a known body of at most 1 MiB before the route.
+    // A declared length above that is streamed, so 413 can leave before
+    // the client sends it. The route's own cap is still 16 KiB.
+    final length = (1 << 20) + 1;
+    socket.write(
+      'POST /api/auth/token HTTP/1.1\r\n'
+      'Host: 127.0.0.1\r\n'
+      'Content-Type: application/json\r\n'
+      'Content-Length: $length\r\n'
+      'Connection: close\r\n'
+      '\r\n',
+    );
+    await socket.flush();
+    expect(await _statusCode(socket), 413);
+    expect(loads, 0);
+  });
+
+  test('a stalled upload is rejected before the body finishes', () async {
+    var loads = 0;
+    final pod = _tokenPod();
+    registerPowerSyncTokenRoute(
+      pod,
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      loadCertificates: () async {
+        loads++;
+        return certificateSet();
+      },
+      clock: () => now,
+      bodyTimeout: const .new(milliseconds: 200),
+    );
+    await pod.start();
+    addTearDown(() => pod.shutdown(exitProcess: false));
+    final port = pod.webServer.port!;
+    final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
+    addTearDown(socket.destroy);
+    socket.write(
+      'POST /api/auth/token HTTP/1.1\r\n'
+      'Host: 127.0.0.1\r\n'
+      'Content-Type: application/json\r\n'
+      'Transfer-Encoding: chunked\r\n'
+      'Connection: close\r\n'
+      '\r\n'
+      '2\r\n'
+      '{}\r\n',
+    );
+    await socket.flush();
+    expect(await _statusCode(socket), 408);
+    expect(loads, 0);
+  });
+
   test('a rejected firebase token is unauthorized and is not echoed', () {
     final firebase = _tamper(firebaseToken());
     final result = issuePowerSyncToken(
@@ -509,29 +578,26 @@ void main() {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close());
     final accepted = Completer<Socket>();
+    final closed = Completer<void>();
     server.listen((socket) {
-      addTearDown(socket.destroy);
+      socket.listen(
+        (_) {},
+        onDone: () {
+          if (!closed.isCompleted) closed.complete();
+        },
+        onError: (Object _, StackTrace _) {
+          if (!closed.isCompleted) closed.complete();
+        },
+      );
       if (!accepted.isCompleted) accepted.complete(socket);
     });
-    await expectLater(
-      fetchSecureTokenCertificates(
-        url: Uri.parse('https://127.0.0.1:${server.port}/certs'),
-        timeout: const .new(milliseconds: 200),
-        clock: () => now,
-      ),
-      throwsA(isA<CertificateFetchException>()),
+    final fetch = fetchSecureTokenCertificates(
+      url: Uri.parse('https://127.0.0.1:${server.port}/certs'),
+      timeout: const .new(milliseconds: 200),
+      clock: () => now,
     );
-    final socket = await accepted.future.timeout(const .new(seconds: 2));
-    final closed = Completer<void>();
-    socket.listen(
-      (_) {},
-      onDone: () {
-        if (!closed.isCompleted) closed.complete();
-      },
-      onError: (Object _, StackTrace _) {
-        if (!closed.isCompleted) closed.complete();
-      },
-    );
+    await accepted.future.timeout(const .new(seconds: 2));
+    await expectLater(fetch, throwsA(isA<CertificateFetchException>()));
     await closed.future.timeout(const .new(seconds: 2));
   });
 
@@ -1107,6 +1173,72 @@ void main() {
   });
 
   test(
+    'a max-age of zero refresh drops the previous certificate set',
+    () async {
+      var loads = 0;
+      final exchange = PowerSyncTokenExchange(
+        projectId: 'demo-project',
+        jwtKeyB64Url: _key,
+        clock: () => now,
+        loadCertificates: () async {
+          loads++;
+          if (loads == 1) {
+            return SecureTokenCertificates(
+              byKid: {'old-key': certificate},
+              expiresAt: now.add(const .new(hours: 1)),
+            );
+          }
+          return SecureTokenCertificates(
+            byKid: {'rotated-key': certificate},
+            expiresAt: now,
+          );
+        },
+      );
+      final oldToken = jsonEncode({
+        'firebaseIdToken': firebaseToken(kid: 'old-key'),
+      });
+      final rotated = jsonEncode({
+        'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+      });
+      expect((await exchange.exchange(oldToken)).status, 200);
+      expect((await exchange.exchange(rotated)).status, 200);
+      expect(loads, 2);
+      expect((await exchange.exchange(oldToken)).status, 401);
+      expect(loads, 3);
+    },
+  );
+
+  test('an expired published certificate set is not reused', () async {
+    var current = now;
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => current,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) {
+          return SecureTokenCertificates(
+            byKid: {'rotated-key': certificate},
+            expiresAt: now.add(const .new(minutes: 1)),
+          );
+        }
+        return SecureTokenCertificates(
+          byKid: {'old-key': certificate},
+          expiresAt: now,
+        );
+      },
+    );
+    final rotated = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+    });
+    expect((await exchange.exchange(rotated)).status, 200);
+    current = now.add(const .new(minutes: 2));
+    expect((await exchange.exchange(rotated)).status, 401);
+    expect(loads, greaterThan(1));
+  });
+
+  test(
     'a waiter does not reuse a certificate document that already expired',
     () async {
       final started = Completer<void>();
@@ -1629,6 +1761,70 @@ DEMO_PASSWORD=demo-only
     expect(unset.projectId, r'demo$project');
   });
 
+  test('compose expands only the selected default', () {
+    const file =
+        'PS_JWK_K=\${PRIMARY:-\${BACKUP:?required}}\n'
+        'FIREBASE_PROJECT_ID=demo-project\n';
+    final kept = tokenMintSettings(
+      environment: {'PRIMARY': _key},
+      dotenvText: file,
+    );
+    final fallback = tokenMintSettings(
+      environment: {'BACKUP': _key},
+      dotenvText: file,
+    );
+    final missing = tokenMintSettings(environment: const {}, dotenvText: file);
+    expect(kept.jwtKeyB64Url, _key);
+    expect(fallback.jwtKeyB64Url, _key);
+    expect(missing.jwtKeyB64Url, '');
+    expect(missing.projectId, 'demo-project');
+  });
+
+  test('a failed required assignment clears the earlier value', () {
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'PS_JWK_K=$_key\n'
+          'PS_JWK_K=\${ROTATED_KEY:?required}\n'
+          'FIREBASE_PROJECT_ID=\${PS_JWK_K:-demo-project}\n',
+    );
+    expect(settings.jwtKeyB64Url, '');
+    expect(settings.projectId, 'demo-project');
+  });
+
+  test('double quoted dotenv values decode compose escapes', () {
+    final expanded = tokenMintSettings(
+      environment: {'LOCAL_PS_KEY': _key},
+      dotenvText:
+          'PS_JWK_K="\${LOCAL_PS_KEY}"\n'
+          'FIREBASE_PROJECT_ID="demo\\nproject"\n',
+    );
+    final literalDollar = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'PS_JWK_K="\\\$kept"\n'
+          'FIREBASE_PROJECT_ID=demo-project\n',
+    );
+    final quoted = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'PS_JWK_K="say \\"hi\\""\n'
+          'FIREBASE_PROJECT_ID=demo-project\n',
+    );
+    final single = tokenMintSettings(
+      environment: {'LOCAL_PS_KEY': _key},
+      dotenvText:
+          "PS_JWK_K='\${LOCAL_PS_KEY}'\n"
+          "FIREBASE_PROJECT_ID='demo\\nproject'\n",
+    );
+    expect(expanded.jwtKeyB64Url, _key);
+    expect(expanded.projectId, 'demo\nproject');
+    expect(literalDollar.jwtKeyB64Url, r'$kept');
+    expect(quoted.jwtKeyB64Url, 'say "hi"');
+    expect(single.jwtKeyB64Url, r'${LOCAL_PS_KEY}');
+    expect(single.projectId, r'demo\nproject');
+  });
+
   test('compose default operators keep unset and empty apart', () {
     final unset = tokenMintSettings(
       environment: const {},
@@ -1754,6 +1950,18 @@ String _tamper(String token) {
   final bytes = Uint8List.fromList(_b64Decode(parts[2]));
   bytes[0] ^= 0xff;
   return '${parts[0]}.${parts[1]}.${_b64(bytes)}';
+}
+
+Future<int> _statusCode(Socket socket) async {
+  final collected = StringBuffer();
+  await for (final chunk in socket.timeout(const .new(seconds: 2))) {
+    collected.write(utf8.decode(chunk));
+    final header = collected.toString();
+    final lineEnd = header.indexOf('\r\n');
+    if (lineEnd < 0) continue;
+    return int.parse(header.substring(0, lineEnd).split(' ')[1]);
+  }
+  throw StateError('no status line');
 }
 
 app.Serverpod _tokenPod() {
