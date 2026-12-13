@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import '../features/feature_config.dart';
 
 /// One local PowerSync op, posted as a single-item `POST /batch`.
@@ -128,11 +130,12 @@ Map<String, Object?> planGatewayBatch(
 /// Splits [writes] into `POST /batch` bodies of at most [gatewayBatchLimit]
 /// operations and [gatewayBatchMaxBytes] UTF-8 bytes.
 ///
-/// Each chunk is named `[uploadId]` plus its index when [uploadId] is set, so
-/// a retry of this attempt names the same chunks. An upload that needs more
-/// than one request must pass [uploadId], so two chunks with the same body
-/// do not share a receipt. A single request may omit it, and the server then
-/// hashes the caller and the operations.
+/// Each chunk is named `[uploadId]`, its index, and a hash of that chunk's
+/// operations. An identical retry reuses those ids. A correction that changes
+/// a chunk, including a chunk boundary, gets a new id, so a completed chunk
+/// is not returned in place of the correction. An upload that needs more than
+/// one request must pass [uploadId]. A single request may omit it, and the
+/// server then hashes the caller and the operations.
 List<Map<String, Object?>> planGatewayBatches(
   Iterable<GatewayWrite> writes, {
   String? uploadId,
@@ -146,10 +149,13 @@ List<Map<String, Object?>> planGatewayBatches(
       'is required when an upload needs more than one request',
     );
   }
-  _requireChunkIds(uploadId, chunks.length);
+  _requireChunkIds(uploadId, chunks);
   return [
     for (var index = 0; index < chunks.length; index++)
-      _batchBody(chunks[index], uploadId: _chunkUploadId(uploadId, index)),
+      _batchBody(
+        chunks[index],
+        uploadId: _chunkUploadId(uploadId, index, chunks[index]),
+      ),
   ];
 }
 
@@ -159,21 +165,32 @@ void _requireUploadId(String? uploadId) {
   }
 }
 
-String? _chunkUploadId(String? uploadId, int index) =>
-    uploadId == null ? null : '$uploadId:$index';
+String? _chunkUploadId(
+  String? uploadId,
+  int index,
+  List<GatewayWrite> writes,
+) => uploadId == null ? null : '$uploadId:$index:${_chunkFingerprint(writes)}';
+
+String _chunkFingerprint(List<GatewayWrite> writes) => sha256
+    .convert(
+      utf8.encode(jsonEncode([for (final write in writes) write.crudItem])),
+    )
+    .toString();
 
 /// Server limit for one `uploadId`, including the chunk suffix.
 const _uploadIdMax = 128;
 
-void _requireChunkIds(String? uploadId, int count) {
-  if (uploadId == null || count == 0) return;
-  final suffix = ':${count - 1}';
-  if (uploadId.length + suffix.length > _uploadIdMax) {
-    throw ArgumentError.value(
-      uploadId,
-      'uploadId',
-      'is too long once the chunk suffix is added',
-    );
+void _requireChunkIds(String? uploadId, List<List<GatewayWrite>> chunks) {
+  if (uploadId == null) return;
+  for (var index = 0; index < chunks.length; index++) {
+    final id = _chunkUploadId(uploadId, index, chunks[index]);
+    if (id != null && id.length > _uploadIdMax) {
+      throw ArgumentError.value(
+        uploadId,
+        'uploadId',
+        'is too long once the chunk suffix is added',
+      );
+    }
   }
 }
 
@@ -187,7 +204,10 @@ List<List<GatewayWrite>> _chunkWrites(
     final next = [...current, write];
     final tooWide = next.length > gatewayBatchLimit;
     final tooBig =
-        _batchBytes(next, uploadId: _chunkUploadId(uploadId, batches.length)) >
+        _batchBytes(
+          next,
+          uploadId: _chunkUploadId(uploadId, batches.length, next),
+        ) >
         gatewayBatchMaxBytes;
     if (!tooWide && !tooBig) {
       current.add(write);
@@ -195,7 +215,9 @@ List<List<GatewayWrite>> _chunkWrites(
     }
     final aloneIndex = current.isEmpty ? batches.length : batches.length + 1;
     if (current.isEmpty ||
-        _batchBytes([write], uploadId: _chunkUploadId(uploadId, aloneIndex)) >
+        _batchBytes([
+              write,
+            ], uploadId: _chunkUploadId(uploadId, aloneIndex, [write])) >
             gatewayBatchMaxBytes) {
       throw ArgumentError.value(
         write.id,
@@ -224,8 +246,10 @@ List<List<GatewayWrite>> _chunkWrites(
 /// authenticated user. These tables have no tenant id.
 ///
 /// [postGatewayBatches] has no resume point, so that retry sends every chunk
-/// again. The same [uploadId] makes the server return each chunk's saved
-/// result, and a newer title stays. A later upload passes a new [uploadId].
+/// again. The same bytes reuse each chunk id, so the server returns the saved
+/// result and a newer title stays. A correction that changes a chunk's
+/// operations gets a new id and is applied. A later upload passes a new
+/// [uploadId].
 /// An empty [writes] list posts nothing.
 ///
 /// Omitting [uploadId] is only valid for one request. The server then hashes

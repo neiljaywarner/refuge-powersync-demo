@@ -58,8 +58,8 @@ CREATE TABLE app_users (
 );
 
 -- Not published. POST /batch checks this table and does not create it.
--- refuge_app may SELECT and INSERT only, so a retry cannot delete a receipt
--- and replay a committed upload.
+-- refuge_app may SELECT and INSERT only. UPDATE, DELETE, and TRUNCATE stay
+-- revoked, so a retry cannot erase a receipt and replay a committed upload.
 CREATE TABLE crud_upload_receipts (
   id TEXT PRIMARY KEY,
   subject TEXT NOT NULL,
@@ -75,7 +75,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_comments TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON direct_messages TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON app_users TO refuge_app;
 GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
-REVOKE UPDATE, DELETE ON crud_upload_receipts FROM refuge_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON crud_upload_receipts FROM refuge_app;
 
 CREATE PUBLICATION powersync FOR TABLE
   sanctuary_spaces,

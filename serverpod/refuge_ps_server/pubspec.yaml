@@ -13,7 +13,8 @@ dependencies:
   # Do not point these at Forgejo or replace them with a path dependency.
   # tool/ci_guard.dart publishes refuge packages when FORGEJO_PUB_TOKEN is unset.
   crypto: ^3.0.2
-  postgres: 3.7.0
+  # 3.7.0 leaves the socket open when a TLS handshake stalls or fails.
+  postgres: 3.7.1
   serverpod: 4.2.0
   serverpod_cloud_storage: 4.2.0
 

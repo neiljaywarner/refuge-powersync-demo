@@ -57,9 +57,18 @@ class CrudRoute extends Route {
       verifier: verifier,
       now: _clock(),
     );
+    final challenge = crudAuthenticateHeader(result.status);
     return Response(
       result.status,
       body: Body.fromString(jsonEncode(result.body), mimeType: MimeType.json),
+      headers: challenge == null
+          ? null
+          : Headers.fromMap({
+              'www-authenticate': [challenge],
+            }),
     );
   }
 }
+
+/// `WWW-Authenticate` for a 401. Other statuses do not challenge.
+String? crudAuthenticateHeader(int status) => status == 401 ? 'Bearer' : null;

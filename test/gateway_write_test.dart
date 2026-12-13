@@ -127,8 +127,12 @@ void main() {
       ];
       final split = planGatewayBatches(small, uploadId: 'split');
       expect(split, hasLength(2));
-      expect(split.first['uploadId'], 'split:0');
-      expect(split.last['uploadId'], 'split:1');
+      expect(split.first['uploadId'], startsWith('split:0:'));
+      expect(split.last['uploadId'], startsWith('split:1:'));
+      expect(
+        (split.first['uploadId'] as String).length,
+        'split:0:'.length + 64,
+      );
       expect((split.first['crud']! as List).length, gatewayBatchLimit);
       expect((split.last['crud']! as List).length, 1);
       expect(() => planGatewayBatches(small), throwsArgumentError);
@@ -143,8 +147,8 @@ void main() {
       );
       final pair = planGatewayBatches([bulky, bulky], uploadId: 'pair');
       expect(pair, hasLength(2));
-      expect(pair.first['uploadId'], 'pair:0');
-      expect(pair.last['uploadId'], 'pair:1');
+      expect(pair.first['uploadId'], startsWith('pair:0:'));
+      expect(pair.last['uploadId'], startsWith('pair:1:'));
       expect(() => planGatewayBatches([bulky, bulky]), throwsArgumentError);
 
       GatewayWrite chunk(String body) => planGatewayWrite(
@@ -162,12 +166,20 @@ void main() {
       expect(() => planGatewayBatches(repeated), throwsArgumentError);
       final named = planGatewayBatches(repeated, uploadId: 'aba');
       final retriedBodies = planGatewayBatches(repeated, uploadId: 'aba');
-      expect(named.map((body) => body['uploadId']), [
-        'aba:0',
-        'aba:1',
-        'aba:2',
+      expect(named.map((body) => '${body['uploadId']}'.substring(0, 6)), [
+        'aba:0:',
+        'aba:1:',
+        'aba:2:',
       ]);
       expect(retriedBodies, named);
+      final corrected = planGatewayBatches([
+        chunk('C' * 40000),
+        chunk('B' * 40000),
+        chunk('A' * 40000),
+      ], uploadId: 'aba');
+      expect(corrected.first['uploadId'], isNot(named.first['uploadId']));
+      expect(corrected[1]['uploadId'], named[1]['uploadId']);
+      expect(corrected[2]['uploadId'], named[2]['uploadId']);
       expect(
         () => planGatewayBatches([
           planGatewayWrite(
@@ -207,8 +219,8 @@ void main() {
       final retried = planGatewayBatches(small.take(2), uploadId: 'tx-7');
       final later = planGatewayBatches(small.take(2), uploadId: 'tx-8');
       expect(tagged, retried);
-      expect(tagged.single['uploadId'], 'tx-7:0');
-      expect(later.single['uploadId'], 'tx-8:0');
+      expect(tagged.single['uploadId'], startsWith('tx-7:0:'));
+      expect(later.single['uploadId'], startsWith('tx-8:0:'));
       expect(
         () => planGatewayBatches(small.take(1), uploadId: ''),
         throwsArgumentError,
@@ -228,7 +240,7 @@ void main() {
       );
       expect(idle, 0);
       expect(
-        () => planGatewayBatches([small.first], uploadId: 'a' * 127),
+        () => planGatewayBatches([small.first], uploadId: 'a' * 62),
         throwsArgumentError,
       );
       final wide = List<GatewayWrite>.filled(
@@ -236,13 +248,12 @@ void main() {
         small.first,
       );
       expect(
-        () => planGatewayBatches(wide, uploadId: 'b' * 126),
+        () => planGatewayBatches(wide, uploadId: 'b' * 61),
         throwsArgumentError,
       );
-      expect(
-        planGatewayBatches(wide, uploadId: 'b' * 125).last['uploadId'],
-        '${'b' * 125}:10',
-      );
+      final fitted = planGatewayBatches(wide, uploadId: 'b' * 60);
+      expect(fitted.last['uploadId'], startsWith('${'b' * 60}:10:'));
+      expect((fitted.last['uploadId'] as String).length, 128);
     },
   );
 

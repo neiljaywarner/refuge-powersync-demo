@@ -1,7 +1,10 @@
 -- Additive sanctuary tables for the Serverpod CRUD upload.
--- Safe to run more than once on a database that already has refuge_app.
--- Run this as the table owner, not as refuge_app. POST /batch only checks
--- these tables. A fresh database can use infra/postgres/01-init.sql instead.
+-- Safe to run more than once. Run this as the table owner, not as refuge_app.
+-- POST /batch only checks these tables. A fresh database can use
+-- infra/postgres/01-init.sql instead. This script grants refuge_app the same
+-- row access as that initializer, keeps receipts append-only, and, when the
+-- powersync publication is already present, adds any sanctuary table that
+-- is not a member. Receipts stay out of the publication.
 
 CREATE TABLE IF NOT EXISTS sanctuary_spaces (
   id TEXT PRIMARY KEY,
@@ -48,7 +51,63 @@ CREATE TABLE IF NOT EXISTS crud_upload_receipts (
   applied INTEGER NOT NULL
 );
 
--- Append-only for the application role. UPDATE and DELETE would let a retry
--- erase a completed upload and replay it.
+-- refuge_app can change sanctuary rows. Receipts stay append-only: no
+-- UPDATE, DELETE, or TRUNCATE, so a retry cannot erase a completed upload.
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_spaces TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_reflections TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_comments TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON direct_messages TO refuge_app;
 GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
-REVOKE UPDATE, DELETE ON crud_upload_receipts FROM refuge_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON crud_upload_receipts FROM refuge_app;
+
+-- Replication grants and publication membership apply only when that role or
+-- publication already exists, so a scratch database can still create tables.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync_role') THEN
+    GRANT SELECT ON sanctuary_spaces TO powersync_role;
+    GRANT SELECT ON sanctuary_reflections TO powersync_role;
+    GRANT SELECT ON sanctuary_comments TO powersync_role;
+    GRANT SELECT ON direct_messages TO powersync_role;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'powersync') THEN
+    RETURN;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_rel
+    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
+    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_class.relname = 'sanctuary_spaces'
+  ) THEN
+    ALTER PUBLICATION powersync ADD TABLE sanctuary_spaces;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_rel
+    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
+    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_class.relname = 'sanctuary_reflections'
+  ) THEN
+    ALTER PUBLICATION powersync ADD TABLE sanctuary_reflections;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_rel
+    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
+    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_class.relname = 'sanctuary_comments'
+  ) THEN
+    ALTER PUBLICATION powersync ADD TABLE sanctuary_comments;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_rel
+    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
+    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_class.relname = 'direct_messages'
+  ) THEN
+    ALTER PUBLICATION powersync ADD TABLE direct_messages;
+  END IF;
+END
+$$;

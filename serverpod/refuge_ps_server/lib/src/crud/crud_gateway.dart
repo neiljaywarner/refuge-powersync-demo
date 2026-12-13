@@ -467,11 +467,14 @@ CrudPlan planDelete({
 
 /// Additive sanctuary DDL compiled into the server. CRUD does not read `sql/`
 /// from the working directory or the runtime image.
-const _sanctuaryCrudSql = '''
+const _sanctuaryCrudSql = r'''
 -- Additive sanctuary tables for the Serverpod CRUD upload.
--- Safe to run more than once on a database that already has refuge_app.
--- Run this as the table owner, not as refuge_app. POST /batch only checks
--- these tables. A fresh database can use infra/postgres/01-init.sql instead.
+-- Safe to run more than once. Run this as the table owner, not as refuge_app.
+-- POST /batch only checks these tables. A fresh database can use
+-- infra/postgres/01-init.sql instead. This script grants refuge_app the same
+-- row access as that initializer, keeps receipts append-only, and, when the
+-- powersync publication is already present, adds any sanctuary table that
+-- is not a member. Receipts stay out of the publication.
 
 CREATE TABLE IF NOT EXISTS sanctuary_spaces (
   id TEXT PRIMARY KEY,
@@ -518,10 +521,66 @@ CREATE TABLE IF NOT EXISTS crud_upload_receipts (
   applied INTEGER NOT NULL
 );
 
--- Append-only for the application role. UPDATE and DELETE would let a retry
--- erase a completed upload and replay it.
+-- refuge_app can change sanctuary rows. Receipts stay append-only: no
+-- UPDATE, DELETE, or TRUNCATE, so a retry cannot erase a completed upload.
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_spaces TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_reflections TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sanctuary_comments TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON direct_messages TO refuge_app;
 GRANT SELECT, INSERT ON crud_upload_receipts TO refuge_app;
-REVOKE UPDATE, DELETE ON crud_upload_receipts FROM refuge_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON crud_upload_receipts FROM refuge_app;
+
+-- Replication grants and publication membership apply only when that role or
+-- publication already exists, so a scratch database can still create tables.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync_role') THEN
+    GRANT SELECT ON sanctuary_spaces TO powersync_role;
+    GRANT SELECT ON sanctuary_reflections TO powersync_role;
+    GRANT SELECT ON sanctuary_comments TO powersync_role;
+    GRANT SELECT ON direct_messages TO powersync_role;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'powersync') THEN
+    RETURN;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_rel
+    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
+    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_class.relname = 'sanctuary_spaces'
+  ) THEN
+    ALTER PUBLICATION powersync ADD TABLE sanctuary_spaces;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_rel
+    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
+    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_class.relname = 'sanctuary_reflections'
+  ) THEN
+    ALTER PUBLICATION powersync ADD TABLE sanctuary_reflections;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_rel
+    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
+    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_class.relname = 'sanctuary_comments'
+  ) THEN
+    ALTER PUBLICATION powersync ADD TABLE sanctuary_comments;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_rel
+    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
+    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
+    WHERE pg_publication.pubname = 'powersync'
+      AND pg_class.relname = 'direct_messages'
+  ) THEN
+    ALTER PUBLICATION powersync ADD TABLE direct_messages;
+  END IF;
+END
+$$;
 ''';
 
 /// Returns the additive sanctuary schema. The checked-in `sql/` script matches
@@ -636,10 +695,10 @@ Future<String> readCrudBody(
 }) async {
   final builder = BytesBuilder(copy: false);
   final iterator = StreamIterator(chunks);
-  final deadline = DateTime.now().add(timeout);
+  final watch = Stopwatch()..start();
   try {
     while (true) {
-      final left = deadline.difference(DateTime.now());
+      final left = timeout - watch.elapsed;
       if (left <= Duration.zero) throw const BodyTimeoutException();
       final more = await iterator.moveNext().timeout(
         left,
@@ -1118,22 +1177,25 @@ String _uploadReceiptId(
   String? uploadId,
 ) {
   if (uploadId != null) {
-    return sha256.convert(utf8.encode('id\n$subject\n$uploadId')).toString();
+    return _receiptDigest(['id', subject, uploadId]);
   }
-  final payload = jsonEncode({
-    'subject': subject,
-    'crud': [
+  return _receiptDigest([
+    'crud',
+    subject,
+    [
       for (final operation in operations)
-        {
-          'op': operation.op,
-          'table': operation.table,
-          'id': operation.id,
-          'opData': _canonicalOpData(operation.data),
-        },
+        [
+          operation.op,
+          operation.table,
+          operation.id,
+          _canonicalOpData(operation.data),
+        ],
     ],
-  });
-  return sha256.convert(utf8.encode('crud\n$payload')).toString();
+  ]);
 }
+
+String _receiptDigest(Object? parts) =>
+    sha256.convert(utf8.encode(jsonEncode(parts))).toString();
 
 Map<String, Object?>? _canonicalOpData(Map<String, Object?>? data) {
   if (data == null) return null;
@@ -1204,12 +1266,35 @@ String _bearer(String? header) {
 
 Iterable<String> _statements(String script) sync* {
   final buffer = StringBuffer();
+  var quoting = false;
   for (final line in script.split('\n')) {
-    if (line.trim().startsWith('--')) continue;
+    if (!quoting && line.trimLeft().startsWith('--')) continue;
     buffer.writeln(line);
+    if ('\$\$'.allMatches(line).length.isOdd) quoting = !quoting;
   }
-  for (final part in buffer.toString().split(';')) {
-    final statement = part.trim();
-    if (statement.isNotEmpty) yield statement;
+  yield* _splitStatements(buffer.toString());
+}
+
+Iterable<String> _splitStatements(String sql) sync* {
+  final current = StringBuffer();
+  var quoting = false;
+  for (var index = 0; index < sql.length; index++) {
+    final dollar =
+        index + 1 < sql.length && sql[index] == '\$' && sql[index + 1] == '\$';
+    if (dollar) {
+      current.write('\$\$');
+      quoting = !quoting;
+      index++;
+      continue;
+    }
+    if (sql[index] == ';' && !quoting) {
+      final statement = current.toString().trim();
+      if (statement.isNotEmpty) yield statement;
+      current.clear();
+      continue;
+    }
+    current.write(sql[index]);
   }
+  final tail = current.toString().trim();
+  if (tail.isNotEmpty) yield tail;
 }

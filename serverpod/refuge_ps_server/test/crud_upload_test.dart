@@ -125,8 +125,20 @@ void main() {
     expect(sql, contains('create table if not exists sanctuary_comments'));
     expect(sql, contains('create table if not exists direct_messages'));
     expect(sql, contains('create table if not exists crud_upload_receipts'));
+    expect(
+      sql,
+      contains('grant select, insert, update, delete on sanctuary_spaces'),
+    );
     expect(sql, contains('grant select, insert on crud_upload_receipts'));
-    expect(sql, contains('revoke update, delete on crud_upload_receipts'));
+    expect(
+      sql,
+      contains('revoke update, delete, truncate on crud_upload_receipts'),
+    );
+    expect(
+      sql,
+      contains('alter publication powersync add table sanctuary_spaces'),
+    );
+    expect(sql, contains('grant select on direct_messages to powersync_role'));
     expect(sql, isNot(contains('drop table')));
     expect(sql, isNot(contains('app_users')));
   });
@@ -158,6 +170,18 @@ void main() {
     expect(
       _unixSocketFile('/var/lib/pgdata', '../run', 5433),
       '/var/lib/run/.s.PGSQL.5433',
+    );
+    expect(
+      _adapterPort(tcp: true, configuredPort: 55432, serverPort: 5432),
+      55432,
+    );
+    expect(
+      _adapterPort(tcp: true, configuredPort: 0, serverPort: 5432),
+      5432,
+    );
+    expect(
+      _adapterPort(tcp: false, configuredPort: 55432, serverPort: 5433),
+      5433,
     );
     expect(_connectableSocket('/tmp/.s.PGSQL.5432'), '/tmp/.s.PGSQL.5432');
     final current = Directory.current.absolute.path;
@@ -509,13 +533,44 @@ void main() {
       crud: [_put('sanctuary_spaces', 'space-1', _space())],
     );
     expect(missing.statusCode, 401);
+    expect(missing.authenticate, 'Bearer');
+    expect(crudAuthenticateHeader(401), 'Bearer');
+    expect(crudAuthenticateHeader(200), isNull);
     final bad = await _send(
       server,
       token: '${tokenFor('maya')}x',
       crud: [_delete('sanctuary_reflections', 'reflection-1')],
     );
     expect(bad.statusCode, 401);
+    expect(bad.authenticate, 'Bearer');
   });
+
+  test(
+    'a newline in the upload id does not collide with the subject',
+    () async {
+      Future<String> receipt(String subject, String uploadId) async {
+        final sql = _TraceSql();
+        final result = await applyBatch(
+          database: sql,
+          authorization: 'Bearer ${tokenFor(subject)}',
+          rawBody: jsonEncode({
+            'uploadId': uploadId,
+            'crud': [_put('sanctuary_spaces', 'space-1', _space())],
+          }),
+          jwtKeyB64Url: _key,
+          now: _now,
+        );
+        expect(result.status, 200);
+        return sql.calls
+            .firstWhere(
+              (call) => call.sql.startsWith('INSERT INTO crud_upload_receipts'),
+            )
+            .id!;
+      }
+
+      expect(await receipt('maya\n', 'x'), isNot(await receipt('maya', '\nx')));
+    },
+  );
 
   test('an unknown table is rejected', () async {
     final server = await _serve(const GuardSql());
@@ -573,12 +628,12 @@ void main() {
       final first = bootstrapSanctuaryTables(sql);
       final second = bootstrapSanctuaryTables(sql);
       await Future.wait([first, second]);
-      expect(sql.executes, 7);
+      expect(sql.executes, 12);
 
       final failing = _SchemaCounter(failFirst: true);
       await expectLater(bootstrapSanctuaryTables(failing), throwsStateError);
       await bootstrapSanctuaryTables(failing);
-      expect(failing.executes, 8);
+      expect(failing.executes, 13);
     },
   );
 
@@ -2473,6 +2528,13 @@ Future<HttpServer> _serve(CrudSql database) async {
         now: _now,
       );
       request.response.statusCode = result.status;
+      final challenge = crudAuthenticateHeader(result.status);
+      if (challenge != null) {
+        request.response.headers.set(
+          HttpHeaders.wwwAuthenticateHeader,
+          challenge,
+        );
+      }
       request.response.headers.contentType = ContentType.json;
       request.response.write(jsonEncode(result.body));
       await request.response.close();
@@ -2503,7 +2565,8 @@ Map<String, Object?> _delete(String table, String id) => {
   'id': id,
 };
 
-Future<({int statusCode, Map<String, Object?> body})> _send(
+Future<({int statusCode, String? authenticate, Map<String, Object?> body})>
+_send(
   HttpServer server, {
   String? token,
   List<Map<String, Object?>>? crud,
@@ -2528,10 +2591,18 @@ Future<({int statusCode, Map<String, Object?> body})> _send(
     }
     final response = await request.close();
     final raw = await utf8.decoder.bind(response).join();
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map) fail('expected a json object, got $raw');
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      fail('HTTP ${response.statusCode} was not JSON: $raw');
+    }
+    if (decoded is! Map) {
+      fail('HTTP ${response.statusCode} was not a JSON object: $raw');
+    }
     return (
       statusCode: response.statusCode,
+      authenticate: response.headers.value(HttpHeaders.wwwAuthenticateHeader),
       body: decoded.map((key, value) => MapEntry('$key', value)),
     );
   } finally {
@@ -2599,12 +2670,24 @@ Future<PostgresCrudSql> _publicationAdapter(
       if (identical(_adapterPool, pool)) _adapterPool = null;
     }
   });
-  await _ensureRefugeRole(sql);
+  await _ensureRole(sql, 'refuge_app');
+  await _ensureRole(sql, 'powersync_role');
   await bootstrapSanctuaryTables(sql);
   return sql;
 }
 
 Future<pg.Endpoint> _resolvedEndpoint(
+  Session session,
+  DatabaseConfig configured,
+) async {
+  try {
+    return await _liveEndpoint(session, configured);
+  } on DatabaseQueryException {
+    return _configuredEndpoint(configured);
+  }
+}
+
+Future<pg.Endpoint> _liveEndpoint(
   Session session,
   DatabaseConfig configured,
 ) async {
@@ -2617,13 +2700,18 @@ SELECT current_database(),
 ''');
   final row = live.first;
   final database = row[0]! as String;
-  final port = int.parse('${row[1]}');
+  final serverPort = int.parse('${row[1]}');
   final address = row[4] as String?;
   final tcp = address != null && address.isNotEmpty;
+  final port = _adapterPort(
+    tcp: tcp,
+    configuredPort: configured.port,
+    serverPort: serverPort,
+  );
   final host = tcp
       ? (configured.host.isEmpty ? address : configured.host)
       : _connectableSocket(
-          _unixSocketFile(row[2]! as String, row[3]! as String, port),
+          _unixSocketFile(row[2]! as String, row[3]! as String, serverPort),
         );
   return _publicationEndpoint(
     host: host,
@@ -2634,6 +2722,29 @@ SELECT current_database(),
     unix: !tcp,
   );
 }
+
+pg.Endpoint _configuredEndpoint(DatabaseConfig configured) {
+  if (configured.host.isEmpty || configured.port == 0) {
+    throw StateError(
+      'The test role cannot read PostgreSQL socket settings, and the '
+      'Serverpod config has no external host and port.',
+    );
+  }
+  return _publicationEndpoint(
+    host: configured.host,
+    port: configured.port,
+    database: configured.name,
+    username: configured.user,
+    password: configured.password,
+    unix: configured.isUnixSocket,
+  );
+}
+
+int _adapterPort({
+  required bool tcp,
+  required int configuredPort,
+  required int serverPort,
+}) => tcp && configuredPort != 0 ? configuredPort : serverPort;
 
 pg.Endpoint _publicationEndpoint({
   required String host,
@@ -2689,18 +2800,24 @@ String _joinPath(String base, String relative) {
   return '/${resolved.join('/')}';
 }
 
-Future<void> _ensureRefugeRole(PostgresCrudSql sql) => sql.execute(
-  r'''
-DO $$
-BEGIN
-  CREATE ROLE refuge_app;
-EXCEPTION
-  WHEN duplicate_object THEN NULL;
-END
-$$
-''',
-  const {},
-);
+Future<void> _ensureRole(PostgresCrudSql sql, String role) async {
+  if (role != 'refuge_app' && role != 'powersync_role') {
+    throw ArgumentError.value(role, 'role');
+  }
+  final existing = await sql.query(
+    'SELECT 1 FROM pg_roles WHERE rolname = @role',
+    {'role': role},
+  );
+  if (existing.isNotEmpty) return;
+  try {
+    await sql.execute('CREATE ROLE $role', const {});
+  } on pg.ServerException catch (error) {
+    if (error.code != '42501') rethrow;
+    throw StateError(
+      'The test role cannot create $role, and that role is not present.',
+    );
+  }
+}
 
 Future<int> _receipts(PostgresCrudSql sql, String subject) async {
   final rows = await sql.query(
