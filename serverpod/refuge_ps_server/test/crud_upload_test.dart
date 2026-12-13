@@ -136,6 +136,33 @@ void main() {
     expect(loadSanctuarySchema(), checkedIn);
   });
 
+  test('a token expires at the exp second and stays valid before it', () {
+    final atExpiry = signPowerSyncBearer(
+      subject: 'maya',
+      keyB64Url: _key,
+      now: _now,
+      ttl: Duration.zero,
+    );
+    expect(
+      () => verifyPowerSyncBearer(token: atExpiry, keyB64Url: _key, now: _now),
+      throwsA(isA<JwtException>()),
+    );
+    final stillValid = signPowerSyncBearer(
+      subject: 'maya',
+      keyB64Url: _key,
+      now: _now,
+      ttl: const Duration(seconds: 1),
+    );
+    expect(
+      verifyPowerSyncBearer(
+        token: stillValid,
+        keyB64Url: _key,
+        now: _now,
+      ).subject,
+      'maya',
+    );
+  });
+
   test('an empty PowerSync key is refused before a token can be trusted', () {
     expect(
       () => requirePowerSyncKey(null),
@@ -160,6 +187,57 @@ void main() {
   test('the crud route accepts put, patch, and delete', () {
     final route = CrudRoute(jwtKeyB64Url: _key);
     expect(route.methods, {Method.put, Method.patch, Method.delete});
+  });
+
+  test('a missing token is 401 before the body is read', () async {
+    var read = false;
+    final result = await receiveCrud(
+      database: const GuardSql(),
+      method: 'PUT',
+      path: '/api/crud/sanctuary_spaces/space-1',
+      authorization: null,
+      readBody: () async {
+        read = true;
+        return '{}';
+      },
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 401);
+    expect(read, isFalse);
+  });
+
+  test('a chunked body stops once 64 KiB is exceeded', () async {
+    var pulled = 0;
+    final chunks = [
+      List<int>.filled(crudMaxBodyBytes, 0x61),
+      const [0x62],
+      List<int>.filled(1024, 0x63),
+    ];
+    final reading = readCrudBody(
+      Stream<List<int>>.fromIterable(chunks).map((chunk) {
+        pulled++;
+        return chunk;
+      }),
+    );
+    await expectLater(reading, throwsA(isA<PayloadTooLargeException>()));
+    expect(pulled, 2);
+    final result = await receiveCrud(
+      database: const GuardSql(),
+      method: 'PUT',
+      path: '/api/crud/sanctuary_spaces/space-1',
+      authorization: 'Bearer ${tokenFor('maya')}',
+      readBody: () => readCrudBody(
+        Stream<List<int>>.fromIterable([
+          List<int>.filled(crudMaxBodyBytes, 0x61),
+          const [0x62],
+        ]),
+      ),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 413);
+    expect(result.body, {'error': 'payload too large'});
   });
 
   test('a missing or bad bearer token is 401 and runs no sql', () async {

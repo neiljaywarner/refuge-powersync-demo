@@ -28,12 +28,14 @@ class CrudRoute extends Route {
   Future<Result> handleCall(Session session, Request request) async {
     final table = request.rawPathParameters[#table] ?? '';
     final id = request.rawPathParameters[#id] ?? '';
-    final result = await applyCrud(
+    final result = await receiveCrud(
       database: SessionCrudSql(session),
       method: request.method.value,
       path: '/api/crud/$table/$id',
       authorization: request.headers.authorization?.headerValue,
-      rawBody: await request.readAsString(),
+      readBody: () => readCrudBody(
+        request.read(maxLength: crudMaxBodyBytes),
+      ),
       jwtKeyB64Url: jwtKeyB64Url,
       verifier: verifier,
       now: _clock(),

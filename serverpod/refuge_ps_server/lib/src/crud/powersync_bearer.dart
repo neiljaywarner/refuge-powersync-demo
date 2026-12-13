@@ -116,7 +116,7 @@ PowerSyncClaims verifyPowerSyncBearer({
   final exp = payload['exp'];
   final current =
       (now ?? DateTime.now().toUtc()).millisecondsSinceEpoch ~/ 1000;
-  if (exp is! int || exp < current) throw const JwtException('expired');
+  if (exp is! int || exp <= current) throw const JwtException('expired');
   if (payload['aud'] != 'powersync') throw const JwtException('badAudience');
   final sub = payload['sub'];
   if (sub is! String || sub.isEmpty) throw const JwtException('missingSubject');

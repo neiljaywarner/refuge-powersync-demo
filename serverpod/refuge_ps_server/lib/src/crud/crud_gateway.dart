@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:serverpod/serverpod.dart';
 
@@ -257,6 +258,74 @@ Future<void> ensureSanctuaryTables(CrudSql database) async {
   for (final statement in _statements(loadSanctuarySchema())) {
     await database.execute(statement, const {});
   }
+}
+
+/// Largest CRUD body, matching the gateway's read limit.
+const crudMaxBodyBytes = 64 * 1024;
+
+/// Thrown when a CRUD body grows past [crudMaxBodyBytes] while it is read.
+final class PayloadTooLargeException implements Exception {
+  /// Creates the limit error.
+  const PayloadTooLargeException();
+}
+
+/// Collects [chunks] until [crudMaxBodyBytes]. The chunk that crosses the
+/// limit is not kept, and later chunks are not pulled.
+Future<String> readCrudBody(Stream<List<int>> chunks) async {
+  final builder = BytesBuilder(copy: false);
+  await for (final chunk in chunks) {
+    if (builder.length + chunk.length > crudMaxBodyBytes) {
+      throw const PayloadTooLargeException();
+    }
+    builder.add(chunk);
+  }
+  return utf8.decode(builder.takeBytes());
+}
+
+/// Checks the bearer token before [readBody], then applies the CRUD call.
+///
+/// `DELETE` does not read a body. An oversized body is 413 and runs no SQL.
+Future<CrudHttpResult> receiveCrud({
+  required CrudSql database,
+  required String method,
+  required String path,
+  required String? authorization,
+  required Future<String> Function() readBody,
+  required String jwtKeyB64Url,
+  PowerSyncBearerVerifier verifier = const Hs256PowerSyncBearer(),
+  DateTime? now,
+}) async {
+  try {
+    verifier.verify(
+      token: _bearer(authorization),
+      keyB64Url: jwtKeyB64Url,
+      now: now,
+    );
+  } on JwtException catch (error) {
+    return CrudHttpResult(401, {'error': error.message});
+  }
+  final String rawBody;
+  if (method == 'DELETE') {
+    rawBody = '';
+  } else {
+    try {
+      rawBody = await readBody();
+    } on PayloadTooLargeException {
+      return const CrudHttpResult(413, {'error': 'payload too large'});
+    } on MaxBodySizeExceeded {
+      return const CrudHttpResult(413, {'error': 'payload too large'});
+    }
+  }
+  return applyCrud(
+    database: database,
+    method: method,
+    path: path,
+    authorization: authorization,
+    rawBody: rawBody,
+    jwtKeyB64Url: jwtKeyB64Url,
+    verifier: verifier,
+    now: now,
+  );
 }
 
 /// Handles `PUT`, `PATCH`, and `DELETE` `/api/crud/{table}/{id}`.
