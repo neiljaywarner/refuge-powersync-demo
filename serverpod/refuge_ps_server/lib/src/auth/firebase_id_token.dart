@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -39,6 +40,18 @@ class CertificateFetchException implements Exception {
 
   @override
   String toString() => 'CertificateFetchException: $message';
+}
+
+/// Google's x509 certificates and the time they should be reloaded.
+class SecureTokenCertificates {
+  /// Creates a certificate set. [expiresAt] is when the cache is stale.
+  const SecureTokenCertificates({required this.byKid, required this.expiresAt});
+
+  /// `kid` to certificate PEM.
+  final Map<String, String> byKid;
+
+  /// Exclusive end of the cache window, from the response `max-age`.
+  final DateTime expiresAt;
 }
 
 /// Checks a Firebase ID token with an injected certificate set and clock.
@@ -106,6 +119,9 @@ class FirebaseIdTokenVerifier {
     if (exp is! int || exp <= now) {
       throw const FirebaseTokenException('expired');
     }
+    // Zero skew, same clock second as exp. A claim equal to now is accepted.
+    _requireNotAfter(payload['iat'], now, 'badIssuedAt');
+    _requireNotAfter(payload['auth_time'], now, 'badAuthTime');
     final sub = payload['sub'];
     if (sub is! String || sub.isEmpty) {
       throw const FirebaseTokenException('missingSubject');
@@ -114,27 +130,63 @@ class FirebaseIdTokenVerifier {
   }
 }
 
+/// Rejects a missing, non-integer, or future claim.
+///
+/// [now] is unix seconds. A value equal to [now] is accepted.
+void _requireNotAfter(Object? claim, int now, String code) {
+  if (claim is! int || claim > now) throw FirebaseTokenException(code);
+}
+
 /// Loads `kid` to certificate PEM over IPv4.
 ///
 /// Tests pass a local [url] so CI does not call Google. [client] replaces the
-/// IPv4 client. The default target is [secureTokenCertificateUrl].
-Future<Map<String, String>> fetchSecureTokenCertificates({
+/// IPv4 client. The default target is [secureTokenCertificateUrl]. [timeout]
+/// bounds the headers and the body. A missing or non-positive `max-age` is
+/// cached for one hour. [clock] sets [SecureTokenCertificates.expiresAt].
+Future<SecureTokenCertificates> fetchSecureTokenCertificates({
   Uri? url,
   HttpClient? client,
+  DateTime Function()? clock,
+  Duration timeout = const .new(seconds: 10),
 }) async {
   final target = url ?? Uri.parse(secureTokenCertificateUrl);
   final http = client ?? _ipv4Client();
+  final reading = _readCertificates(http, target, clock ?? DateTime.now);
+  reading.ignore();
   try {
-    final request = await http.getUrl(target);
-    final response = await request.close();
-    final raw = await utf8.decoder.bind(response).join();
-    if (response.statusCode != 200) {
-      throw const CertificateFetchException('certificate fetch failed');
-    }
-    return _certificateMap(_decodeCertificates(raw));
+    return await reading.timeout(timeout);
+  } on TimeoutException {
+    throw const CertificateFetchException('certificate fetch failed');
   } finally {
     if (client == null) http.close(force: true);
   }
+}
+
+Future<SecureTokenCertificates> _readCertificates(
+  HttpClient http,
+  Uri target,
+  DateTime Function() clock,
+) async {
+  final request = await http.getUrl(target);
+  final response = await request.close();
+  final raw = await utf8.decoder.bind(response).join();
+  if (response.statusCode != 200) {
+    throw const CertificateFetchException('certificate fetch failed');
+  }
+  return SecureTokenCertificates(
+    byKid: _certificateMap(_decodeCertificates(raw)),
+    expiresAt: clock().toUtc().add(_certificateTtl(response)),
+  );
+}
+
+Duration _certificateTtl(HttpClientResponse response) {
+  final header = response.headers.value(HttpHeaders.cacheControlHeader);
+  final match = header == null
+      ? null
+      : RegExp(r'max-age=(\d+)').firstMatch(header);
+  final seconds = match == null ? null : int.tryParse(match[1]!);
+  if (seconds == null || seconds <= 0) return const .new(hours: 1);
+  return .new(seconds: seconds);
 }
 
 HttpClient _ipv4Client() {

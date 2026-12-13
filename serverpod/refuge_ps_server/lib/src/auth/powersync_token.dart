@@ -51,11 +51,20 @@ TokenHttpResult issuePowerSyncToken({
   required String jwtKeyB64Url,
   DateTime? now,
 }) {
+  final firebaseIdToken = firebaseIdTokenField(rawBody);
+  if (firebaseIdToken == null) {
+    return const TokenHttpResult(400, {'error': 'firebaseIdToken is required'});
+  }
+  return _mint(firebaseIdToken, verifier, jwtKeyB64Url, now);
+}
+
+/// The `firebaseIdToken` string, or null when the body cannot be minted.
+String? firebaseIdTokenField(String rawBody) {
   final decoded = _decode(rawBody);
   if (decoded case {'firebaseIdToken': final String firebaseIdToken}) {
-    return _mint(firebaseIdToken, verifier, jwtKeyB64Url, now);
+    return firebaseIdToken;
   }
-  return const TokenHttpResult(400, {'error': 'firebaseIdToken is required'});
+  return null;
 }
 
 TokenHttpResult _mint(

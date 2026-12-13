@@ -17,6 +17,9 @@ final DateTime now = .utc(2026, 12, 6, 12);
 /// Same placeholder key material the gateway tests use. Not a production secret.
 const _key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyE';
 
+/// Sentinel so a claim helper can tell "use now" from an explicit null.
+const _keep = Object();
+
 void main() {
   late RSAPrivateKey privateKey;
   late String certificate;
@@ -51,16 +54,25 @@ void main() {
     String sub = 'uid-123',
     String kid = 'test-key',
     RSAPrivateKey? key,
-  }) => _sign(
-    key ?? privateKey,
-    kid: kid,
-    claims: {
+    Object? iat = _keep,
+    Object? authTime = _keep,
+  }) {
+    final claims = <String, Object?>{
       'sub': sub,
       'aud': aud,
       'iss': iss,
       'exp': exp ?? _seconds(now.add(const .new(hours: 1))),
-    },
-  );
+    };
+    _putClaim(claims, 'iat', iat);
+    _putClaim(claims, 'auth_time', authTime);
+    return _sign(key ?? privateKey, kid: kid, claims: claims);
+  }
+
+  SecureTokenCertificates certificateSet({DateTime? expiresAt}) =>
+      SecureTokenCertificates(
+        byKid: {'test-key': certificate},
+        expiresAt: expiresAt ?? now.add(const .new(hours: 1)),
+      );
 
   test('a valid firebase token yields its sub as the uid', () {
     expect(verifier().verify(firebaseToken()).uid, 'uid-123');
@@ -95,6 +107,45 @@ void main() {
         firebaseToken(exp: _seconds(now.subtract(const .new(seconds: 5)))),
       ),
       throwsA(isA<FirebaseTokenException>()),
+    );
+  });
+
+  test('a token without iat is rejected', () {
+    expect(
+      () => verifier().verify(firebaseToken(iat: null)),
+      throwsA(_code('badIssuedAt')),
+    );
+  });
+
+  test('a token issued in the future is rejected', () {
+    expect(
+      () => verifier().verify(
+        firebaseToken(iat: _seconds(now.add(const .new(minutes: 5)))),
+      ),
+      throwsA(_code('badIssuedAt')),
+    );
+  });
+
+  test('a non-integer iat is rejected', () {
+    expect(
+      () => verifier().verify(firebaseToken(iat: 1.5)),
+      throwsA(_code('badIssuedAt')),
+    );
+  });
+
+  test('a token without auth_time is rejected', () {
+    expect(
+      () => verifier().verify(firebaseToken(authTime: null)),
+      throwsA(_code('badAuthTime')),
+    );
+  });
+
+  test('a token with a future auth_time is rejected', () {
+    expect(
+      () => verifier().verify(
+        firebaseToken(authTime: _seconds(now.add(const .new(minutes: 5)))),
+      ),
+      throwsA(_code('badAuthTime')),
     );
   });
 
@@ -177,7 +228,7 @@ void main() {
     final route = TokenRoute(
       projectId: 'demo-project',
       jwtKeyB64Url: _key,
-      loadCertificates: () async => {'test-key': certificate},
+      loadCertificates: () async => certificateSet(),
       clock: () => now,
     );
     expect(route.methods, {Method.post});
@@ -192,17 +243,148 @@ void main() {
         request.response
           ..statusCode = 200
           ..headers.contentType = .json
+          ..headers.set(HttpHeaders.cacheControlHeader, 'public, max-age=120')
           ..write(jsonEncode({'test-key': certificate}));
         unawaited(request.response.close());
       });
 
       final certs = await fetchSecureTokenCertificates(
         url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+        clock: () => now,
       );
-      expect(certs['test-key'], certificate);
+      expect(certs.byKid['test-key'], certificate);
+      expect(certs.expiresAt, now.add(const .new(seconds: 120)));
     },
   );
+
+  test('a certificate document without max-age expires in one hour', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () => now,
+    );
+    expect(certs.expiresAt, now.add(const .new(hours: 1)));
+  });
+
+  test('a stalled certificate fetch fails closed', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {});
+    await expectLater(
+      fetchSecureTokenCertificates(
+        url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+        timeout: const .new(milliseconds: 200),
+      ),
+      throwsA(isA<CertificateFetchException>()),
+    );
+  });
+
+  test('a missing firebase token does not load certificates', () async {
+    var loads = 0;
+    final result = await PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        return certificateSet();
+      },
+    ).exchange('{}');
+    expect(result.status, 400);
+    expect(loads, 0);
+  });
+
+  test('an unknown kid refreshes certificates once', () async {
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        return SecureTokenCertificates(
+          byKid: loads == 1 ? {} : {'test-key': certificate},
+          expiresAt: now.add(const .new(hours: 1)),
+        );
+      },
+    );
+    final body = jsonEncode({'firebaseIdToken': firebaseToken()});
+    expect((await exchange.exchange(body)).status, 200);
+    expect(loads, 2);
+    expect((await exchange.exchange(body)).status, 200);
+    expect(loads, 2);
+  });
+
+  test('a bad signature does not refresh certificates', () async {
+    var loads = 0;
+    final result = await PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        return certificateSet();
+      },
+    ).exchange(jsonEncode({'firebaseIdToken': _tamper(firebaseToken())}));
+    expect(result.status, 401);
+    expect(loads, 1);
+  });
+
+  test('an expired certificate cache is reloaded', () async {
+    var current = now;
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => current,
+      loadCertificates: () async {
+        loads++;
+        return certificateSet(expiresAt: current.add(const .new(minutes: 5)));
+      },
+    );
+    final body = jsonEncode({'firebaseIdToken': firebaseToken()});
+    expect((await exchange.exchange(body)).status, 200);
+    current = now.add(const .new(minutes: 6));
+    expect((await exchange.exchange(body)).status, 200);
+    expect(loads, 2);
+  });
+
+  test('a certificate fetch failure is unavailable', () async {
+    final result = await PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async => throw const CertificateFetchException(
+        'certificate fetch failed',
+      ),
+    ).exchange(jsonEncode({'firebaseIdToken': firebaseToken()}));
+    expect(result.status, 503);
+    expect(result.body, {'error': 'certificate fetch failed'});
+  });
 }
+
+void _putClaim(Map<String, Object?> claims, String name, Object? value) {
+  if (identical(value, _keep)) {
+    claims[name] = _seconds(now);
+  } else if (value != null) {
+    claims[name] = value;
+  }
+}
+
+Matcher _code(String message) => isA<FirebaseTokenException>().having(
+  (error) => error.message,
+  'message',
+  message,
+);
 
 int _seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
 
