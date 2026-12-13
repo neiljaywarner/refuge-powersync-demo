@@ -159,6 +159,14 @@ void main() {
       _unixSocketFile('/var/lib/pgdata', '../run', 5433),
       '/var/lib/run/.s.PGSQL.5433',
     );
+    expect(_connectableSocket('/tmp/.s.PGSQL.5432'), '/tmp/.s.PGSQL.5432');
+    final current = Directory.current.absolute.path;
+    final absolute = '$current/${'nested/' * 12}.s.PGSQL.5432';
+    expect(absolute.length, greaterThan(107));
+    final host = _connectableSocket(absolute);
+    expect(host.startsWith('/'), isFalse);
+    expect(host.length, lessThan(108));
+    expect(host, endsWith('.s.PGSQL.5432'));
   });
 
   test('a token expires at the exp second and stays valid before it', () {
@@ -2614,7 +2622,9 @@ SELECT current_database(),
   final tcp = address != null && address.isNotEmpty;
   final host = tcp
       ? (configured.host.isEmpty ? address : configured.host)
-      : _unixSocketFile(row[2]! as String, row[3]! as String, port);
+      : _connectableSocket(
+          _unixSocketFile(row[2]! as String, row[3]! as String, port),
+        );
   return _publicationEndpoint(
     host: host,
     port: port,
@@ -2650,7 +2660,19 @@ String _unixSocketFile(String dataDirectory, String sockets, int port) {
       ? configured
       : _joinPath(dataDirectory, configured);
   final normalized = directory.endsWith('/') ? directory : '$directory/';
-  return '$normalized.s.PGSQL.$port';
+  return _connectableSocket('$normalized.s.PGSQL.$port');
+}
+
+/// `sockaddr_un.sun_path` holds 108 bytes, including the trailing NUL.
+String _connectableSocket(String absoluteFile) {
+  const limit = 107;
+  if (absoluteFile.length < limit) return absoluteFile;
+  final current = Directory.current.absolute.path;
+  final prefix = current.endsWith('/') ? current : '$current/';
+  if (!absoluteFile.startsWith(prefix)) return absoluteFile;
+  final relative = absoluteFile.substring(prefix.length);
+  if (relative.length < limit) return relative;
+  return absoluteFile;
 }
 
 String _joinPath(String base, String relative) {
