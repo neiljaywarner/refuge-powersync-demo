@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:serverpod_cloud_storage/serverpod_cloud_storage.dart';
 
 import 'src/cache_busting.dart';
 import 'src/generated/serverpod.dart';
+import 'src/web/routes/crud_route.dart';
 import 'src/web/routes/root.dart';
 
 /// The starting point of the Serverpod server.
@@ -14,6 +17,10 @@ void run(List<String> args) async {
   // These are used by the default page.
   pod.webServer.addRoute(RootRoute(), '/');
   pod.webServer.addRoute(RootRoute(), '/index.html');
+  pod.webServer.addRoute(
+    CrudRoute(jwtKeyB64Url: Platform.environment['PS_JWK_K'] ?? ''),
+    '/api/crud/:table/:id',
+  );
 
   // Serve all files in the web/static relative directory under /web.
   // These are used by the default web page.

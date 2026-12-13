@@ -1,0 +1,137 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+/// A PowerSync JWT could not be trusted.
+final class JwtException implements Exception {
+  /// Creates a JWT error.
+  const JwtException(this.message);
+
+  /// Short reason, safe to return to the client.
+  final String message;
+
+  @override
+  String toString() => 'JwtException: $message';
+}
+
+/// Claims from a verified PowerSync JWT.
+final class PowerSyncClaims {
+  /// Creates claims for [subject].
+  const PowerSyncClaims(this.subject);
+
+  /// User id (`sub`).
+  final String subject;
+}
+
+/// Checks an HS256 PowerSync bearer token (`aud` is `powersync`).
+///
+/// CRUD depends on this interface, not on the token-mint route. The default
+/// [Hs256PowerSyncBearer] verifies `PS_JWK_K` on its own. Token mint can pass
+/// its own verifier into the CRUD route without sharing route files.
+abstract interface class PowerSyncBearerVerifier {
+  /// Returns the trusted claims, or throws [JwtException].
+  PowerSyncClaims verify({
+    required String token,
+    required String keyB64Url,
+    DateTime? now,
+  });
+}
+
+/// Standalone HS256 verifier for PowerSync tokens signed with `PS_JWK_K`.
+final class Hs256PowerSyncBearer implements PowerSyncBearerVerifier {
+  /// Creates the default verifier.
+  const Hs256PowerSyncBearer();
+
+  @override
+  PowerSyncClaims verify({
+    required String token,
+    required String keyB64Url,
+    DateTime? now,
+  }) => verifyPowerSyncBearer(token: token, keyB64Url: keyB64Url, now: now);
+}
+
+/// Signs an HS256 JWT for PowerSync (`kid` is `demo`, `aud` is `powersync`).
+String signPowerSyncBearer({
+  required String subject,
+  required String keyB64Url,
+  DateTime? now,
+  Duration ttl = const Duration(hours: 1),
+}) {
+  final issued = now ?? DateTime.now().toUtc();
+  final header = _b64Json({'alg': 'HS256', 'typ': 'JWT', 'kid': 'demo'});
+  final payload = _b64Json({
+    'sub': subject,
+    'aud': 'powersync',
+    'iat': issued.millisecondsSinceEpoch ~/ 1000,
+    'exp': issued.add(ttl).millisecondsSinceEpoch ~/ 1000,
+  });
+  final signingInput = '$header.$payload';
+  final mac = Hmac(
+    sha256,
+    _b64Decode(keyB64Url),
+  ).convert(utf8.encode(signingInput));
+  return '$signingInput.${_b64(mac.bytes)}';
+}
+
+/// Verifies [token] with the same key material PowerSync uses.
+PowerSyncClaims verifyPowerSyncBearer({
+  required String token,
+  required String keyB64Url,
+  DateTime? now,
+}) {
+  final parts = token.split('.');
+  if (parts.length != 3) throw const JwtException('malformed');
+  final mac = Hmac(sha256, _b64Decode(keyB64Url)).convert(
+    utf8.encode('${parts[0]}.${parts[1]}'),
+  );
+  if (!_fixedEquals(mac.bytes, _decodePart(parts[2]))) {
+    throw const JwtException('badSignature');
+  }
+  final Object? payload;
+  try {
+    payload = jsonDecode(utf8.decode(_decodePart(parts[1])));
+  } on FormatException {
+    throw const JwtException('malformed');
+  }
+  if (payload is! Map) throw const JwtException('malformed');
+  final iat = payload['iat'];
+  if (iat is! int) throw const JwtException('missingIat');
+  final exp = payload['exp'];
+  final current =
+      (now ?? DateTime.now().toUtc()).millisecondsSinceEpoch ~/ 1000;
+  if (exp is! int || exp < current) throw const JwtException('expired');
+  if (payload['aud'] != 'powersync') throw const JwtException('badAudience');
+  final sub = payload['sub'];
+  if (sub is! String || sub.isEmpty) throw const JwtException('missingSubject');
+  return PowerSyncClaims(sub);
+}
+
+String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
+
+List<int> _decodePart(String value) {
+  try {
+    return _b64Decode(value);
+  } on FormatException {
+    throw const JwtException('malformed');
+  }
+}
+
+List<int> _b64Decode(String value) {
+  final normalized = value.padRight(
+    value.length + ((4 - value.length % 4) % 4),
+    '=',
+  );
+  return base64Url.decode(normalized);
+}
+
+String _b64Json(Map<String, Object?> value) =>
+    _b64(utf8.encode(jsonEncode(value)));
+
+bool _fixedEquals(List<int> left, List<int> right) {
+  if (left.length != right.length) return false;
+  var diff = 0;
+  for (var i = 0; i < left.length; i++) {
+    diff |= left[i] ^ right[i];
+  }
+  return diff == 0;
+}

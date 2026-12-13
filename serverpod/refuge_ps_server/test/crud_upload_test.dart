@@ -1,0 +1,578 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:refuge_ps_server/src/crud/crud_gateway.dart';
+import 'package:refuge_ps_server/src/crud/powersync_bearer.dart';
+import 'package:refuge_ps_server/src/web/routes/crud_route.dart';
+import 'package:serverpod/serverpod.dart';
+import 'package:test/test.dart';
+
+import 'integration/test_tools/serverpod_test_tools.dart';
+
+const _key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyE';
+final _now = DateTime.utc(2026, 12, 6, 12);
+
+void main() {
+  String tokenFor(String subject) => signPowerSyncBearer(
+    subject: subject,
+    keyB64Url: _key,
+    now: _now,
+  );
+
+  test('allowlist and owner columns match the gateway', () {
+    expect(allowedTables, {
+      'sanctuary_spaces',
+      'sanctuary_reflections',
+      'sanctuary_comments',
+      'direct_messages',
+    });
+    expect(ownerColumn('sanctuary_reflections'), 'author_id');
+    expect(ownerColumn('sanctuary_comments'), 'author_id');
+    expect(ownerColumn('direct_messages'), 'sender_id');
+    expect(ownerColumn('sanctuary_spaces'), isNull);
+    expect(() => ownerColumn('not_a_table'), throwsArgumentError);
+  });
+
+  test('upsert sql conflicts on id and guards the owner column', () {
+    final reflection = planUpsert(
+      table: 'sanctuary_reflections',
+      id: 'reflection-1',
+      subject: 'maya',
+      values: _reflection(),
+    );
+    expect(reflection.sql, contains('ON CONFLICT (id) DO UPDATE'));
+    expect(
+      reflection.sql,
+      contains('sanctuary_reflections.author_id = @subject'),
+    );
+    final comment = planUpsert(
+      table: 'sanctuary_comments',
+      id: 'comment-1',
+      subject: 'maya',
+      values: _comment(),
+    );
+    expect(comment.sql, contains('sanctuary_comments.author_id = @subject'));
+    final message = planUpsert(
+      table: 'direct_messages',
+      id: 'dm-1',
+      subject: 'maya',
+      values: _message(),
+    );
+    expect(message.sql, contains('direct_messages.sender_id = @subject'));
+    final space = planUpsert(
+      table: 'sanctuary_spaces',
+      id: 'space-1',
+      subject: 'maya',
+      values: _space(),
+    );
+    expect(space.sql, contains('ON CONFLICT (id) DO UPDATE'));
+    expect(space.sql, isNot(contains('@subject')));
+    expect(
+      () => planUpsert(
+        table: 'direct_messages',
+        id: 'dm-1',
+        subject: 'alex',
+        values: _message(),
+      ),
+      throwsA(isA<OwnershipException>()),
+    );
+  });
+
+  test('patch sql keeps omitted columns and checks ownership', () {
+    expect(
+      isFullRow('sanctuary_reflections', const {'body': 'Edited'}),
+      isFalse,
+    );
+    final plan = planPatch(
+      table: 'sanctuary_reflections',
+      id: 'reflection-1',
+      subject: 'maya',
+      values: const {'body': 'Edited'},
+    );
+    expect(
+      plan.sql,
+      'UPDATE sanctuary_reflections SET body = @body '
+      'WHERE id = @id AND sanctuary_reflections.author_id = @subject',
+    );
+    expect(plan.parameters, {
+      'id': 'reflection-1',
+      'subject': 'maya',
+      'body': 'Edited',
+    });
+    final deletion = planDelete(
+      table: 'direct_messages',
+      id: 'dm-1',
+      subject: 'maya',
+    );
+    expect(
+      deletion.sql,
+      'DELETE FROM direct_messages WHERE id = @id AND sender_id = @subject',
+    );
+    expect(
+      planDelete(table: 'sanctuary_spaces', id: 'space-1', subject: 'maya').sql,
+      'DELETE FROM sanctuary_spaces WHERE id = @id',
+    );
+  });
+
+  test('the additive schema creates the four tables and drops nothing', () {
+    final sql = loadSanctuarySchema().toLowerCase();
+    expect(sql, contains('create table if not exists sanctuary_spaces'));
+    expect(sql, contains('create table if not exists sanctuary_reflections'));
+    expect(sql, contains('create table if not exists sanctuary_comments'));
+    expect(sql, contains('create table if not exists direct_messages'));
+    expect(sql, isNot(contains('drop table')));
+    expect(sql, isNot(contains('app_users')));
+  });
+
+  test('the crud route accepts put, patch, and delete', () {
+    final route = CrudRoute(jwtKeyB64Url: _key);
+    expect(route.methods, {Method.put, Method.patch, Method.delete});
+  });
+
+  test('a missing or bad bearer token is 401 and runs no sql', () async {
+    final server = await _serve(const GuardSql());
+    addTearDown(() => server.close(force: true));
+    final missing = await _send(
+      server,
+      method: 'PUT',
+      path: '/api/crud/sanctuary_spaces/space-1',
+      body: _space(),
+    );
+    expect(missing.statusCode, 401);
+    final bad = await _send(
+      server,
+      method: 'DELETE',
+      path: '/api/crud/sanctuary_reflections/reflection-1',
+      token: '${tokenFor('maya')}x',
+    );
+    expect(bad.statusCode, 401);
+  });
+
+  test('an unknown table is rejected', () async {
+    final server = await _serve(const GuardSql());
+    addTearDown(() => server.close(force: true));
+    final response = await _send(
+      server,
+      method: 'PUT',
+      path: '/api/crud/not_a_table/row-1',
+      token: tokenFor('maya'),
+      body: const {'body': 'nope'},
+    );
+    expect(response.statusCode, 400);
+    expect(response.body['error'], 'unknown table');
+  });
+
+  withServerpod('CRUD upload', (sessionBuilder, endpoints) {
+    test('a repeated put stays one row', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_spaces/space-1',
+        token: tokenFor('maya'),
+        body: _space(),
+      );
+      final first = await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+        body: _reflection(),
+      );
+      final second = await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+        body: _reflection(body: 'A revised note'),
+      );
+      expect(first.statusCode, 200);
+      expect(first.body, {'applied': 1});
+      expect(second.statusCode, 200);
+      expect(second.body, {'applied': 1});
+      expect(await _count(opened.database, 'sanctuary_reflections'), 1);
+      expect(
+        await _text(opened.database, 'sanctuary_reflections', 'reflection-1'),
+        'A revised note',
+      );
+    });
+
+    test('another owner cannot overwrite or delete the row', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_spaces/space-1',
+        token: tokenFor('maya'),
+        body: _space(),
+      );
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+        body: _reflection(),
+      );
+      final overwrite = await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('alex'),
+        body: _reflection(
+          authorId: 'alex',
+          authorName: 'Alex',
+          body: 'Taken',
+        ),
+      );
+      final deleted = await _send(
+        opened.server,
+        method: 'DELETE',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('alex'),
+      );
+      expect(overwrite.statusCode, 403);
+      expect(deleted.statusCode, 403);
+      expect(
+        await _text(opened.database, 'sanctuary_reflections', 'reflection-1'),
+        'A quiet note',
+      );
+    });
+
+    test('delete removes only the caller row', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_spaces/space-1',
+        token: tokenFor('maya'),
+        body: _space(),
+      );
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+        body: _reflection(),
+      );
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-2',
+        token: tokenFor('alex'),
+        body: _reflection(
+          authorId: 'alex',
+          authorName: 'Alex',
+          body: 'Alex note',
+        ),
+      );
+      final deleted = await _send(
+        opened.server,
+        method: 'DELETE',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+      );
+      final missing = await _send(
+        opened.server,
+        method: 'DELETE',
+        path: '/api/crud/sanctuary_reflections/reflection-9',
+        token: tokenFor('maya'),
+      );
+      expect(deleted.body, {'applied': 1});
+      expect(missing.statusCode, 200);
+      expect(missing.body, {'applied': 0});
+      expect(await _count(opened.database, 'sanctuary_reflections'), 1);
+      expect(
+        await _text(opened.database, 'sanctuary_reflections', 'reflection-2'),
+        'Alex note',
+      );
+    });
+
+    test('partial patch and partial put keep omitted columns', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_spaces/space-1',
+        token: tokenFor('maya'),
+        body: _space(),
+      );
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+        body: _reflection(),
+      );
+      final patched = await _send(
+        opened.server,
+        method: 'PATCH',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+        body: const {'body': 'Edited'},
+      );
+      final partial = await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+        body: const {'body': 'Edited again'},
+      );
+      final insert = await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-new',
+        token: tokenFor('maya'),
+        body: const {'body': 'Missing fields'},
+      );
+      expect(patched.statusCode, 200);
+      expect(patched.body, {'applied': 1});
+      expect(partial.statusCode, 200);
+      expect(insert.statusCode, 400);
+      expect(
+        await _column(
+          opened.database,
+          'sanctuary_reflections',
+          'reflection-1',
+          'author_name',
+        ),
+        'Maya',
+      );
+      expect(
+        await _text(opened.database, 'sanctuary_reflections', 'reflection-1'),
+        'Edited again',
+      );
+      expect(await _count(opened.database, 'sanctuary_reflections'), 1);
+    });
+
+    test('direct messages and comments delete only the author row', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_spaces/space-1',
+        token: tokenFor('maya'),
+        body: _space(),
+      );
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_reflections/reflection-1',
+        token: tokenFor('maya'),
+        body: _reflection(),
+      );
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_comments/comment-1',
+        token: tokenFor('maya'),
+        body: _comment(),
+      );
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/direct_messages/dm-1',
+        token: tokenFor('maya'),
+        body: _message(),
+      );
+      final commentDenied = await _send(
+        opened.server,
+        method: 'DELETE',
+        path: '/api/crud/sanctuary_comments/comment-1',
+        token: tokenFor('jordan'),
+      );
+      final messageDenied = await _send(
+        opened.server,
+        method: 'DELETE',
+        path: '/api/crud/direct_messages/dm-1',
+        token: tokenFor('jordan'),
+      );
+      expect(commentDenied.statusCode, 403);
+      expect(messageDenied.statusCode, 403);
+      final commentGone = await _send(
+        opened.server,
+        method: 'DELETE',
+        path: '/api/crud/sanctuary_comments/comment-1',
+        token: tokenFor('maya'),
+      );
+      final messageGone = await _send(
+        opened.server,
+        method: 'DELETE',
+        path: '/api/crud/direct_messages/dm-1',
+        token: tokenFor('maya'),
+      );
+      expect(commentGone.body, {'applied': 1});
+      expect(messageGone.body, {'applied': 1});
+      expect(await _count(opened.database, 'sanctuary_comments'), 0);
+      expect(await _count(opened.database, 'direct_messages'), 0);
+    });
+
+    test('a space has no owner, so another member can replace it', () async {
+      final opened = await _open(sessionBuilder);
+      await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_spaces/space-1',
+        token: tokenFor('maya'),
+        body: _space(),
+      );
+      final replaced = await _send(
+        opened.server,
+        method: 'PUT',
+        path: '/api/crud/sanctuary_spaces/space-1',
+        token: tokenFor('alex'),
+        body: _space(title: 'Shared'),
+      );
+      expect(replaced.statusCode, 200);
+      expect(replaced.body, {'applied': 1});
+      expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-1', 'title'),
+        'Shared',
+      );
+      final deleted = await _send(
+        opened.server,
+        method: 'DELETE',
+        path: '/api/crud/sanctuary_spaces/space-1',
+        token: tokenFor('jordan'),
+      );
+      expect(deleted.body, {'applied': 1});
+      expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+    });
+  });
+}
+
+Map<String, Object?> _space({String title = 'Quiet'}) => {
+  'slug': 'quiet',
+  'title': title,
+  'description': 'A shared table',
+  'sort_order': 1,
+};
+
+Map<String, Object?> _reflection({
+  String authorId = 'maya',
+  String authorName = 'Maya',
+  String body = 'A quiet note',
+}) => {
+  'space_id': 'space-1',
+  'author_id': authorId,
+  'author_name': authorName,
+  'body': body,
+};
+
+Map<String, Object?> _comment() => {
+  'reflection_id': 'reflection-1',
+  'author_id': 'maya',
+  'author_name': 'Maya',
+  'body': 'A reply',
+};
+
+Map<String, Object?> _message() => {
+  'sender_id': 'maya',
+  'recipient_id': 'jordan',
+  'sender_name': 'Maya',
+  'body': 'Just between us',
+};
+
+final class GuardSql implements CrudSql {
+  const GuardSql();
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) =>
+      throw StateError('unexpected sql');
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) => throw StateError('unexpected sql');
+}
+
+Future<({HttpServer server, CrudSql database})> _open(
+  TestSessionBuilder sessionBuilder,
+) async {
+  final database = SessionCrudSql(sessionBuilder.build());
+  final server = await _serve(database);
+  addTearDown(() => server.close(force: true));
+  return (server: server, database: database);
+}
+
+Future<HttpServer> _serve(CrudSql database) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((request) async {
+    try {
+      final raw = await utf8.decoder.bind(request).join();
+      final result = await applyCrud(
+        database: database,
+        method: request.method,
+        path: request.uri.path,
+        authorization: request.headers.value(HttpHeaders.authorizationHeader),
+        rawBody: raw,
+        jwtKeyB64Url: _key,
+        now: _now,
+      );
+      request.response.statusCode = result.status;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode(result.body));
+      await request.response.close();
+    } on Object catch (error, stack) {
+      request.response.statusCode = 500;
+      request.response.write('$error\n$stack');
+      await request.response.close();
+    }
+  });
+  return server;
+}
+
+Future<({int statusCode, Map<String, Object?> body})> _send(
+  HttpServer server, {
+  required String method,
+  required String path,
+  String? token,
+  Map<String, Object?>? body,
+}) async {
+  final client = HttpClient();
+  try {
+    final request = await client.openUrl(
+      method,
+      Uri.parse('http://127.0.0.1:${server.port}$path'),
+    );
+    if (token != null) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
+    if (body != null) {
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode(body));
+    }
+    final response = await request.close();
+    final raw = await utf8.decoder.bind(response).join();
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) fail('expected a json object, got $raw');
+    return (
+      statusCode: response.statusCode,
+      body: decoded.map((key, value) => MapEntry('$key', value)),
+    );
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<int> _count(CrudSql database, String table) async {
+  final rows = await database.query('SELECT count(*)::int FROM $table', {});
+  return rows.single.single as int;
+}
+
+Future<Object?> _text(CrudSql database, String table, String id) =>
+    _column(database, table, id, 'body');
+
+Future<Object?> _column(
+  CrudSql database,
+  String table,
+  String id,
+  String column,
+) async {
+  final rows = await database.query(
+    'SELECT $column FROM $table WHERE id = @id',
+    {'id': id},
+  );
+  return rows.single.single;
+}
