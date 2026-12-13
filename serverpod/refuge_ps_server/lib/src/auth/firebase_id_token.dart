@@ -143,9 +143,12 @@ void _requireNotAfter(Object? claim, int now, String code) {
 /// IPv4 client. The default target is [secureTokenCertificateUrl]. [timeout]
 /// bounds the headers and the body. A missing `max-age` is cached for one
 /// hour. `max-age=0` is immediately stale. [clock] sets
-/// [SecureTokenCertificates.expiresAt]. [onBadCertificate] stays null in
-/// production, so TLS hostname verification stays on. [lookupIpv4] replaces
-/// DNS in tests. A timed-out fetch cancels the attempt before it connects.
+/// [SecureTokenCertificates.expiresAt] from the response time, before the
+/// body is read. [onBadCertificate] stays null in production, so TLS hostname
+/// verification stays on. [lookupIpv4] replaces DNS in tests. A timed-out
+/// fetch aborts the request or the body read. An injected [client] stays
+/// open. The supported VPS is IPv4-only, so this fetch does not wait for an
+/// IPv6 address.
 Future<SecureTokenCertificates> fetchSecureTokenCertificates({
   Uri? url,
   HttpClient? client,
@@ -155,50 +158,121 @@ Future<SecureTokenCertificates> fetchSecureTokenCertificates({
   Future<List<InternetAddress>> Function(String host)? lookupIpv4,
 }) async {
   final target = url ?? Uri.parse(secureTokenCertificateUrl);
+  final ownsClient = client == null;
   final http =
       client ??
       _ipv4Client(onBadCertificate: onBadCertificate, lookup: lookupIpv4);
-  final reading = _readCertificates(http, target, clock ?? DateTime.now);
+  final attempt = _CertificateRead(http, target, clock ?? DateTime.now);
+  final reading = attempt.run();
   reading.ignore();
   try {
-    return await reading.timeout(timeout);
+    return await reading.timeout(
+      timeout,
+      onTimeout: () {
+        attempt.cancel();
+        throw const CertificateFetchException('certificate fetch failed');
+      },
+    );
   } on CertificateFetchException {
     rethrow;
   } on Exception {
-    // TimeoutException, SocketException, HttpException, TlsException, and
-    // ClientException. The owned client closes below so a later request
-    // can retry.
+    // SocketException, HttpException, TlsException, and ClientException.
+    // The owned client closes below so a later request can retry.
+    attempt.cancel();
     throw const CertificateFetchException('certificate fetch failed');
   } finally {
-    if (client == null) http.close(force: true);
+    if (ownsClient) http.close(force: true);
   }
 }
 
-Future<SecureTokenCertificates> _readCertificates(
-  HttpClient http,
-  Uri target,
-  DateTime Function() clock,
-) async {
-  final request = await http.getUrl(target);
-  final response = await request.close();
-  final raw = await utf8.decoder.bind(response).join();
-  if (response.statusCode != 200) {
-    throw const CertificateFetchException('certificate fetch failed');
+/// One certificate GET. [cancel] stops it without closing the [HttpClient].
+class _CertificateRead {
+  _CertificateRead(this._http, this._target, this._clock);
+
+  final HttpClient _http;
+  final Uri _target;
+  final DateTime Function() _clock;
+  HttpClientRequest? _request;
+  StreamSubscription<List<int>>? _body;
+  var _cancelled = false;
+
+  Future<SecureTokenCertificates> run() async {
+    final requestedAt = _clock().toUtc();
+    final request = await _http.getUrl(_target);
+    if (_cancelled) {
+      request.abort(_cancelledFetch);
+      throw _cancelledFetch;
+    }
+    request.persistentConnection = false;
+    _request = request;
+    final response = await request.close();
+    final receivedAt = _clock().toUtc();
+    final delay = receivedAt.difference(requestedAt);
+    final expiresAt = receivedAt.add(
+      _certificateTtl(response, delay.isNegative ? .zero : delay),
+    );
+    if (_cancelled) {
+      await response.drain<void>();
+      throw _cancelledFetch;
+    }
+    final bytes = BytesBuilder(copy: false);
+    final done = Completer<void>();
+    _body = response.listen(
+      bytes.add,
+      onError: done.completeError,
+      onDone: done.complete,
+      cancelOnError: true,
+    );
+    try {
+      await done.future;
+    } finally {
+      _body = null;
+    }
+    if (_cancelled) throw _cancelledFetch;
+    if (response.statusCode != 200) throw _cancelledFetch;
+    return SecureTokenCertificates(
+      byKid: _certificateMap(
+        _decodeCertificates(utf8.decode(bytes.takeBytes())),
+      ),
+      expiresAt: expiresAt,
+    );
   }
-  return SecureTokenCertificates(
-    byKid: _certificateMap(_decodeCertificates(raw)),
-    expiresAt: clock().toUtc().add(_certificateTtl(response)),
-  );
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _request?.abort(_cancelledFetch);
+    final body = _body;
+    if (body == null) return;
+    // Cancelling the body leaves a persistent connection until the client
+    // idle timeout. A zero timeout drops that socket and leaves the client
+    // open for a later request.
+    final idle = _http.idleTimeout;
+    _http.idleTimeout = .zero;
+    unawaited(
+      body.cancel().whenComplete(() {
+        _http.idleTimeout = idle;
+      }),
+    );
+  }
 }
 
-Duration _certificateTtl(HttpClientResponse response) {
+const CertificateFetchException _cancelledFetch = .new(
+  'certificate fetch failed',
+);
+
+Duration _certificateTtl(
+  HttpClientResponse response,
+  Duration responseDelay,
+) {
   final seconds = _maxAgeSeconds(
     response.headers[HttpHeaders.cacheControlHeader] ?? const [],
   );
   if (seconds == null) return const .new(hours: 1);
-  final remaining = seconds - _responseAge(response);
-  if (remaining <= 0) return .zero;
-  return .new(seconds: remaining);
+  final elapsed = Duration(seconds: _responseAge(response)) + responseDelay;
+  final lifetime = Duration(seconds: seconds);
+  if (elapsed >= lifetime) return .zero;
+  return lifetime - elapsed;
 }
 
 int _responseAge(HttpClientResponse response) {
@@ -240,6 +314,8 @@ HttpClient _ipv4Client({
   return http;
 }
 
+/// ADR 0006: the supported VPS is IPv4-only. Certificate egress is IPv4.
+/// An IPv6-only path is not a supported deployment.
 Future<List<InternetAddress>> _lookupIpv4(String host) =>
     InternetAddress.lookup(host, type: .IPv4);
 

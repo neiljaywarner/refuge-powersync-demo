@@ -19,7 +19,10 @@ class TokenHttpResult {
 ///
 /// The header `kid` is `demo` and `aud` is `powersync`. [keyB64Url] is the
 /// raw key material in `PS_JWK_K`, not a JSON web key document. HS256
-/// requires at least 32 decoded bytes.
+/// requires at least 32 decoded bytes. Persona handles such as `maya` are
+/// demo session ids. `direct_messages` is created empty, and this mint does
+/// not map a handle onto a uid. Sync compares stored sender and recipient
+/// ids with `auth.user_id()`, which is this subject.
 String signPowerSyncJwt({
   required String subject,
   required String keyB64Url,
@@ -78,6 +81,7 @@ TokenHttpResult _mint(
   }
   try {
     final user = verifier.verify(firebaseIdToken);
+    // Subject is the Firebase uid. Handles such as `maya` are not migrated.
     return TokenHttpResult(200, {
       'token': signPowerSyncJwt(
         subject: user.uid,

@@ -9,6 +9,7 @@ environment:
 resolution: workspace
 
 dependencies:
+  # pub.dev. Forgejo hosts refuge_* packages, not these public packages.
   basic_utils: ^5.8.2
   crypto: ^3.0.8
   serverpod: 4.2.0

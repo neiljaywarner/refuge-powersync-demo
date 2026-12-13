@@ -329,6 +329,85 @@ void main() {
     expect(certs.expiresAt, now);
   });
 
+  test('a slow certificate body does not extend freshness', () async {
+    final release = Completer<void>();
+    var stamps = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=120')
+        ..headers.set(HttpHeaders.ageHeader, '118');
+      request.response.write('{"test-key":');
+      await request.response.flush();
+      await release.future;
+      request.response.write('"pem"}');
+      await request.response.close();
+    });
+    final pending = fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () {
+        stamps++;
+        return stamps == 1 ? now : now.add(const .new(seconds: 1));
+      },
+    );
+    final stamped = await Future.any<bool>([
+      Future<bool>.delayed(const .new(seconds: 2), () => false),
+      () async {
+        while (stamps < 2) {
+          await Future<void>.delayed(.zero);
+        }
+        return true;
+      }(),
+    ]);
+    expect(stamped, isTrue);
+    release.complete();
+    final certs = await pending;
+    expect(certs.byKid['test-key'], 'pem');
+    expect(certs.expiresAt, now.add(const .new(seconds: 2)));
+  });
+
+  test(
+    'a stalled body is cancelled without closing the shared client',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        if (request.uri.path == '/certs') {
+          request.response
+            ..statusCode = 200
+            ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=120')
+            ..write('{"test-key":');
+          unawaited(request.response.flush());
+          return;
+        }
+        request.response.statusCode = 204;
+        unawaited(request.response.close());
+      });
+      final client = HttpClient();
+      addTearDown(client.close);
+      await expectLater(
+        fetchSecureTokenCertificates(
+          url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+          client: client,
+          timeout: const .new(milliseconds: 200),
+          clock: () => now,
+        ),
+        throwsA(isA<CertificateFetchException>()),
+      );
+      await Future<void>.delayed(const .new(milliseconds: 50));
+      expect(_establishedLoopback(server.port), isEmpty);
+      final follow = await client.getUrl(
+        Uri.parse('http://127.0.0.1:${server.port}/ok'),
+      );
+      final response = await follow.close();
+      expect(response.statusCode, 204);
+      await response.drain<void>();
+    },
+  );
+
   test('a certificate document without max-age expires in one hour', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
@@ -854,6 +933,79 @@ void main() {
     expect((await during).body, {'error': 'unknownKey'});
   });
 
+  test('a failed optional refresh keeps a fresh cached key', () async {
+    final started = Completer<void>();
+    final gate = Completer<void>();
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) {
+          return SecureTokenCertificates(
+            byKid: {'old-key': certificate},
+            expiresAt: now.add(const .new(hours: 1)),
+          );
+        }
+        if (!started.isCompleted) started.complete();
+        await gate.future;
+        throw const CertificateFetchException('certificate fetch failed');
+      },
+    );
+    final oldToken = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'old-key'),
+    });
+    expect((await exchange.exchange(oldToken)).status, 200);
+    final refreshing = exchange.exchange(
+      jsonEncode({'firebaseIdToken': firebaseToken(kid: 'missing')}),
+    );
+    await started.future;
+    final during = exchange.exchange(oldToken);
+    gate.complete();
+    expect((await refreshing).status, 503);
+    expect((await refreshing).body, {'error': 'certificate fetch failed'});
+    expect((await during).status, 200);
+  });
+
+  test('a failed refresh ignores a stale cache', () async {
+    final started = Completer<void>();
+    final gate = Completer<void>();
+    var current = now;
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => current,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) {
+          return SecureTokenCertificates(
+            byKid: {'old-key': certificate},
+            expiresAt: now.add(const .new(minutes: 1)),
+          );
+        }
+        if (!started.isCompleted) started.complete();
+        await gate.future;
+        current = now.add(const .new(minutes: 2));
+        throw const CertificateFetchException('certificate fetch failed');
+      },
+    );
+    final oldToken = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'old-key'),
+    });
+    expect((await exchange.exchange(oldToken)).status, 200);
+    final refreshing = exchange.exchange(
+      jsonEncode({'firebaseIdToken': firebaseToken(kid: 'missing')}),
+    );
+    await started.future;
+    final during = exchange.exchange(oldToken);
+    gate.complete();
+    expect((await refreshing).status, 503);
+    expect((await during).status, 503);
+  });
+
   test('the refresh cooldown starts after the certificate load', () async {
     var current = now;
     var loads = 0;
@@ -1066,13 +1218,18 @@ DEMO_PASSWORD=demo-only
   });
 
   test('process settings skip an unreadable dotenv', () {
+    var reads = 0;
     final settings = tokenMintSettings(
       environment: {
         'FIREBASE_PROJECT_ID': 'demo-project',
         'PS_JWK_K': _key,
       },
-      readDotenv: () => throw const FileSystemException('.env'),
+      readDotenv: () {
+        reads++;
+        throw const FileSystemException('.env');
+      },
     );
+    expect(reads, 0);
     expect(settings.projectId, 'demo-project');
     expect(settings.jwtKeyB64Url, _key);
   });
@@ -1160,6 +1317,38 @@ DEMO_PASSWORD=demo-only
     expect(fallback.jwtKeyB64Url, _key);
   });
 
+  test('nested compose defaults use the set value', () {
+    const file =
+        'PS_JWK_K=\${LOCAL_KEY:-\${BACKUP_KEY}}\n'
+        'FIREBASE_PROJECT_ID=demo-project\n';
+    final set = tokenMintSettings(
+      environment: {'LOCAL_KEY': _key, 'BACKUP_KEY': 'backup-value'},
+      dotenvText: file,
+    );
+    final unset = tokenMintSettings(
+      environment: {'BACKUP_KEY': _key},
+      dotenvText: file,
+    );
+    expect(set.jwtKeyB64Url, _key);
+    expect(unset.jwtKeyB64Url, _key);
+  });
+
+  test('compose alternative values follow the set variable', () {
+    const file =
+        'PS_JWK_K=\${USE_LOCAL:+\$LOCAL_KEY}\n'
+        'FIREBASE_PROJECT_ID=demo-project\n';
+    final set = tokenMintSettings(
+      environment: {'USE_LOCAL': '1', 'LOCAL_KEY': _key},
+      dotenvText: file,
+    );
+    final empty = tokenMintSettings(
+      environment: {'USE_LOCAL': '', 'LOCAL_KEY': _key},
+      dotenvText: file,
+    );
+    expect(set.jwtKeyB64Url, _key);
+    expect(empty.jwtKeyB64Url, '');
+  });
+
   test('local certificate clients bypass HTTP_PROXY', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
@@ -1206,6 +1395,18 @@ DEMO_PASSWORD=demo-only
     expect((await exchange.exchange(rotated)).status, 200);
     expect(loads, 3);
   });
+}
+
+/// Established TCP rows for [port] on the IPv4 loopback listener.
+List<String> _establishedLoopback(int port) {
+  final needle = ':${port.toRadixString(16).toUpperCase().padLeft(4, '0')}';
+  return File('/proc/net/tcp').readAsStringSync().split('\n').where((line) {
+    final parts = line.trim().split(RegExp(r'\s+'));
+    if (parts.length < 4 || parts[3] != '01') return false;
+    final local = parts[1].toUpperCase();
+    final remote = parts[2].toUpperCase();
+    return local.endsWith(needle) || remote.endsWith(needle);
+  }).toList();
 }
 
 class _DirectHttp extends HttpOverrides {

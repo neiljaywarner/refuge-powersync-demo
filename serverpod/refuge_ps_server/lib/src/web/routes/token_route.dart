@@ -19,8 +19,10 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 /// [unknownKidRefreshCooldown], measured after a successful reload. A
 /// request that arrives during the reload waits for it. A request that
 /// captured an older set retries the published set before the cooldown.
-/// A failed reload does not start the cooldown. Other rejections do not
-/// reload.
+/// A failed reload does not start the cooldown. A failed optional refresh
+/// falls back to a cache that is still fresh and verifies the waiting token.
+/// A successful refresh replaces that cache, so a removed key stays rejected.
+/// Other rejections do not reload.
 class PowerSyncTokenExchange {
   /// Creates an exchange. [clock] defaults to the current time.
   PowerSyncTokenExchange({
@@ -73,27 +75,48 @@ class PowerSyncTokenExchange {
       return const TokenHttpResult(500, {'error': 'token mint unavailable'});
     }
     try {
-      final certificates = await _load(refresh: false);
-      var result = _issue(rawBody, certificates.byKid);
+      final loaded = await _load(refresh: false);
+      final failed = _failedRefreshResult(rawBody, loaded);
+      if (failed != null) return failed;
+      var result = _issue(rawBody, loaded.certificates.byKid);
       if (!_unknownKey(result)) return result;
       final pending = _loading;
       if (pending != null) {
-        final refreshed = await pending;
-        return _issue(rawBody, refreshed.byKid);
+        try {
+          final refreshed = await pending;
+          return _issue(rawBody, refreshed.byKid);
+        } on CertificateFetchException {
+          final cached = _fresh();
+          if (cached == null) rethrow;
+          final checked = _issue(rawBody, cached.byKid);
+          if (_unknownKey(checked)) rethrow;
+          return checked;
+        }
       }
       final published = _cached;
-      if (published != null && !identical(published, certificates)) {
+      if (published != null && !identical(published, loaded.certificates)) {
         result = _issue(rawBody, published.byKid);
         if (!_unknownKey(result)) return result;
       }
       // After the initial load, so a slow fetch does not shrink the interval.
       if (!_unknownKidRefreshDue(_clock().toUtc())) return result;
       final refreshed = await _load(refresh: true);
+      final refreshFailed = _failedRefreshResult(rawBody, refreshed);
+      if (refreshFailed != null) return refreshFailed;
       _unknownKidRefreshAt = _clock().toUtc().add(unknownKidRefreshCooldown);
-      return _issue(rawBody, refreshed.byKid);
+      return _issue(rawBody, refreshed.certificates.byKid);
     } on CertificateFetchException {
       return const TokenHttpResult(503, {'error': 'certificate fetch failed'});
     }
+  }
+
+  TokenHttpResult? _failedRefreshResult(String rawBody, _Loaded loaded) {
+    if (!loaded.fromFailedRefresh) return null;
+    final checked = _issue(rawBody, loaded.certificates.byKid);
+    if (_unknownKey(checked)) {
+      return const TokenHttpResult(503, {'error': 'certificate fetch failed'});
+    }
+    return checked;
   }
 
   bool _unknownKidRefreshDue(DateTime now) {
@@ -102,18 +125,34 @@ class PowerSyncTokenExchange {
     return !now.isBefore(at);
   }
 
-  Future<SecureTokenCertificates> _load({required bool refresh}) {
+  Future<_Loaded> _load({required bool refresh}) async {
     final pending = _loading;
-    if (pending != null) return pending;
+    if (pending != null) {
+      try {
+        return (certificates: await pending, fromFailedRefresh: false);
+      } on CertificateFetchException {
+        final cached = _fresh();
+        if (cached == null) rethrow;
+        return (certificates: cached, fromFailedRefresh: true);
+      }
+    }
     final cached = _cached;
     if (!refresh &&
         cached != null &&
         _clock().toUtc().isBefore(cached.expiresAt)) {
-      return Future.value(cached);
+      return (certificates: cached, fromFailedRefresh: false);
     }
     final loading = _fetch();
     _loading = loading;
-    return loading;
+    return (certificates: await loading, fromFailedRefresh: false);
+  }
+
+  SecureTokenCertificates? _fresh() {
+    final cached = _cached;
+    if (cached == null || !_clock().toUtc().isBefore(cached.expiresAt)) {
+      return null;
+    }
+    return cached;
   }
 
   Future<SecureTokenCertificates> _fetch() async {
@@ -166,6 +205,11 @@ class TokenRoute extends Route {
     return _json(result.status, result.body);
   }
 }
+
+typedef _Loaded = ({
+  SecureTokenCertificates certificates,
+  bool fromFailedRefresh,
+});
 
 Response _json(int status, Map<String, Object?> body) => Response(
   status,

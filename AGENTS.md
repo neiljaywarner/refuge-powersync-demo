@@ -20,9 +20,11 @@ and do not write `/opt/refuge-demo/infra/Caddyfile` or
 
 ## Packages
 
-Committed dependencies use Forgejo `hosted:` URLs. A missing
+Committed `refuge_*` dependencies use Forgejo `hosted:` URLs. A missing
 `FORGEJO_PUB_TOKEN` must fall back to the ephemeral Forgejo publish proof in
-`tool/ci_guard.dart`, not to a committed path dependency.
+`tool/ci_guard.dart`, not to a committed path dependency. Public packages
+such as `crypto`, `basic_utils`, and `postgres` stay on pub.dev. The Forgejo
+registry hosts `refuge_*` packages.
 
 ## Status
 

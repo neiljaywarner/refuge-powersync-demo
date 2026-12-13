@@ -239,7 +239,7 @@ String _interpolate(
       continue;
     }
     if (i + 1 < value.length && value[i + 1] == '{') {
-      final end = value.indexOf('}', i + 2);
+      final end = _closingBrace(value, i + 1);
       if (end < 0) {
         out.write(value[i]);
         continue;
@@ -261,41 +261,66 @@ String _interpolate(
   return out.toString();
 }
 
+int _closingBrace(String value, int open) {
+  var depth = 0;
+  for (var i = open; i < value.length; i++) {
+    if (value[i] == '{') depth++;
+    if (value[i] == '}') {
+      depth--;
+      if (depth == 0) return i;
+    }
+  }
+  return -1;
+}
+
 String _composeExpr(
   String expr,
   Map<String, String> environment,
   Map<String, String> file,
 ) {
-  final empty = expr.indexOf(':-');
-  if (empty > 0) {
-    final name = expr.substring(0, empty);
-    final fallback = expr.substring(empty + 2);
-    final current = _lookupVar(name, environment, file);
-    if (current == null || current.isEmpty) {
-      return _interpolate(
-        fallback,
-        interpolate: true,
-        environment: environment,
-        file: file,
-      );
-    }
-    return current;
+  final op = _composeOp(expr);
+  if (op == null) return _lookupVar(expr, environment, file) ?? '';
+  final name = expr.substring(0, op.index);
+  if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)) {
+    return _lookupVar(expr, environment, file) ?? '';
   }
-  final unset = expr.indexOf('-');
-  if (unset > 0) {
-    final name = expr.substring(0, unset);
-    final current = _lookupVar(name, environment, file);
-    if (current == null) {
-      return _interpolate(
-        expr.substring(unset + 1),
-        interpolate: true,
-        environment: environment,
-        file: file,
-      );
+  final current = _lookupVar(name, environment, file);
+  final rest = _interpolate(
+    expr.substring(op.index + op.op.length),
+    interpolate: true,
+    environment: environment,
+    file: file,
+  );
+  final set = current != null;
+  final blank = !set || current.isEmpty;
+  return switch (op.op) {
+    ':-' => blank ? rest : current,
+    '-' => set ? current! : rest,
+    ':+' => blank ? '' : rest,
+    '+' => set ? rest : '',
+    _ => current ?? '',
+  };
+}
+
+({int index, String op})? _composeOp(String expr) {
+  var depth = 0;
+  for (var i = 1; i < expr.length; i++) {
+    if (i + 1 < expr.length && expr[i] == '\$' && expr[i + 1] == '{') {
+      depth++;
+      i++;
+      continue;
     }
-    return current;
+    if (expr[i] == '}' && depth > 0) {
+      depth--;
+      continue;
+    }
+    if (depth != 0) continue;
+    if (expr.startsWith(':-', i) || expr.startsWith(':+', i)) {
+      return (index: i, op: expr.substring(i, i + 2));
+    }
+    if (expr[i] == '-' || expr[i] == '+') return (index: i, op: expr[i]);
   }
-  return _lookupVar(expr, environment, file) ?? '';
+  return null;
 }
 
 String? _lookupVar(
