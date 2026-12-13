@@ -156,4 +156,8 @@ final class MaestroRunnerConfig {
   static const webFlows = <String>[
     'packages/refuge_testing/maestro/web/dev_hosting_smoke.yaml',
   ];
+
+  /// Black-box mobile parity flows (Maestro native; Patrol twin in
+  /// `integration_test/parity/`).
+  static const parityFlows = <String>['.maestro/parity/bottom_nav_parity.yaml'];
 }
