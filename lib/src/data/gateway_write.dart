@@ -93,10 +93,24 @@ const gatewayBatchMaxBytes = 64 * 1024;
 /// A `POST /batch` stopped before later chunks were sent.
 final class GatewayUploadException implements Exception {
   /// Creates a failure for HTTP [status].
-  const GatewayUploadException(this.status);
+  ///
+  /// [committed] are chunk bodies that already returned 200. A retry posts
+  /// those maps unchanged. [pending] is the rejected chunk plus every write
+  /// that was not sent. Replan only [pending].
+  const GatewayUploadException(
+    this.status, {
+    this.committed = const [],
+    this.pending = const [],
+  });
 
   /// Status from the chunk that failed.
   final int status;
+
+  /// Chunk bodies that already returned 200, in order.
+  final List<Map<String, Object?>> committed;
+
+  /// Writes still to plan: the rejected chunk and the unsent suffix.
+  final List<GatewayWrite> pending;
 
   @override
   String toString() => 'GatewayUploadException: $status';
@@ -130,31 +144,35 @@ Map<String, Object?> planGatewayBatch(
 /// Splits [writes] into `POST /batch` bodies of at most [gatewayBatchLimit]
 /// operations and [gatewayBatchMaxBytes] UTF-8 bytes.
 ///
-/// Each chunk is named `[uploadId]`, its index, and a hash of that chunk's
-/// operations. An identical retry reuses those ids. A correction that changes
-/// a chunk, including a chunk boundary, gets a new id, so a completed chunk
-/// is not returned in place of the correction. An upload that needs more than
-/// one request must pass [uploadId]. A single request may omit it, and the
+/// Each new chunk is named `[uploadId]`, its index, and a hash of that
+/// chunk's operations. [committed] bodies are kept first, with their original
+/// ids. [writes] is only the rejected chunk and the unsent suffix, so a
+/// correction cannot give a completed chunk a new receipt. An identical
+/// retry of [writes] reuses the new ids. An upload that needs more than one
+/// request must pass [uploadId]. A single request may omit it, and the
 /// server then hashes the caller and the operations.
 List<Map<String, Object?>> planGatewayBatches(
   Iterable<GatewayWrite> writes, {
   String? uploadId,
+  List<Map<String, Object?>> committed = const [],
 }) {
   _requireUploadId(uploadId);
-  final chunks = _chunkWrites(writes, uploadId: uploadId);
-  if (chunks.length > 1 && uploadId == null) {
+  final start = committed.length;
+  final chunks = _chunkWrites(writes, uploadId: uploadId, startIndex: start);
+  if (start + chunks.length > 1 && uploadId == null) {
     throw ArgumentError.value(
       uploadId,
       'uploadId',
       'is required when an upload needs more than one request',
     );
   }
-  _requireChunkIds(uploadId, chunks);
+  _requireChunkIds(uploadId, chunks, startIndex: start);
   return [
+    ...committed,
     for (var index = 0; index < chunks.length; index++)
       _batchBody(
         chunks[index],
-        uploadId: _chunkUploadId(uploadId, index, chunks[index]),
+        uploadId: _chunkUploadId(uploadId, start + index, chunks[index]),
       ),
   ];
 }
@@ -180,10 +198,14 @@ String _chunkFingerprint(List<GatewayWrite> writes) => sha256
 /// Server limit for one `uploadId`, including the chunk suffix.
 const _uploadIdMax = 128;
 
-void _requireChunkIds(String? uploadId, List<List<GatewayWrite>> chunks) {
+void _requireChunkIds(
+  String? uploadId,
+  List<List<GatewayWrite>> chunks, {
+  int startIndex = 0,
+}) {
   if (uploadId == null) return;
   for (var index = 0; index < chunks.length; index++) {
-    final id = _chunkUploadId(uploadId, index, chunks[index]);
+    final id = _chunkUploadId(uploadId, startIndex + index, chunks[index]);
     if (id != null && id.length > _uploadIdMax) {
       throw ArgumentError.value(
         uploadId,
@@ -197,6 +219,7 @@ void _requireChunkIds(String? uploadId, List<List<GatewayWrite>> chunks) {
 List<List<GatewayWrite>> _chunkWrites(
   Iterable<GatewayWrite> writes, {
   String? uploadId,
+  int startIndex = 0,
 }) {
   final batches = <List<GatewayWrite>>[];
   final current = <GatewayWrite>[];
@@ -206,14 +229,15 @@ List<List<GatewayWrite>> _chunkWrites(
     final tooBig =
         _batchBytes(
           next,
-          uploadId: _chunkUploadId(uploadId, batches.length, next),
+          uploadId: _chunkUploadId(uploadId, startIndex + batches.length, next),
         ) >
         gatewayBatchMaxBytes;
     if (!tooWide && !tooBig) {
       current.add(write);
       continue;
     }
-    final aloneIndex = current.isEmpty ? batches.length : batches.length + 1;
+    final aloneIndex =
+        startIndex + (current.isEmpty ? batches.length : batches.length + 1);
     if (current.isEmpty ||
         _batchBytes([
               write,
@@ -245,11 +269,12 @@ List<List<GatewayWrite>> _chunkWrites(
 /// unique id with the queued work. The server namespaces that id by the
 /// authenticated user. These tables have no tenant id.
 ///
-/// [postGatewayBatches] has no resume point, so that retry sends every chunk
-/// again. The same bytes reuse each chunk id, so the server returns the saved
-/// result and a newer title stays. A correction that changes a chunk's
-/// operations gets a new id and is applied. A later upload passes a new
-/// [uploadId].
+/// A non-200 response throws [GatewayUploadException]. Its committed bodies
+/// keep the ids the server already stored. Pass those bodies back as
+/// [committed], and pass only [GatewayUploadException.pending] (corrected
+/// if needed) as [writes]. Replanning the whole upload would mint a new id
+/// for a completed chunk and could overwrite a newer edit. A later upload
+/// passes a new [uploadId].
 /// An empty [writes] list posts nothing.
 ///
 /// Omitting [uploadId] is only valid for one request. The server then hashes
@@ -266,13 +291,39 @@ Future<void> postGatewayBatches({
   })
   post,
   String? uploadId,
+  List<Map<String, Object?>> committed = const [],
 }) async {
-  final planned = writes.toList();
-  if (planned.isEmpty) return;
-  final chunks = planGatewayBatches(planned, uploadId: uploadId);
-  for (final body in chunks) {
+  final pending = writes.toList();
+  if (pending.isEmpty && committed.isEmpty) return;
+  final planned = pending.isEmpty
+      ? committed
+      : planGatewayBatches(pending, uploadId: uploadId, committed: committed);
+  final fresh = planned.skip(committed.length).toList();
+  final accepted = <Map<String, Object?>>[];
+  for (final body in committed) {
     final status = await post(httpMethod: 'POST', path: '/batch', body: body);
-    if (status != 200) throw GatewayUploadException(status);
+    if (status != 200) {
+      throw GatewayUploadException(
+        status,
+        committed: committed,
+        pending: pending,
+      );
+    }
+    accepted.add(body);
+  }
+  var offset = 0;
+  for (final body in fresh) {
+    final count = (body['crud']! as List).length;
+    final status = await post(httpMethod: 'POST', path: '/batch', body: body);
+    if (status != 200) {
+      throw GatewayUploadException(
+        status,
+        committed: accepted,
+        pending: pending.skip(offset).toList(),
+      );
+    }
+    accepted.add(body);
+    offset += count;
   }
 }
 

@@ -136,8 +136,16 @@ void main() {
     );
     expect(
       sql,
-      contains('alter publication powersync add table sanctuary_spaces'),
+      contains(
+        'alter publication powersync add table public.sanctuary_spaces',
+      ),
     );
+    expect(sql, contains("public.sanctuary_spaces'::regclass"));
+    expect(sql, contains('puballtables'));
+    final receipts = sql.indexOf(
+      'create table if not exists crud_upload_receipts',
+    );
+    expect(sql.indexOf('puballtables'), lessThan(receipts));
     expect(sql, contains('grant select on direct_messages to powersync_role'));
     expect(sql, isNot(contains('drop table')));
     expect(sql, isNot(contains('app_users')));
@@ -184,12 +192,28 @@ void main() {
       5433,
     );
     expect(_connectableSocket('/tmp/.s.PGSQL.5432'), '/tmp/.s.PGSQL.5432');
+    final slash = Directory.current.absolute.path.endsWith('/')
+        ? Directory.current.absolute.path
+        : '${Directory.current.absolute.path}/';
+    final room = 107 - utf8.encode(slash).length;
+    expect(room, greaterThan(0));
+    final exact = '$slash${'p' * room}';
+    final wide = '$slash${'p' * (room - 1)}é';
+    expect(utf8.encode(exact).length, 107);
+    expect(wide.length, exact.length);
+    expect(utf8.encode(wide).length, 108);
+    expect(_connectableSocket(exact), exact);
+    expect(_connectableSocket(wide), isNot(wide));
+    expect(
+      utf8.encode(_connectableSocket(wide)).length,
+      lessThanOrEqualTo(107),
+    );
     final current = Directory.current.absolute.path;
     final absolute = '$current/${'nested/' * 12}.s.PGSQL.5432';
-    expect(absolute.length, greaterThan(107));
+    expect(utf8.encode(absolute).length, greaterThan(107));
     final host = _connectableSocket(absolute);
     expect(host.startsWith('/'), isFalse);
-    expect(host.length, lessThan(108));
+    expect(utf8.encode(host).length, lessThanOrEqualTo(107));
     expect(host, endsWith('.s.PGSQL.5432'));
   });
 
@@ -455,6 +479,45 @@ void main() {
     expect(cancelled, isTrue);
   });
 
+  test('a token that expires while the body is read is 401', () async {
+    final token = signPowerSyncBearer(
+      subject: 'maya',
+      keyB64Url: _key,
+      now: _now,
+      ttl: const Duration(seconds: 30),
+    );
+    var ticks = 0;
+    final result = await receiveBatch(
+      database: const GuardSql(),
+      authorization: 'Bearer $token',
+      readBody: () async => jsonEncode({
+        'crud': [_put('sanctuary_spaces', 'space-1', _space())],
+      }),
+      jwtKeyB64Url: _key,
+      clock: () {
+        ticks++;
+        return ticks == 1 ? _now : _now.add(const Duration(seconds: 30));
+      },
+    );
+    expect(ticks, 2);
+    expect(result.status, 401);
+  });
+
+  test('a non-finite json number is 400 before a receipt is hashed', () async {
+    final result = await applyBatch(
+      database: const GuardSql(),
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody:
+          '{"crud":[{"op":"PUT","table":"sanctuary_spaces","id":"space-1",'
+          '"opData":{"title":"t","slug":"s","description":"d",'
+          '"sort_order":1e401}}]}',
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 400);
+    expect(result.body['error'], 'json number must be finite');
+  });
+
   test('crud writes target the database PowerSync replicates', () async {
     expect(() => crudDatabaseTarget(const {}), throwsStateError);
     final target = crudDatabaseTarget(const {
@@ -466,6 +529,20 @@ void main() {
     expect(target.port, 5432);
     expect(target.password, 'demo-only');
     expect(target.sslMode.name, 'disable');
+    expect(
+      () => crudDatabaseTarget(const {
+        'DATABASE_HOST': 'db.example',
+        'CRUD_ALLOW_DEMO_PASSWORD': 'true',
+      }),
+      throwsStateError,
+    );
+    expect(
+      crudDatabaseTarget(const {
+        'DATABASE_HOST': 'localhost',
+        'CRUD_ALLOW_DEMO_PASSWORD': 'true',
+      }).password,
+      'demo-only',
+    );
     final remote = crudDatabaseTarget(const {
       'DATABASE_HOST': 'db.example',
       'DATABASE_PASSWORD': 'secret',
@@ -628,12 +705,12 @@ void main() {
       final first = bootstrapSanctuaryTables(sql);
       final second = bootstrapSanctuaryTables(sql);
       await Future.wait([first, second]);
-      expect(sql.executes, 12);
+      expect(sql.executes, 13);
 
       final failing = _SchemaCounter(failFirst: true);
       await expectLater(bootstrapSanctuaryTables(failing), throwsStateError);
       await bootstrapSanctuaryTables(failing);
-      expect(failing.executes, 13);
+      expect(failing.executes, 14);
     },
   );
 
@@ -2776,15 +2853,16 @@ String _unixSocketFile(String dataDirectory, String sockets, int port) {
 
 /// `sockaddr_un.sun_path` holds 108 bytes, including the trailing NUL.
 String _connectableSocket(String absoluteFile) {
-  const limit = 107;
-  if (absoluteFile.length < limit) return absoluteFile;
+  if (_socketFits(absoluteFile)) return absoluteFile;
   final current = Directory.current.absolute.path;
   final prefix = current.endsWith('/') ? current : '$current/';
   if (!absoluteFile.startsWith(prefix)) return absoluteFile;
   final relative = absoluteFile.substring(prefix.length);
-  if (relative.length < limit) return relative;
+  if (_socketFits(relative)) return relative;
   return absoluteFile;
 }
+
+bool _socketFits(String path) => utf8.encode(path).length <= 107;
 
 String _joinPath(String base, String relative) {
   final parts = [...base.split('/'), ...relative.split('/')];

@@ -158,9 +158,11 @@ final class CrudDatabaseTarget {
 /// Host, port, and password follow `DATABASE_HOST`, `DATABASE_PORT`, and
 /// `DATABASE_PASSWORD`. The database name stays `refuge_powersync`.
 ///
-/// An empty password is `demo-only` only when `CRUD_ALLOW_DEMO_PASSWORD` is
-/// `true`. `DATABASE_SSLMODE` is `disable`, `require`, or `verifyFull`. When
-/// it is unset, local hosts use `disable` and every other host uses
+/// An empty password is `demo-only` only when the host is local and
+/// `CRUD_ALLOW_DEMO_PASSWORD` is `true`. A remote host still needs
+/// `DATABASE_PASSWORD`. `DATABASE_SSLMODE` is `disable`, `require`, or
+/// `verifyFull`. When it is unset, local hosts use `disable` and every other
+/// host uses
 /// `verifyFull`. `require` stays available for a deployment that must skip
 /// certificate checks.
 CrudDatabaseTarget crudDatabaseTarget(Map<String, String> environment) {
@@ -171,15 +173,17 @@ CrudDatabaseTarget crudDatabaseTarget(Map<String, String> environment) {
     port: rawPort == null || rawPort.isEmpty ? 5432 : int.parse(rawPort),
     database: 'refuge_powersync',
     username: 'refuge_app',
-    password: _databasePassword(environment),
+    password: _databasePassword(environment, host),
     sslMode: _sslMode(environment, host),
   );
 }
 
-String _databasePassword(Map<String, String> environment) {
+String _databasePassword(Map<String, String> environment, String host) {
   final password = environment['DATABASE_PASSWORD'];
   if (password != null && password.isNotEmpty) return password;
-  if (environment['CRUD_ALLOW_DEMO_PASSWORD'] == 'true') return 'demo-only';
+  if (environment['CRUD_ALLOW_DEMO_PASSWORD'] == 'true' && _localHost(host)) {
+    return 'demo-only';
+  }
   throw StateError('DATABASE_PASSWORD is required');
 }
 
@@ -469,12 +473,16 @@ CrudPlan planDelete({
 /// from the working directory or the runtime image.
 const _sanctuaryCrudSql = r'''
 -- Additive sanctuary tables for the Serverpod CRUD upload.
--- Safe to run more than once. Run this as the table owner, not as refuge_app.
+-- Safe to run more than once. Run this as a role that owns the tables and,
+-- when the powersync publication exists, owns that publication too.
+-- ALTER PUBLICATION ADD TABLE requires both. refuge_app cannot run this.
 -- POST /batch only checks these tables. A fresh database can use
 -- infra/postgres/01-init.sql instead. This script grants refuge_app the same
 -- row access as that initializer, keeps receipts append-only, and, when the
--- powersync publication is already present, adds any sanctuary table that
--- is not a member. Receipts stay out of the publication.
+-- powersync publication is already present, adds any public sanctuary table
+-- that is not a member. Receipts stay out of the publication. A FOR ALL
+-- TABLES publication is refused before receipts are created, because that
+-- publication would publish them.
 
 CREATE TABLE IF NOT EXISTS sanctuary_spaces (
   id TEXT PRIMARY KEY,
@@ -514,7 +522,20 @@ CREATE TABLE IF NOT EXISTS direct_messages (
 );
 
 -- Completed POST /batch results. A retry returns the stored count and does
--- not run those operations again.
+-- not run those operations again. Stop before creating the table when the
+-- publication would publish every new table.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_publication
+    WHERE pubname = 'powersync' AND puballtables
+  ) THEN
+    RAISE EXCEPTION
+      'powersync is FOR ALL TABLES and would publish crud_upload_receipts';
+  END IF;
+END
+$$;
+
 CREATE TABLE IF NOT EXISTS crud_upload_receipts (
   id TEXT PRIMARY KEY,
   subject TEXT NOT NULL,
@@ -545,39 +566,31 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_rel
-    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
-    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
-    WHERE pg_publication.pubname = 'powersync'
-      AND pg_class.relname = 'sanctuary_spaces'
+    WHERE prpubid = (SELECT oid FROM pg_publication WHERE pubname = 'powersync')
+      AND prrelid = 'public.sanctuary_spaces'::regclass
   ) THEN
-    ALTER PUBLICATION powersync ADD TABLE sanctuary_spaces;
+    ALTER PUBLICATION powersync ADD TABLE public.sanctuary_spaces;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_rel
-    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
-    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
-    WHERE pg_publication.pubname = 'powersync'
-      AND pg_class.relname = 'sanctuary_reflections'
+    WHERE prpubid = (SELECT oid FROM pg_publication WHERE pubname = 'powersync')
+      AND prrelid = 'public.sanctuary_reflections'::regclass
   ) THEN
-    ALTER PUBLICATION powersync ADD TABLE sanctuary_reflections;
+    ALTER PUBLICATION powersync ADD TABLE public.sanctuary_reflections;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_rel
-    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
-    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
-    WHERE pg_publication.pubname = 'powersync'
-      AND pg_class.relname = 'sanctuary_comments'
+    WHERE prpubid = (SELECT oid FROM pg_publication WHERE pubname = 'powersync')
+      AND prrelid = 'public.sanctuary_comments'::regclass
   ) THEN
-    ALTER PUBLICATION powersync ADD TABLE sanctuary_comments;
+    ALTER PUBLICATION powersync ADD TABLE public.sanctuary_comments;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_rel
-    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
-    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
-    WHERE pg_publication.pubname = 'powersync'
-      AND pg_class.relname = 'direct_messages'
+    WHERE prpubid = (SELECT oid FROM pg_publication WHERE pubname = 'powersync')
+      AND prrelid = 'public.direct_messages'::regclass
   ) THEN
-    ALTER PUBLICATION powersync ADD TABLE direct_messages;
+    ALTER PUBLICATION powersync ADD TABLE public.direct_messages;
   END IF;
 END
 $$;
@@ -745,7 +758,8 @@ final class CrudBatchOp {
 
 /// Checks the bearer token before [readBody], then applies `POST /batch`.
 ///
-/// An oversized body is 413 and runs no SQL. Invalid UTF-8 is 400.
+/// An oversized body is 413 and runs no SQL. Invalid UTF-8 is 400. When
+/// [clock] is set, expiry is checked again after the body arrives.
 Future<CrudHttpResult> receiveBatch({
   required CrudSql database,
   required String? authorization,
@@ -753,12 +767,14 @@ Future<CrudHttpResult> receiveBatch({
   required String jwtKeyB64Url,
   PowerSyncBearerVerifier verifier = const Hs256PowerSyncBearer(),
   DateTime? now,
+  DateTime Function()? clock,
 }) async {
+  DateTime? current() => clock?.call() ?? now;
   try {
     verifier.verify(
       token: _bearer(authorization),
       keyB64Url: jwtKeyB64Url,
-      now: now,
+      now: current(),
     );
   } on JwtException catch (error) {
     return CrudHttpResult(401, {'error': error.message});
@@ -781,7 +797,7 @@ Future<CrudHttpResult> receiveBatch({
     rawBody: rawBody,
     jwtKeyB64Url: jwtKeyB64Url,
     verifier: verifier,
-    now: now,
+    now: current(),
   );
 }
 
@@ -825,6 +841,7 @@ Future<CrudHttpResult> applyBatch({
   final List<CrudBatchOp> operations;
   try {
     final decoded = jsonDecode(rawBody);
+    _rejectNonFinite(decoded);
     uploadId = _uploadIdOf(decoded);
     operations = parseCrudBatch(rawBody);
   } on FormatException catch (error) {
@@ -854,6 +871,21 @@ Future<CrudHttpResult> applyBatch({
     return CrudHttpResult(400, {'error': error.message});
   } on ArgumentError catch (error) {
     return CrudHttpResult(400, {'error': '${error.message}'});
+  }
+}
+
+void _rejectNonFinite(Object? value) {
+  if (value is double && !value.isFinite) {
+    throw const FormatException('json number must be finite');
+  }
+  if (value is Map) {
+    for (final nested in value.values) {
+      _rejectNonFinite(nested);
+    }
+  } else if (value is List) {
+    for (final nested in value) {
+      _rejectNonFinite(nested);
+    }
   }
 }
 

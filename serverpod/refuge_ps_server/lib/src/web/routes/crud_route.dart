@@ -55,7 +55,7 @@ class CrudRoute extends Route {
       ),
       jwtKeyB64Url: jwtKeyB64Url,
       verifier: verifier,
-      now: _clock(),
+      clock: _clock,
     );
     final challenge = crudAuthenticateHeader(result.status);
     return Response(

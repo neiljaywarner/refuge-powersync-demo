@@ -180,6 +180,16 @@ void main() {
       expect(corrected.first['uploadId'], isNot(named.first['uploadId']));
       expect(corrected[1]['uploadId'], named[1]['uploadId']);
       expect(corrected[2]['uploadId'], named[2]['uploadId']);
+      final resumed = planGatewayBatches(
+        [chunk('C' * 40000), chunk('A' * 40000)],
+        uploadId: 'aba',
+        committed: [named.first],
+      );
+      expect(resumed.first, named.first);
+      expect(resumed[1]['uploadId'], startsWith('aba:1:'));
+      expect(resumed[1]['uploadId'], isNot(named[1]['uploadId']));
+      expect(resumed[2]['uploadId'], startsWith('aba:2:'));
+      expect(resumed[2]['uploadId'], named[2]['uploadId']);
       expect(
         () => planGatewayBatches([
           planGatewayWrite(
@@ -211,9 +221,42 @@ void main() {
                 return posted.length == 1 ? 409 : 200;
               },
         ),
-        throwsA(isA<GatewayUploadException>()),
+        throwsA(
+          isA<GatewayUploadException>()
+              .having((error) => error.committed, 'committed', isEmpty)
+              .having((error) => error.pending, 'pending', small),
+        ),
       );
       expect(posted, hasLength(1));
+      final resumedPosts = <Map<String, Object?>>[];
+      Object? resumedFailure;
+      try {
+        await postGatewayBatches(
+          writes: repeated,
+          uploadId: 'aba',
+          post:
+              ({
+                required String httpMethod,
+                required String path,
+                required Map<String, Object?> body,
+              }) async {
+                resumedPosts.add(body);
+                return resumedPosts.length == 2 ? 409 : 200;
+              },
+        );
+      } on GatewayUploadException catch (error) {
+        resumedFailure = error;
+        expect(error.committed, [named.first]);
+        expect(error.pending, repeated.skip(1));
+        final again = planGatewayBatches(
+          [chunk('C' * 40000), repeated.last],
+          uploadId: 'aba',
+          committed: error.committed,
+        );
+        expect(again.first, named.first);
+        expect(again[1]['uploadId'], isNot(named[1]['uploadId']));
+      }
+      expect(resumedFailure, isA<GatewayUploadException>());
 
       final tagged = planGatewayBatches(small.take(2), uploadId: 'tx-7');
       final retried = planGatewayBatches(small.take(2), uploadId: 'tx-7');

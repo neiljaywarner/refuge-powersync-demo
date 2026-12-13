@@ -14,21 +14,32 @@ PowerSync, the token issuer, and this server:
     cd refuge_ps_server
     export PS_JWK_K='the-shared-key'
     export DATABASE_HOST='127.0.0.1'
+    export DATABASE_PORT='5432'
     export DATABASE_PASSWORD='your-password'
     serverpod start
 
-`DATABASE_PASSWORD` is required. For a local demo database only, set
-`CRUD_ALLOW_DEMO_PASSWORD=true` and `DATABASE_PASSWORD=demo-only`. Do not set
-that flag anywhere else. The sample env leaves both empty.
+`DATABASE_PORT` defaults to 5432. When Postgres is published on another host
+port (`POSTGRES_PORT`, such as 55432), set `DATABASE_PORT` to that host port.
 
-`POST /batch` does not create tables. Run `sql/sanctuary_crud.sql` as the
-table owner on a database that already has `refuge_app`, or start from
+`DATABASE_PASSWORD` is required. For a local database only (`localhost`,
+`127.0.0.1`, or `::1`), an empty password becomes `demo-only` when
+`CRUD_ALLOW_DEMO_PASSWORD` is exactly `true`. A remote host ignores that
+flag. The sample env leaves both empty. Replace those two assignments for a
+local demo. A later empty line overrides an earlier one.
+
+`POST /batch` does not create tables. Run `sql/sanctuary_crud.sql` as a role
+that owns the tables and, when the `powersync` publication exists, owns that
+publication too. `ALTER PUBLICATION ... ADD TABLE` requires both.
+`refuge_app` cannot run the script. A fresh database can start from
 `infra/postgres/01-init.sql`. The server only checks that the sanctuary
 tables and `crud_upload_receipts` are readable. `refuge_app` may `SELECT`
 and `INSERT` receipts. `UPDATE`, `DELETE`, and `TRUNCATE` stay revoked.
 `sql/sanctuary_crud.sql` also grants `powersync_role` `SELECT` on the
-sanctuary tables and adds any of those tables that are missing from the
-`powersync` publication. Receipts are not published.
+sanctuary tables and adds any missing `public` sanctuary table to the
+`powersync` publication. Membership is that relation, not a same-named
+table in another schema. The script refuses a `FOR ALL TABLES` publication
+before it creates receipts, because that publication would publish them.
+Receipts are not published.
 
 When `DATABASE_SSLMODE` is unset, localhost uses `disable` and every other
 host uses `verifyFull`. Set `DATABASE_SSLMODE=require` only for a deployment

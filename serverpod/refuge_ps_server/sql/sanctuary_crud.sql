@@ -1,10 +1,14 @@
 -- Additive sanctuary tables for the Serverpod CRUD upload.
--- Safe to run more than once. Run this as the table owner, not as refuge_app.
+-- Safe to run more than once. Run this as a role that owns the tables and,
+-- when the powersync publication exists, owns that publication too.
+-- ALTER PUBLICATION ADD TABLE requires both. refuge_app cannot run this.
 -- POST /batch only checks these tables. A fresh database can use
 -- infra/postgres/01-init.sql instead. This script grants refuge_app the same
 -- row access as that initializer, keeps receipts append-only, and, when the
--- powersync publication is already present, adds any sanctuary table that
--- is not a member. Receipts stay out of the publication.
+-- powersync publication is already present, adds any public sanctuary table
+-- that is not a member. Receipts stay out of the publication. A FOR ALL
+-- TABLES publication is refused before receipts are created, because that
+-- publication would publish them.
 
 CREATE TABLE IF NOT EXISTS sanctuary_spaces (
   id TEXT PRIMARY KEY,
@@ -44,7 +48,20 @@ CREATE TABLE IF NOT EXISTS direct_messages (
 );
 
 -- Completed POST /batch results. A retry returns the stored count and does
--- not run those operations again.
+-- not run those operations again. Stop before creating the table when the
+-- publication would publish every new table.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_publication
+    WHERE pubname = 'powersync' AND puballtables
+  ) THEN
+    RAISE EXCEPTION
+      'powersync is FOR ALL TABLES and would publish crud_upload_receipts';
+  END IF;
+END
+$$;
+
 CREATE TABLE IF NOT EXISTS crud_upload_receipts (
   id TEXT PRIMARY KEY,
   subject TEXT NOT NULL,
@@ -75,39 +92,31 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_rel
-    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
-    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
-    WHERE pg_publication.pubname = 'powersync'
-      AND pg_class.relname = 'sanctuary_spaces'
+    WHERE prpubid = (SELECT oid FROM pg_publication WHERE pubname = 'powersync')
+      AND prrelid = 'public.sanctuary_spaces'::regclass
   ) THEN
-    ALTER PUBLICATION powersync ADD TABLE sanctuary_spaces;
+    ALTER PUBLICATION powersync ADD TABLE public.sanctuary_spaces;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_rel
-    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
-    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
-    WHERE pg_publication.pubname = 'powersync'
-      AND pg_class.relname = 'sanctuary_reflections'
+    WHERE prpubid = (SELECT oid FROM pg_publication WHERE pubname = 'powersync')
+      AND prrelid = 'public.sanctuary_reflections'::regclass
   ) THEN
-    ALTER PUBLICATION powersync ADD TABLE sanctuary_reflections;
+    ALTER PUBLICATION powersync ADD TABLE public.sanctuary_reflections;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_rel
-    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
-    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
-    WHERE pg_publication.pubname = 'powersync'
-      AND pg_class.relname = 'sanctuary_comments'
+    WHERE prpubid = (SELECT oid FROM pg_publication WHERE pubname = 'powersync')
+      AND prrelid = 'public.sanctuary_comments'::regclass
   ) THEN
-    ALTER PUBLICATION powersync ADD TABLE sanctuary_comments;
+    ALTER PUBLICATION powersync ADD TABLE public.sanctuary_comments;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_rel
-    JOIN pg_publication ON pg_publication.oid = pg_publication_rel.prpubid
-    JOIN pg_class ON pg_class.oid = pg_publication_rel.prrelid
-    WHERE pg_publication.pubname = 'powersync'
-      AND pg_class.relname = 'direct_messages'
+    WHERE prpubid = (SELECT oid FROM pg_publication WHERE pubname = 'powersync')
+      AND prrelid = 'public.direct_messages'::regclass
   ) THEN
-    ALTER PUBLICATION powersync ADD TABLE direct_messages;
+    ALTER PUBLICATION powersync ADD TABLE public.direct_messages;
   END IF;
 END
 $$;
