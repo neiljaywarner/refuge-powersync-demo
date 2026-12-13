@@ -40,6 +40,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sign in required'), findsNothing);
+    await tester.tap(find.byKey(const Key('bottom_nav_tab_messages')));
+    await tester.pump();
     expect(find.text('Send a message'), findsOneWidget);
   });
 }
