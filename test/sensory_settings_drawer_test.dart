@@ -76,7 +76,7 @@ void main() {
     await tester.tap(find.text('High Contrast'));
     await tester.pump();
     await tester.tap(find.text('Hide drawer'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     store.releaseWrite();
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

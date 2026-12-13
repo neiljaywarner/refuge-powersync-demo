@@ -180,6 +180,21 @@ void main() {
       expect(diskWrites, 2);
     });
 
+    test('merges writes with prefs updated in another browser tab', () async {
+      String? encoded = '{"sensory_mode":"sage","font_scale":"medium"}';
+      final store = JsonEncodedSensoryPersistence(
+        readRaw: () async => encoded,
+        writeRaw: (value) async => encoded = value,
+      );
+      await store.writeMode(SensoryMode.sage);
+      encoded = '{"sensory_mode":"contrast","font_scale":"large"}';
+      await store.writeFontScale(FontScale.small);
+      expect(await store.readMode(), SensoryMode.contrast);
+      expect(await store.readFontScale(), FontScale.small);
+      expect(encoded, contains('"contrast"'));
+      expect(encoded, contains('"small"'));
+    });
+
     test('reloads saved preferences from encoded storage', () async {
       String? encoded;
       final store = JsonEncodedSensoryPersistence(

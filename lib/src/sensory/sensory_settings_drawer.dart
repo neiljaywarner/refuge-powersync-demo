@@ -18,31 +18,52 @@ class SensorySettingsDrawer extends ConsumerWidget {
     final soundscapeOn = ref.watch(soundscapeEnabledProvider);
     final saveFailure = ref.watch(sensorySaveFailureProvider);
 
-    return Drawer(
-      child: SafeArea(
-        child: ListView(
-          children: [
-            const ListTile(title: Text('Sensory settings')),
-            if (saveFailure != null)
-              MaterialBanner(
-                key: const Key('sensory_save_error_banner'),
-                content: Text(saveFailure.message),
-                leading: const Icon(Icons.error_outline),
-                actions: [
-                  TextButton(
-                    key: const Key('sensory_save_retry'),
-                    onPressed: () => retrySensorySave(context),
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            const Divider(),
-            for (final pick in SensoryMode.values)
-              ListTile(
-                leading: Icon(pick.icon),
-                title: Text(pick.label),
-                trailing: mode == pick ? const Icon(Icons.check) : null,
-                onTap: () => persistSensoryMode(context, pick),
+    return Semantics(
+      identifier: RefugeSemantics.sensoryThemeToggleButton,
+      container: true,
+      label: 'Sensory settings',
+      child: Drawer(
+        child: SafeArea(
+          child: ListView(
+            children: [
+              const ListTile(title: Text('Sensory settings')),
+              if (saveFailure != null)
+                MaterialBanner(
+                  key: const Key('sensory_save_error_banner'),
+                  content: Text(saveFailure.message),
+                  leading: const Icon(Icons.error_outline),
+                  actions: [
+                    TextButton(
+                      key: const Key('sensory_save_retry'),
+                      onPressed: () => retrySensorySave(context),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              const Divider(),
+              for (final pick in SensoryMode.values)
+                ListTile(
+                  leading: Icon(pick.icon),
+                  title: Text(pick.label),
+                  selected: mode == pick,
+                  trailing: mode == pick ? const Icon(Icons.check) : null,
+                  onTap: () => persistSensoryMode(context, pick),
+                ),
+              const Divider(),
+              ListTile(title: Text('Font scale (${scale.name})')),
+              for (final pick in FontScale.values)
+                ListTile(
+                  title: Text(pick.name),
+                  selected: scale == pick,
+                  trailing: scale == pick ? const Icon(Icons.check) : null,
+                  onTap: () => persistSensoryFontScale(context, pick),
+                ),
+              SwitchListTile(
+                title: const Text('Use system text size'),
+                value: followSystem,
+                onChanged: (value) =>
+                    ref.read(followSystemTextScalerProvider.notifier).state =
+                        value,
               ),
             const Divider(),
             ListTile(title: Text('Font scale (${scale.name})')),

@@ -217,8 +217,11 @@ final class _JsonPreferenceStore {
   Future<Map<String, String>> _readMap() async {
     final cached = _cache;
     if (cached != null) return Map<String, String>.from(cached);
-    return decodePreferenceMap(await _readRaw());
+    return _readPersistedMap();
   }
+
+  Future<Map<String, String>> _readPersistedMap() async =>
+      decodePreferenceMap(await _readRaw());
 
   Future<void> _persistMap(Map<String, String> map) async {
     await beforePersist?.call();
@@ -229,7 +232,7 @@ final class _JsonPreferenceStore {
 
   Future<void> _enqueue(void Function(Map<String, String> map) mutate) {
     final next = _writeChain.then((_) async {
-      final map = await _readMap();
+      final map = await _readPersistedMap();
       mutate(map);
       await _persistMap(map);
     });
