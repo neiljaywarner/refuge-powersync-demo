@@ -6,7 +6,8 @@ Feature: Member profile and directory (Phase 1)
     When Maya opens her profile sheet
     And Maya sets display name to {"Maya Field"}
     And Maya saves her profile
-    Then I see {"Maya Field"} text
+    And Maya closes her profile sheet
+    Then Maya's directory row shows {"Maya Field"}
 
   Scenario: Directory opt-out hides a member and survives reload
     Given the community only demo is running

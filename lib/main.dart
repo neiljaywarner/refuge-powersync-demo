@@ -1,11 +1,15 @@
 // material_ui is not shipped in this Flutter SDK yet. The material library
 // is the supported import until that package exists.
-// ignore: deprecated_member_use
+// ignore_for_file: deprecated_member_use
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'src/bootstrap/web_automation_semantics.dart';
 import 'src/features/feature_config.dart';
+import 'src/features/member/member_profile_storage_io.dart'
+    if (dart.library.js_interop) 'member_profile_storage_web.dart';
 import 'src/sensory/sensory_preferences.dart';
 import 'src/tenant/tenant_pack.dart';
 import 'src/ui/demo_screen.dart';
@@ -116,7 +120,16 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
   }
 }
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   enableWebSemanticsForAutomation();
+  if (!kIsWeb) {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      setMemberProfileDeviceStoragePath('${dir.path}/member_profiles.json');
+    } on Object {
+      // Fall back to the IO storage default path when path_provider fails.
+    }
+  }
   runApp(const ProviderScope(child: RefugeBootstrapApp()));
 }

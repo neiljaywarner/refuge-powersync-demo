@@ -8,12 +8,14 @@ import './step/the_search_tab_is_selected.dart';
 import './step/maya_opens_her_profile_sheet.dart';
 import './step/maya_sets_display_name_to.dart';
 import './step/maya_saves_her_profile.dart';
-import './step/i_see_text.dart';
+import './step/maya_closes_her_profile_sheet.dart';
+import './step/mayas_directory_row_shows.dart';
 import './step/jordan_opts_out_of_the_member_directory.dart';
 import './step/the_community_only_demo_is_reloaded.dart';
 import './step/alex_opens_the_search_tab.dart';
 import './step/jordan_is_not_in_the_member_directory.dart';
 import './step/alex_taps_maya_in_the_member_directory.dart';
+import './step/i_see_text.dart';
 
 void main() {
   group('''Member profile and directory (Phase 1)''', () {
@@ -25,7 +27,8 @@ void main() {
       await mayaOpensHerProfileSheet(tester);
       await mayaSetsDisplayNameTo(tester, "Maya Field");
       await mayaSavesHerProfile(tester);
-      await iSeeText(tester, "Maya Field");
+      await mayaClosesHerProfileSheet(tester);
+      await mayasDirectoryRowShows(tester, "Maya Field");
     });
     testWidgets('''Directory opt-out hides a member and survives reload''', (
       tester,

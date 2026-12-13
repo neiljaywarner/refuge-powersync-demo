@@ -1,5 +1,7 @@
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
+import 'dart:convert';
+
 // Grapheme-safe initials require an explicit characters import (#111 review).
 // ignore: unnecessary_import
 import 'package:characters/characters.dart';
@@ -13,6 +15,9 @@ import '../../data/gateway_write.dart';
 import '../../ui/demo_session.dart';
 import '../../ui/refuge_theme.dart';
 import '../feature_config.dart';
+import 'member_profile_storage_io.dart'
+    if (dart.library.js_interop) 'member_profile_storage_web.dart'
+    as member_profile_storage;
 
 /// Stable semantics identifiers for black-box flows (#95 / #101).
 abstract final class MemberSemantics {
@@ -71,35 +76,116 @@ class MemberProfileRow {
 MemberProfileRow seedProfile(String id, String displayName) =>
     MemberProfileRow(id: id, displayName: displayName, listedInDirectory: true);
 
-/// Phase 1 device-local profile cache (server sync deferred).
-final memberProfileDeviceStoreProvider = Provider<MemberProfileDeviceStore>(
-  (ref) => MemberProfileDeviceStore.shared,
+/// Injectable persistence for member profile edits (Phase 1, device-local only).
+final memberProfilePersistenceProvider = Provider<MemberProfilePersistence>(
+  (ref) => MemberProfilePersistence.device(),
 );
 
-/// Persists edited rows on the device until PowerSync `member_profiles` ships.
-class MemberProfileDeviceStore {
-  MemberProfileDeviceStore._();
+/// Row reader backed by [MemberProfilePersistence].
+final memberProfileDeviceStoreProvider = Provider<MemberProfileDeviceStore>(
+  (ref) =>
+      MemberProfileDeviceStore(ref.watch(memberProfilePersistenceProvider)),
+);
 
-  /// Singleton backing store for the demo isolate (simulates on-device prefs).
-  static final shared = MemberProfileDeviceStore._();
+/// Persists profile rows until PowerSync `member_profiles` sync ships.
+class MemberProfilePersistence {
+  /// JSON file on IO and browser `localStorage` on web (`DemoLocalStore` style).
+  MemberProfilePersistence.device() : _memory = null;
 
-  final _byId = <String, MemberProfileRow>{};
+  /// Isolated map for deterministic unit and widget tests.
+  MemberProfilePersistence.memory([Map<String, MemberProfileRow>? initial])
+    : _memory = Map<String, MemberProfileRow>.from(initial ?? const {});
 
-  /// Returns a saved row when present.
-  MemberProfileRow? read(String id) => _byId[id];
+  final Map<String, MemberProfileRow>? _memory;
 
-  /// Upserts one row from a successful save.
-  void write(MemberProfileRow row) => _byId[row.id] = row;
+  /// Rows keyed by id, merged over demo seed when read.
+  Map<String, MemberProfileRow> readAll() {
+    final memory = _memory;
+    if (memory != null) {
+      return Map<String, MemberProfileRow>.unmodifiable(memory);
+    }
+    return _decodeMemberProfileBlob(
+      member_profile_storage.readMemberProfilesJson(),
+    );
+  }
 
-  /// Clears saved rows between tests.
-  @visibleForTesting
-  static void resetForTests() => shared._byId.clear();
+  /// Upserts one row and persists the full map.
+  Future<void> upsert(MemberProfileRow row) async {
+    final memory = _memory;
+    if (memory != null) {
+      memory[row.id] = row;
+      return;
+    }
+    final next = {...readAll(), row.id: row};
+    member_profile_storage.writeMemberProfilesJson(
+      _encodeMemberProfileBlob(next),
+    );
+  }
+
+  /// Clears device or in-memory rows (BDD scenario starts).
+  void reset() {
+    final memory = _memory;
+    if (memory != null) {
+      memory.clear();
+      return;
+    }
+    member_profile_storage.clearMemberProfilesJsonStorage();
+  }
 }
 
-/// Test hook for `setUp` / BDD scenario starts.
+/// Reads and writes rows through [MemberProfilePersistence].
+class MemberProfileDeviceStore {
+  /// Creates a store bound to [persistence].
+  const MemberProfileDeviceStore(this._persistence);
+
+  final MemberProfilePersistence _persistence;
+
+  /// Returns a saved row when present.
+  MemberProfileRow? read(String id) => _persistence.readAll()[id];
+
+  /// Upserts one row from a successful save.
+  Future<void> write(MemberProfileRow row) => _persistence.upsert(row);
+}
+
+/// Test hook for `setUp` / BDD scenario starts when using device persistence.
 @visibleForTesting
 void resetMemberProfileDeviceStore() =>
-    MemberProfileDeviceStore.resetForTests();
+    MemberProfilePersistence.device().reset();
+
+Map<String, MemberProfileRow> _decodeMemberProfileBlob(String? raw) {
+  if (raw == null || raw.isEmpty) return {};
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) return {};
+    return {
+      for (final MapEntry(:key, :value) in decoded.entries)
+        if (value is Map<String, dynamic>)
+          key: _memberProfileRowFromJson(value, key),
+    };
+  } on FormatException {
+    return {};
+  }
+}
+
+MemberProfileRow _memberProfileRowFromJson(
+  Map<String, dynamic> json,
+  String id,
+) => MemberProfileRow(
+  id: id,
+  displayName: json['display_name'] as String? ?? id,
+  listedInDirectory: json['listed_in_directory'] as bool? ?? true,
+  avatarUrl: json['avatar_url'] as String?,
+);
+
+String _encodeMemberProfileBlob(Map<String, MemberProfileRow> rows) =>
+    jsonEncode({
+      for (final MapEntry(:key, :value) in rows.entries)
+        key: {
+          'display_name': value.displayName,
+          'listed_in_directory': value.listedInDirectory,
+          'avatar_url': value.avatarUrl,
+        },
+    });
 
 /// Deterministic initials (up to two graphemes).
 String memberInitials(String displayName) {
@@ -193,7 +279,7 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
         listedInDirectory: listedInDirectory,
       );
       state = state.copyWith(byId: {...state.byId, memberId: next});
-      ref.read(memberProfileDeviceStoreProvider).write(next);
+      await ref.read(memberProfileDeviceStoreProvider).write(next);
       _queueWrite(memberId: memberId, row: next);
     } finally {
       _saveInFlight = false;

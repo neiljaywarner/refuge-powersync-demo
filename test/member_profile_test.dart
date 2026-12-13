@@ -1,21 +1,34 @@
 // material_ui is not shipped in this Flutter SDK yet.
-// ignore: deprecated_member_use
+// ignore_for_file: deprecated_member_use
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
+import 'package:refuge_powersync_demo/src/features/member/member_profile_storage_io.dart';
 import 'package:refuge_powersync_demo/src/features/member/member_profiles.dart';
+import 'package:refuge_testing/refuge_testing.dart';
 
 void main() {
-  setUp(resetMemberProfileDeviceStore);
+  late MemberProfilePersistence testPersistence;
 
-  Widget app(FeatureConfig config) {
-    return ProviderScope(
-      overrides: [featureConfigProvider.overrideWithValue(config)],
-      child: const RefugePowerSyncDemoApp(),
-    );
-  }
+  setUp(() {
+    testPersistence = MemberProfilePersistence.memory();
+    testMemberProfileStoragePath = null;
+    resetMemberProfileDeviceStore();
+  });
+
+  List<Override> profileOverrides(FeatureConfig config) => [
+    featureConfigProvider.overrideWithValue(config),
+    memberProfilePersistenceProvider.overrideWithValue(testPersistence),
+  ];
+
+  Widget app(FeatureConfig config) => ProviderScope(
+    overrides: profileOverrides(config),
+    child: const RefugePowerSyncDemoApp(),
+  );
 
   test('initials use grapheme clusters', () {
     expect(memberInitials('Maya'), 'M');
@@ -39,10 +52,11 @@ void main() {
     expect(state.directoryFor('alex').map((r) => r.id), ['alex', 'maya']);
   });
 
-  test('saved profile survives provider rebuild', () async {
+  test('saved profile survives provider rebuild in one container', () async {
     final container = ProviderContainer(
       overrides: [
         featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+        memberProfilePersistenceProvider.overrideWithValue(testPersistence),
       ],
     );
     addTearDown(container.dispose);
@@ -58,6 +72,57 @@ void main() {
     expect(restored?.displayName, 'Jordan Renamed');
     expect(restored?.listedInDirectory, isFalse);
   });
+
+  test('saved profile survives a brand-new ProviderContainer', () async {
+    final persistence = MemberProfilePersistence.memory();
+    final overrides = [
+      featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+      memberProfilePersistenceProvider.overrideWithValue(persistence),
+    ];
+    final first = ProviderContainer(overrides: overrides);
+    await first
+        .read(memberProfilesProvider.notifier)
+        .saveProfile(
+          memberId: 'jordan',
+          displayName: 'Jordan Renamed',
+          listedInDirectory: false,
+        );
+    first.dispose();
+    final second = ProviderContainer(overrides: overrides);
+    addTearDown(second.dispose);
+    final restored = second.read(memberProfilesProvider).byId['jordan'];
+    expect(restored?.displayName, 'Jordan Renamed');
+    expect(restored?.listedInDirectory, isFalse);
+  });
+
+  test(
+    'saved profile survives a new container backed by JSON file storage',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('member_profiles_test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      testMemberProfileStoragePath = '${dir.path}/member_profiles.json';
+      final overrides = [
+        featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+        memberProfilePersistenceProvider.overrideWithValue(
+          MemberProfilePersistence.device(),
+        ),
+      ];
+      final first = ProviderContainer(overrides: overrides);
+      await first
+          .read(memberProfilesProvider.notifier)
+          .saveProfile(
+            memberId: 'jordan',
+            displayName: 'Jordan File',
+            listedInDirectory: false,
+          );
+      first.dispose();
+      final second = ProviderContainer(overrides: overrides);
+      addTearDown(second.dispose);
+      final restored = second.read(memberProfilesProvider).byId['jordan'];
+      expect(restored?.displayName, 'Jordan File');
+      expect(restored?.listedInDirectory, isFalse);
+    },
+  );
 
   test('directory search filters the viewer row when query is non-empty', () {
     final state = MemberProfilesState.seed();
@@ -122,12 +187,8 @@ void main() {
   ) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
     await tester.pumpAndSettle();
-    expect(
-      tester.getSemantics(find.byType(MemberProfileButton)),
-      matchesSemantics(
-        identifier: MemberSemantics.profileAvatarButton,
-        isButton: true,
-      ),
-    );
+    final semantics = tester.getSemantics(find.byType(MemberProfileButton));
+    expect(semantics.identifier, RefugeSemantics.profileAvatarButton);
+    expect(semantics.flagsCollection.isButton, isTrue);
   });
 }
