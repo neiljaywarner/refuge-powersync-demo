@@ -198,6 +198,8 @@ void main() {
     expect(padded, unpadded);
     expect(powerSyncSigningKeyAccepts(_key), isTrue);
     expect(powerSyncSigningKeyAccepts('$_key='), isTrue);
+    expect(powerSyncSigningKeyAccepts('$_key%3D'), isFalse);
+    expect(powerSyncSigningKeyAccepts(' $_key'), isFalse);
   });
 
   test(
@@ -497,6 +499,52 @@ void main() {
       clock: () => now,
     );
     expect(certs.expiresAt, now.add(const .new(seconds: 10)));
+  });
+
+  test('a Date header older than Age shortens certificate freshness', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=120')
+        ..headers.set(HttpHeaders.ageHeader, '10')
+        ..headers.set(
+          HttpHeaders.dateHeader,
+          HttpDate.format(now.subtract(const .new(seconds: 40))),
+        )
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () => now,
+    );
+    expect(certs.expiresAt, now.add(const .new(seconds: 80)));
+    expect(certs.singleUse, isFalse);
+  });
+
+  test('a future Date header does not extend max-age', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=120')
+        ..headers.set(
+          HttpHeaders.dateHeader,
+          HttpDate.format(now.add(const .new(minutes: 5))),
+        )
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () => now,
+    );
+    expect(certs.expiresAt, now.add(const .new(seconds: 120)));
   });
 
   test('an Age header past max-age makes the document stale', () async {
@@ -1046,6 +1094,25 @@ void main() {
     expect(loads, 0);
   });
 
+  test(
+    'a percent-escaped signing key is unavailable before certificates load',
+    () async {
+      var loads = 0;
+      final result = await PowerSyncTokenExchange(
+        projectId: 'demo-project',
+        jwtKeyB64Url: '$_key%3D',
+        clock: () => now,
+        loadCertificates: () async {
+          loads++;
+          return certificateSet();
+        },
+      ).exchange(jsonEncode({'firebaseIdToken': firebaseToken()}));
+      expect(result.status, 500);
+      expect(result.body, {'error': 'token mint unavailable'});
+      expect(loads, 0);
+    },
+  );
+
   test('a stalled token body times out before certificates load', () async {
     var loads = 0;
     final cancelled = Completer<void>();
@@ -1412,6 +1479,72 @@ void main() {
     expect(result.body, {'error': 'certificate fetch failed'});
     expect(loads, 2);
   });
+
+  test('an expired refresh keeps a fresh certificate set', () async {
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) return certificateSet();
+        if (loads == 2) {
+          return SecureTokenCertificates(
+            byKid: {'rotated-key': certificate},
+            expiresAt: now,
+          );
+        }
+        throw const CertificateFetchException('certificate fetch failed');
+      },
+    );
+    final known = jsonEncode({'firebaseIdToken': firebaseToken()});
+    final unknown = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'missing'),
+    });
+    expect((await exchange.exchange(known)).status, 200);
+    expect((await exchange.exchange(unknown)).status, 503);
+    expect(loads, 3);
+    expect((await exchange.exchange(known)).status, 200);
+    expect(loads, 3);
+  });
+
+  test(
+    'a failed refresh does not reuse a certificate set that expired',
+    () async {
+      var current = now;
+      var loads = 0;
+      final exchange = PowerSyncTokenExchange(
+        projectId: 'demo-project',
+        jwtKeyB64Url: _key,
+        clock: () => current,
+        loadCertificates: () async {
+          loads++;
+          if (loads == 1) {
+            return certificateSet(expiresAt: now.add(const .new(minutes: 1)));
+          }
+          if (loads == 2) {
+            current = now.add(const .new(minutes: 2));
+            return SecureTokenCertificates(
+              byKid: {'rotated-key': certificate},
+              expiresAt: now,
+            );
+          }
+          throw const CertificateFetchException('certificate fetch failed');
+        },
+      );
+      final known = jsonEncode({'firebaseIdToken': firebaseToken()});
+      final unknown = jsonEncode({
+        'firebaseIdToken': firebaseToken(kid: 'missing'),
+      });
+      expect((await exchange.exchange(known)).status, 200);
+      final failed = await exchange.exchange(unknown);
+      expect(failed.status, 503);
+      expect(failed.body, {'error': 'certificate fetch failed'});
+      expect((await exchange.exchange(known)).status, 503);
+      expect(loads, 4);
+    },
+  );
 
   test('a certificate that expires before signing is not minted', () async {
     var reads = 0;
@@ -1830,6 +1963,12 @@ DEMO_PASSWORD=demo-only
     expect(plain.jwtKeyB64Url, _key);
     expect(plain.projectId, 'demo-project');
     expect(quoted.jwtKeyB64Url, '$_key # keep');
+    final tabbed = tokenMintSettings(
+      environment: const {},
+      dotenvText: 'PS_JWK_K=$_key\t#note\nFIREBASE_PROJECT_ID=demo-project\n',
+    );
+    expect(tabbed.jwtKeyB64Url, '$_key\t#note');
+    expect(tabbed.projectId, 'demo-project');
   });
 
   test('a missing setting survives an unreadable dotenv', () {
@@ -1842,6 +1981,15 @@ DEMO_PASSWORD=demo-only
       },
     );
     expect(reads, 1);
+    expect(settings.jwtKeyB64Url, _key);
+    expect(settings.projectId, '');
+  });
+
+  test('a dotenv reader failure leaves the missing setting empty', () {
+    final settings = tokenMintSettings(
+      environment: {'PS_JWK_K': _key},
+      readDotenv: () => throw Exception('unreadable'),
+    );
     expect(settings.jwtKeyB64Url, _key);
     expect(settings.projectId, '');
   });

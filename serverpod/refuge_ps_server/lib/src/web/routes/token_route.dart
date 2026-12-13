@@ -26,9 +26,11 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 /// still ahead of the clock. The request that fetched an explicit
 /// `max-age=0` document may use it once. That result clears the previous
 /// cache, so a superseded key cannot keep minting. Later requests do not
-/// see it. A positive lifetime that ends while the body is downloading is
-/// not used to mint. That request reloads once, or returns 503 when the
-/// reload is stale and no fresh cache remains. A waiter that receives a
+/// see it. An already-expired positive lifetime does not clear a fresh
+/// cache. A failed reload uses that cache only when it is still fresh.
+/// A positive lifetime that ends while the body is downloading is not
+/// used to mint. That request reloads once, or returns 503 when the
+/// reload fails and no fresh cache remains. A waiter that receives a
 /// document whose freshness already ended takes the same reload. The fast
 /// path returns a fresh cache when no load is in flight.
 ///
@@ -98,11 +100,12 @@ class PowerSyncTokenExchange {
   ///
   /// The native adapter reads a known body of at most 1 MiB before the
   /// route runs, so [bodyTimeout] does not start until that read finishes.
-  /// The adapter's inactivity timeout for that buffer is 30 seconds. A
-  /// chunked body, and a declared length above 1 MiB, are streamed, so
-  /// this timeout cancels them. Subscribing and cancelling an oversized
-  /// stream lets the client see 413 without sending the rest. Waiting
-  /// for the cancel would wait for the unread upload.
+  /// Serverpod's `bindHttpAdapter` does not pass `NativeOptions`, so this
+  /// route cannot lower that buffer. The adapter's inactivity timeout for
+  /// it is 30 seconds. A chunked body, and a declared length above 1 MiB,
+  /// are streamed, so this timeout cancels them. Subscribing and cancelling
+  /// an oversized stream lets the client see 413 without sending the rest.
+  /// Waiting for the cancel would wait for the unread upload.
   Future<String> _readBody(Body body) async {
     final known = body.contentLength;
     if (known != null && known > tokenRequestMaxBytes) {
@@ -300,9 +303,14 @@ class PowerSyncTokenExchange {
   Future<SecureTokenCertificates> _fetch() async {
     try {
       final loaded = await Future.sync(loadCertificates);
-      // The fetching request may use a max-age=0 result. It replaces the
-      // previous cache so a superseded key cannot mint from the old set.
-      _cached = _isFresh(loaded) ? loaded : null;
+      if (_isFresh(loaded)) {
+        _cached = loaded;
+      } else if (loaded.singleUse) {
+        // A one-use document must not leave the previous set minting.
+        // An expired positive lifetime is not a replacement, so the
+        // previous fresh set stays until a later check finds it stale.
+        _cached = null;
+      }
       return loaded;
     } finally {
       _loading = null;

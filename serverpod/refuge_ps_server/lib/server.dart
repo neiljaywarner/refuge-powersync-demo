@@ -96,13 +96,20 @@ void registerPowerSyncTokenRoute(
   var projectId = fromProcess('FIREBASE_PROJECT_ID');
   var jwtKeyB64Url = fromProcess('PS_JWK_K');
   if (projectId.isEmpty || jwtKeyB64Url.isEmpty) {
-    final file = _tokenFile(
-      env,
-      dotenv: dotenv,
-      dotenvText: dotenvText,
-      readDotenv: readDotenv,
-      start: dotenvDirectory,
-    );
+    // A reader failure must not escape startup. Unrelated routes stay up
+    // and the token route reports the mint unavailable.
+    Map<String, String> file;
+    try {
+      file = _tokenFile(
+        env,
+        dotenv: dotenv,
+        dotenvText: dotenvText,
+        readDotenv: readDotenv,
+        start: dotenvDirectory,
+      );
+    } on Exception {
+      file = const {};
+    }
     if (projectId.isEmpty) projectId = file['FIREBASE_PROJECT_ID'] ?? '';
     if (jwtKeyB64Url.isEmpty) jwtKeyB64Url = file['PS_JWK_K'] ?? '';
   }
@@ -318,8 +325,9 @@ bool _keyUnit(int unit) =>
   final newline = source.indexOf('\n', index);
   final end = newline < 0 ? source.length : newline;
   var text = source.substring(index, end);
-  final comment = RegExp(r'[ \t]#').firstMatch(text);
-  if (comment != null) text = text.substring(0, comment.start);
+  // Compose starts an unquoted comment at a space and `#`, not at a tab.
+  final comment = text.indexOf(' #');
+  if (comment >= 0) text = text.substring(0, comment);
   return (
     text: text.trimRight(),
     interpolate: true,

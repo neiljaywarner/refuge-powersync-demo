@@ -133,10 +133,11 @@ class FirebaseIdTokenVerifier {
     // Zero skew, same clock second as exp. A claim equal to now is accepted.
     _requireNotAfter(payload['iat'], now, 'badIssuedAt');
     _requireNotAfter(payload['auth_time'], now, 'badAuthTime');
-    // Account disablement is a user-record flag, not an ID token claim.
-    // An issued token stays verifiable until exp. Checking it immediately
-    // needs the Admin SDK (tokensValidAfterTime). This route verifies the
-    // token locally and does not call that API.
+    // Policy: do not check account disablement. `disabled` is a user-record
+    // flag, not an ID token claim. A token issued before the account was
+    // disabled stays verifiable until exp and can mint until then.
+    // Immediate revocation needs the Admin SDK (tokensValidAfterTime).
+    // This route verifies locally and does not call that API.
     final sub = payload['sub'];
     if (sub is! String || sub.isEmpty) {
       throw const FirebaseTokenException('missingSubject');
@@ -158,8 +159,9 @@ void _requireNotAfter(Object? claim, int now, String code) {
 /// IPv4 client. The default target is [secureTokenCertificateUrl]. [timeout]
 /// bounds the headers and the body. A missing `max-age` is cached for one
 /// hour. `max-age=0` is immediately stale. [clock] sets
-/// [SecureTokenCertificates.expiresAt] from the response time, before the
-/// body is read. [onBadCertificate] stays null in production, so TLS hostname
+/// [SecureTokenCertificates.expiresAt] from the response time. A `Date`
+/// header older than `Age` shortens that lifetime. The body is read after
+/// that stamp. [onBadCertificate] stays null in production, so TLS hostname
 /// verification stays on. [lookupIpv4] replaces DNS in tests. A timed-out
 /// fetch aborts the request or the body read. An injected [client] stays
 /// open. The supported VPS is IPv4-only, so this fetch does not wait for an
@@ -225,7 +227,11 @@ class _CertificateRead {
     final receivedAt = _clock().toUtc();
     final delay = receivedAt.difference(requestedAt);
     final expiresAt = receivedAt.add(
-      _certificateTtl(response, delay.isNegative ? .zero : delay),
+      _certificateTtl(
+        response,
+        receivedAt,
+        delay.isNegative ? .zero : delay,
+      ),
     );
     if (_cancelled) {
       await response.drain<void>();
@@ -274,16 +280,37 @@ const CertificateFetchException _cancelledFetch = .new(
 
 Duration _certificateTtl(
   HttpClientResponse response,
+  DateTime receivedAt,
   Duration responseDelay,
 ) {
   final seconds = _maxAgeSeconds(
     response.headers[HttpHeaders.cacheControlHeader] ?? const [],
   );
   if (seconds == null) return const .new(hours: 1);
-  final elapsed = Duration(seconds: _responseAge(response)) + responseDelay;
+  final elapsed = _correctedAge(response, receivedAt) + responseDelay;
   final lifetime = Duration(seconds: seconds);
   if (elapsed >= lifetime) return .zero;
   return lifetime - elapsed;
+}
+
+/// RFC 9111 initial age: the older of `Age` and the `Date` header.
+Duration _correctedAge(HttpClientResponse response, DateTime receivedAt) {
+  final age = Duration(seconds: _responseAge(response));
+  final dated = _responseDate(response);
+  if (dated == null) return age;
+  final apparent = receivedAt.difference(dated);
+  if (apparent.isNegative || apparent <= age) return age;
+  return apparent;
+}
+
+DateTime? _responseDate(HttpClientResponse response) {
+  final header = response.headers.value(HttpHeaders.dateHeader);
+  if (header == null) return null;
+  try {
+    return HttpDate.parse(header).toUtc();
+  } on HttpException {
+    return null;
+  }
 }
 
 int _responseAge(HttpClientResponse response) {

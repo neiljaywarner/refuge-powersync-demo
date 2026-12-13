@@ -31,6 +31,12 @@ class TokenHttpResult {
 /// those handles. This mint copies the Firebase `sub`. It does not map a
 /// handle onto a uid. Sync compares stored sender and recipient ids with
 /// `auth.user_id()`, which is this subject.
+///
+/// Gateway CRUD (`server/bin/server.dart`) verifies this same HS256 shape
+/// and does not look up `app_users`. ADR 0006 keeps that shape until the
+/// gateway is removed, so a Firebase uid can authorize `/api/crud/...`
+/// there during the overlap. The gateway still requires `author_id` or
+/// `sender_id` to equal `sub`. This route does not add CRUD.
 String signPowerSyncJwt({
   required String subject,
   required String keyB64Url,
@@ -133,10 +139,25 @@ bool _validHmacKey(String keyB64Url) {
 /// `PS_JWK_K` through as that field. PowerSync service 1.31.1 imports it
 /// with `jose.importJWK`, which verifies a token for both the unpadded form
 /// and the same value with `=` padding. Both decode to one key here.
+/// Characters outside the base64url alphabet, including `%` escapes, are
+/// rejected before [base64Url.normalize].
 List<int> _hmacKey(String keyB64Url) {
+  if (!_base64UrlKey(keyB64Url)) throw const FormatException('PS_JWK_K');
   final key = base64Url.decode(base64Url.normalize(keyB64Url));
   if (key.length < 32) throw const FormatException('PS_JWK_K');
   return key;
+}
+
+bool _base64UrlKey(String key) {
+  if (key.isEmpty) return false;
+  for (final unit in key.codeUnits) {
+    final digit = unit >= 0x30 && unit <= 0x39;
+    final upper = unit >= 0x41 && unit <= 0x5a;
+    final lower = unit >= 0x61 && unit <= 0x7a;
+    final url = unit == 0x2d || unit == 0x5f || unit == 0x3d;
+    if (!digit && !upper && !lower && !url) return false;
+  }
+  return true;
 }
 
 String _b64Json(Map<String, Object?> value) =>
