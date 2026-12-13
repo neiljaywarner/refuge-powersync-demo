@@ -23,7 +23,10 @@ void main() {
     await tester.pumpWidget(app(signedIn: false));
 
     expect(find.text('Sign in required'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('bottom_nav_tab_messages')));
+    await tester.pump();
     expect(find.text('Send a message'), findsNothing);
+    expect(find.text('No messages yet'), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -40,6 +43,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sign in required'), findsNothing);
+    await tester.tap(find.byKey(const Key('bottom_nav_tab_messages')));
+    await tester.pump();
     expect(find.text('Send a message'), findsOneWidget);
   });
 }

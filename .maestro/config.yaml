@@ -1,0 +1,2 @@
+# Native parity flows target the Flutter Android application id from `patrol:`.
+appId: com.example.refuge_powersync_demo

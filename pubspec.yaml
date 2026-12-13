@@ -36,8 +36,19 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   marionette_flutter: ^0.7.0
+  patrol: ^4.10.0
   patrol_finders: ^3.6.0
+
+patrol:
+  app_name: Refuge PowerSync Demo
+  test_directory: integration_test
+  android:
+    package_name: com.example.refuge_powersync_demo
+  ios:
+    bundle_id: com.example.refugePowersyncDemo
 
 flutter:
   uses-material-design: true

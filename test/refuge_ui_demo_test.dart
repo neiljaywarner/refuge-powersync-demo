@@ -146,6 +146,8 @@ void main() {
 
   testWidgets('send a message shows the note', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
+    await tester.tap(find.byKey(const Key('bottom_nav_tab_messages')));
+    await tester.pump();
     final sendButton = find.text('Send a message');
     await tester.ensureVisible(sendButton);
     await tester.tap(sendButton);

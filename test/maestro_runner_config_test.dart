@@ -15,4 +15,11 @@ void main() {
     );
     expect(bema.maestroEnv['MAESTRO_TENANT_DISPLAY_NAME'], 'Bema Study Group');
   });
+
+  test('parityFlows lists the bottom-nav Maestro suite', () {
+    expect(
+      MaestroRunnerConfig.parityFlows,
+      contains('.maestro/parity/bottom_nav_parity.yaml'),
+    );
+  });
 }
