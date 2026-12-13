@@ -178,7 +178,7 @@ Future<void> writePreferenceFileAtomically(
 Future<String?> readSensoryPreferenceFileRaw(File file) async {
   try {
     if (!await file.exists()) return null;
-    return file.readAsString();
+    return await file.readAsString();
   } on FileSystemException {
     return null;
   } on FormatException {
