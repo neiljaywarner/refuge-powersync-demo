@@ -1,0 +1,26 @@
+# Black-box Maestro parity (Belong V1/V2): bottom navigation via semantics ids
+# and user-visible copy. Same flow shape as Patrol Slice 1.
+name: Bottom nav parity (black-box)
+tags:
+  - parity
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: belong_bottom_nav
+    timeout: 60000
+- assertVisible:
+    id: belong_bottom_nav
+- tapOn:
+    id: bottom_nav_tab_home
+- assertVisible: Feed
+- tapOn:
+    id: bottom_nav_tab_notifications
+- assertVisible: "No notifications yet"
+- tapOn:
+    id: bottom_nav_tab_messages
+- assertVisible: "No messages yet"
+- tapOn:
+    id: bottom_nav_tab_search
+- assertVisible: Search
+- assertVisible: "Community search lands in a later slice."

@@ -124,6 +124,33 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 message: 'This demo keeps the count on the device.',
               ),
             ],
+            if (tab == BelongTab.messages && config.messagesEnabled) ...[
+              metrics.gapBox,
+              if (session.messages.isEmpty)
+                const EmptyStateCard(
+                  icon: Icons.mail_outline_rounded,
+                  title: 'No messages yet',
+                  message: 'This demo keeps direct messages on the device.',
+                )
+              else
+                for (final message in session.messages)
+                  Text(message.body, style: theme.textTheme.bodyLarge),
+              TextButton(
+                onPressed: sessionNotifier.sendMessage,
+                child: Text(
+                  'Send a message',
+                  style: theme.textTheme.labelLarge,
+                ),
+              ),
+            ],
+            if (tab == BelongTab.search) ...[
+              metrics.gapBox,
+              const EmptyStateCard(
+                icon: Icons.search_rounded,
+                title: 'Search',
+                message: 'Community search lands in a later slice.',
+              ),
+            ],
             metrics.gapBox,
             Text(
               'Writing as ${session.persona.label}',
@@ -142,8 +169,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
               metrics.gapBox,
               const SanctuarySpaceHeader(
                 title: 'Notes',
-                subtitle:
-                    'Reflections stay on this device until the gateway accepts them.',
+                subtitle: 'Reflections stay on this device until the gateway accepts them.',
               ),
               metrics.gapBox,
               if (session.reflections.isEmpty)
@@ -191,18 +217,6 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   onPressed: sessionNotifier.addReply,
                   child: Text('Add a reply', style: theme.textTheme.labelLarge),
                 ),
-            ],
-            if (signedIn && config.messagesEnabled) ...[
-              metrics.gapBox,
-              for (final message in session.messages)
-                Text(message.body, style: theme.textTheme.bodyLarge),
-              TextButton(
-                onPressed: sessionNotifier.sendMessage,
-                child: Text(
-                  'Send a message',
-                  style: theme.textTheme.labelLarge,
-                ),
-              ),
             ],
             metrics.gapBox,
             Text('Sync inspector', style: theme.textTheme.titleSmall),
