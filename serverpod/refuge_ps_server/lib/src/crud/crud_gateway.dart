@@ -261,6 +261,12 @@ Future<pg.Result> _run(
         code: error.code,
       );
     }
+    if (error.code == '23505') {
+      throw DatabaseUniqueViolationException(
+        error.message,
+        code: error.code,
+      );
+    }
     rethrow;
   }
 }
@@ -444,8 +450,26 @@ CREATE TABLE IF NOT EXISTS direct_messages (
 /// this string; the running server does not open that file.
 String loadSanctuarySchema() => _sanctuaryCrudSql;
 
-/// Creates the sanctuary tables when they are not already present.
-Future<void> ensureSanctuaryTables(CrudSql database) async {
+final _schemaReady = Expando<Future<void>>();
+
+/// Creates the sanctuary tables once for [database].
+///
+/// A failed attempt is forgotten so the next request can try again. Concurrent
+/// callers share that one attempt, so two uploads do not create the same table.
+Future<void> ensureSanctuaryTables(CrudSql database) {
+  final existing = _schemaReady[database];
+  if (existing != null) return existing;
+  final ready = _createSanctuaryTables(database);
+  _schemaReady[database] = ready;
+  return ready.catchError((Object error, StackTrace stack) {
+    if (identical(_schemaReady[database], ready)) {
+      _schemaReady[database] = null;
+    }
+    Error.throwWithStackTrace(error, stack);
+  });
+}
+
+Future<void> _createSanctuaryTables(CrudSql database) async {
   for (final statement in _statements(loadSanctuarySchema())) {
     await database.execute(statement, const {});
   }
@@ -681,7 +705,16 @@ Future<CrudHttpResult> _write(
   final plan = upsert
       ? planUpsert(table: table, id: id, subject: subject, values: values)
       : planPatch(table: table, id: id, subject: subject, values: values);
-  final affected = await database.execute(plan.sql, plan.parameters);
+  final int affected;
+  try {
+    affected = await database.execute(plan.sql, plan.parameters);
+  } on DatabaseForeignKeyViolationException {
+    return const CrudHttpResult(409, {'error': 'referenced row is missing'});
+  } on DatabaseUniqueViolationException {
+    return const CrudHttpResult(409, {
+      'error': 'row conflicts with an existing value',
+    });
+  }
   if (upsert && owner != null && affected == 0) {
     throw const OwnershipException('row is owned by someone else');
   }

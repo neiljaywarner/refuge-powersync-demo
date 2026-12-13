@@ -2,21 +2,35 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-/// `PS_JWK_K` is unset or empty, so the server must not listen.
+/// `PS_JWK_K` is unset, empty, or not base64url, so the server must not listen.
 final class MissingPowerSyncKeyException implements Exception {
   /// Creates the startup failure.
-  const MissingPowerSyncKeyException();
+  const MissingPowerSyncKeyException([
+    this.reason = 'PS_JWK_K is required',
+  ]);
+
+  /// Text for the process log.
+  final String reason;
 
   @override
-  String toString() => 'MissingPowerSyncKeyException: PS_JWK_K is required';
+  String toString() => 'MissingPowerSyncKeyException: $reason';
 }
 
 /// Returns [key] when it can verify PowerSync tokens.
 ///
-/// An empty key is a known HMAC secret. Call this before registering CRUD.
-String requirePowerSyncKey(String? key) => key == null || key.isEmpty
-    ? throw const MissingPowerSyncKeyException()
-    : key;
+/// An empty key is a known HMAC secret, and a value that is not base64url
+/// fails the same way. Call this before registering CRUD.
+String requirePowerSyncKey(String? key) {
+  if (key == null || key.isEmpty) {
+    throw const MissingPowerSyncKeyException();
+  }
+  try {
+    _b64Decode(key);
+  } on FormatException {
+    throw const MissingPowerSyncKeyException('PS_JWK_K must be base64url');
+  }
+  return key;
+}
 
 /// A PowerSync JWT could not be trusted.
 final class JwtException implements Exception {
@@ -96,9 +110,15 @@ PowerSyncClaims verifyPowerSyncBearer({
   DateTime? now,
 }) {
   if (keyB64Url.isEmpty) throw const JwtException('missingKey');
+  final List<int> key;
+  try {
+    key = _b64Decode(keyB64Url);
+  } on FormatException {
+    throw const JwtException('missingKey');
+  }
   final parts = token.split('.');
   if (parts.length != 3) throw const JwtException('malformed');
-  final mac = Hmac(sha256, _b64Decode(keyB64Url)).convert(
+  final mac = Hmac(sha256, key).convert(
     utf8.encode('${parts[0]}.${parts[1]}'),
   );
   if (!_fixedEquals(mac.bytes, _decodePart(parts[2]))) {

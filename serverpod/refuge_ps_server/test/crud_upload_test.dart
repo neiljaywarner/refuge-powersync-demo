@@ -173,6 +173,18 @@ void main() {
       throwsA(isA<MissingPowerSyncKeyException>()),
     );
     expect(requirePowerSyncKey(_key), _key);
+    expect(
+      () => requirePowerSyncKey('not base64!!!'),
+      throwsA(isA<MissingPowerSyncKeyException>()),
+    );
+    expect(
+      () => verifyPowerSyncBearer(
+        token: tokenFor('maya'),
+        keyB64Url: 'not base64!!!',
+        now: _now,
+      ),
+      throwsA(isA<JwtException>()),
+    );
     final forged = signPowerSyncBearer(
       subject: 'maya',
       keyB64Url: '',
@@ -329,6 +341,22 @@ void main() {
     expect(result.body['error'], 'row is owned by someone else');
     expect(database.committed, isFalse);
   });
+
+  test(
+    'sanctuary tables are created once, and a failure can be retried',
+    () async {
+      final sql = _SchemaCounter();
+      final first = ensureSanctuaryTables(sql);
+      final second = ensureSanctuaryTables(sql);
+      await Future.wait([first, second]);
+      expect(sql.executes, 4);
+
+      final failing = _SchemaCounter(failFirst: true);
+      await expectLater(ensureSanctuaryTables(failing), throwsStateError);
+      await ensureSanctuaryTables(failing);
+      expect(failing.executes, 5);
+    },
+  );
 
   withServerpod('CRUD upload', (sessionBuilder, endpoints) {
     test('a repeated put stays one row', () async {
@@ -715,6 +743,39 @@ void main() {
       );
       expect(await _count(opened.database, 'sanctuary_comments'), 1);
     });
+
+    test(
+      'a write that references a missing row is 409 and rolls back',
+      () async {
+        final opened = await _open(sessionBuilder);
+        final rejected = await _send(
+          opened.server,
+          token: tokenFor('maya'),
+          crud: [
+            _put('sanctuary_spaces', 'space-kept', _space(title: 'Kept')),
+            _put('sanctuary_reflections', 'reflection-1', _reflection()),
+          ],
+        );
+        expect(rejected.statusCode, 409);
+        expect(rejected.body, {'error': 'referenced row is missing'});
+        expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+      },
+    );
+
+    test('a duplicate slug is 409 and rolls the batch back', () async {
+      final opened = await _open(sessionBuilder);
+      final rejected = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-1', _space()),
+          _put('sanctuary_spaces', 'space-2', _space(title: 'Also quiet')),
+        ],
+      );
+      expect(rejected.statusCode, 409);
+      expect(rejected.body, {'error': 'row conflicts with an existing value'});
+      expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+    });
   });
 }
 
@@ -754,6 +815,31 @@ Map<String, Object?> _message() => {
   'sender_name': 'Maya',
   'body': 'Just between us',
 };
+
+/// Counts schema statements. The first statement can fail once.
+final class _SchemaCounter implements CrudSql {
+  _SchemaCounter({this.failFirst = false});
+
+  final bool failFirst;
+  var executes = 0;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    executes += 1;
+    if (failFirst && executes == 1) throw StateError('create failed');
+    return 0;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async => const [];
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
+}
 
 /// Sees no existing row, then a reflection upsert affects zero rows.
 final class _UpsertRace implements CrudSql {

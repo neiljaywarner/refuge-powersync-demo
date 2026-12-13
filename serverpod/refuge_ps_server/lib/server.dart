@@ -13,8 +13,8 @@ void run(List<String> args) async {
   final String jwtKey;
   try {
     jwtKey = requirePowerSyncKey(Platform.environment['PS_JWK_K']);
-  } on MissingPowerSyncKeyException {
-    stderr.writeln('PS_JWK_K is required');
+  } on MissingPowerSyncKeyException catch (error) {
+    stderr.writeln(error.reason);
     exitCode = 1;
     return;
   }
