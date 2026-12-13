@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:postgres/postgres.dart' as pg;
 import 'package:serverpod/serverpod.dart';
 
 import 'powersync_bearer.dart';
@@ -73,6 +74,120 @@ final class SessionCrudSql implements CrudSql {
 
 QueryParameters? _parameters(Map<String, Object?> parameters) =>
     parameters.isEmpty ? null : QueryParameters.named(parameters);
+
+/// Where CRUD writes. This is the PowerSync publication database.
+final class CrudDatabaseTarget {
+  /// Creates a target. [password] is the gateway's `DATABASE_PASSWORD`.
+  const CrudDatabaseTarget({
+    required this.host,
+    required this.port,
+    required this.database,
+    required this.username,
+    required this.password,
+  });
+
+  /// Postgres host.
+  final String host;
+
+  /// Postgres port.
+  final int port;
+
+  /// Database that holds the `powersync` publication.
+  final String database;
+
+  /// Role that owns the sanctuary tables.
+  final String username;
+
+  /// Login password. Omitted from [toString].
+  final String password;
+
+  @override
+  String toString() => 'CrudDatabaseTarget($host:$port/$database as $username)';
+}
+
+/// The same database the gateway and `PS_DATA_SOURCE_URI` use.
+///
+/// Host, port, and password follow `DATABASE_HOST`, `DATABASE_PORT`, and
+/// `DATABASE_PASSWORD`. The database name stays `refuge_powersync`.
+CrudDatabaseTarget crudDatabaseTarget(Map<String, String> environment) {
+  final rawPort = environment['DATABASE_PORT'];
+  return CrudDatabaseTarget(
+    host: _text(environment['DATABASE_HOST'], '127.0.0.1'),
+    port: rawPort == null || rawPort.isEmpty ? 5432 : int.parse(rawPort),
+    database: 'refuge_powersync',
+    username: 'refuge_app',
+    password: environment['DATABASE_PASSWORD'] ?? 'demo-only',
+  );
+}
+
+String _text(String? value, String fallback) =>
+    value == null || value.isEmpty ? fallback : value;
+
+PostgresCrudSql? _publicationSql;
+
+/// Opens one pool to [target] and reuses it for later calls.
+Future<CrudSql> connectCrudDatabase(CrudDatabaseTarget target) async {
+  final existing = _publicationSql;
+  if (existing != null) return existing;
+  final pool = pg.Pool.withEndpoints(
+    [
+      pg.Endpoint(
+        host: target.host,
+        port: target.port,
+        database: target.database,
+        username: target.username,
+        password: target.password,
+      ),
+    ],
+    settings: pg.PoolSettings(
+      maxConnectionCount: 4,
+      sslMode: pg.SslMode.disable,
+    ),
+  );
+  final sql = PostgresCrudSql(pool);
+  _publicationSql = sql;
+  return sql;
+}
+
+/// [CrudSql] for the PowerSync publication database.
+final class PostgresCrudSql implements CrudSql {
+  /// Creates an executor for [pool].
+  PostgresCrudSql(this._pool);
+
+  final pg.Pool<void> _pool;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    final result = await _run(sql, parameters);
+    return result.affectedRows;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    final result = await _run(sql, parameters);
+    return [for (final row in result) row.toList()];
+  }
+
+  Future<pg.Result> _run(String sql, Map<String, Object?> parameters) async {
+    try {
+      return await _pool.execute(
+        parameters.isEmpty ? sql : pg.Sql.named(sql),
+        parameters: parameters.isEmpty ? null : parameters,
+      );
+    } on pg.ServerException catch (error) {
+      if (error.code == '23503') {
+        throw DatabaseForeignKeyViolationException(
+          error.message,
+          code: error.code,
+        );
+      }
+      rethrow;
+    }
+  }
+}
 
 /// Thrown when the caller does not own the row.
 final class OwnershipException implements Exception {
@@ -314,6 +429,8 @@ Future<CrudHttpResult> receiveCrud({
       return const CrudHttpResult(413, {'error': 'payload too large'});
     } on MaxBodySizeExceeded {
       return const CrudHttpResult(413, {'error': 'payload too large'});
+    } on FormatException catch (error) {
+      return CrudHttpResult(400, {'error': error.message});
     }
   }
   return applyCrud(
@@ -421,7 +538,12 @@ Future<CrudHttpResult> _delete(
   required String subject,
 }) async {
   final plan = planDelete(table: table, id: id, subject: subject);
-  final affected = await database.execute(plan.sql, plan.parameters);
+  final int affected;
+  try {
+    affected = await database.execute(plan.sql, plan.parameters);
+  } on DatabaseForeignKeyViolationException {
+    return const CrudHttpResult(409, {'error': 'row is still referenced'});
+  }
   final owner = ownerColumn(table);
   if (owner != null && affected == 0) {
     final state = await _rowState(database, table, id);

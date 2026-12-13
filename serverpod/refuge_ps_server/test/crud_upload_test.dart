@@ -240,6 +240,43 @@ void main() {
     expect(result.body, {'error': 'payload too large'});
   });
 
+  test('invalid utf-8 is 400 and runs no sql', () async {
+    final result = await receiveCrud(
+      database: const GuardSql(),
+      method: 'PUT',
+      path: '/api/crud/sanctuary_spaces/space-1',
+      authorization: 'Bearer ${tokenFor('maya')}',
+      readBody: () => readCrudBody(Stream.value(const [0xff])),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 400);
+  });
+
+  test('crud writes target the database PowerSync replicates', () {
+    final target = crudDatabaseTarget(const {});
+    expect(target.database, 'refuge_powersync');
+    expect(target.username, 'refuge_app');
+    expect(target.host, '127.0.0.1');
+    expect(target.port, 5432);
+    final compose = File('../../infra/compose.yaml').readAsStringSync();
+    expect(
+      compose,
+      contains(
+        'postgresql://powersync_role:demo-only@postgres:5432/'
+        '${target.database}',
+      ),
+    );
+    final scaffold = File('config/development.yaml').readAsStringSync();
+    expect(scaffold, contains('port: 8090'));
+    expect(scaffold, contains('name: refuge_ps'));
+    final route = CrudRoute(
+      jwtKeyB64Url: _key,
+      databaseTarget: crudDatabaseTarget(const {}),
+    );
+    expect(route.databaseTarget.database, 'refuge_powersync');
+  });
+
   test('a missing or bad bearer token is 401 and runs no sql', () async {
     final server = await _serve(const GuardSql());
     addTearDown(() => server.close(force: true));
@@ -549,6 +586,63 @@ void main() {
       expect(deleted.body, {'applied': 1});
       expect(await _count(opened.database, 'sanctuary_spaces'), 0);
     });
+
+    test(
+      'a delete that other rows still reference is a permanent 409',
+      () async {
+        final opened = await _open(sessionBuilder);
+        await _send(
+          opened.server,
+          method: 'PUT',
+          path: '/api/crud/sanctuary_spaces/space-1',
+          token: tokenFor('maya'),
+          body: _space(),
+        );
+        await _send(
+          opened.server,
+          method: 'PUT',
+          path: '/api/crud/sanctuary_reflections/reflection-1',
+          token: tokenFor('maya'),
+          body: _reflection(),
+        );
+        await _send(
+          opened.server,
+          method: 'PUT',
+          path: '/api/crud/sanctuary_comments/comment-1',
+          token: tokenFor('alex'),
+          body: _comment(authorId: 'alex', authorName: 'Alex'),
+        );
+        await _send(
+          opened.server,
+          method: 'PUT',
+          path: '/api/crud/sanctuary_comments/comment-2',
+          token: tokenFor('alex'),
+          body: _comment(
+            authorId: 'alex',
+            authorName: 'Alex',
+            parentCommentId: 'comment-1',
+          ),
+        );
+        final reflection = await _send(
+          opened.server,
+          method: 'DELETE',
+          path: '/api/crud/sanctuary_reflections/reflection-1',
+          token: tokenFor('maya'),
+        );
+        final parent = await _send(
+          opened.server,
+          method: 'DELETE',
+          path: '/api/crud/sanctuary_comments/comment-1',
+          token: tokenFor('alex'),
+        );
+        expect(reflection.statusCode, 409);
+        expect(reflection.body, {'error': 'row is still referenced'});
+        expect(parent.statusCode, 409);
+        expect(parent.body, {'error': 'row is still referenced'});
+        expect(await _count(opened.database, 'sanctuary_reflections'), 1);
+        expect(await _count(opened.database, 'sanctuary_comments'), 2);
+      },
+    );
   });
 }
 
@@ -570,11 +664,16 @@ Map<String, Object?> _reflection({
   'body': body,
 };
 
-Map<String, Object?> _comment() => {
+Map<String, Object?> _comment({
+  String authorId = 'maya',
+  String authorName = 'Maya',
+  String? parentCommentId,
+}) => {
   'reflection_id': 'reflection-1',
-  'author_id': 'maya',
-  'author_name': 'Maya',
+  'author_id': authorId,
+  'author_name': authorName,
   'body': 'A reply',
+  'parent_comment_id': ?parentCommentId,
 };
 
 Map<String, Object?> _message() => {
