@@ -4,6 +4,8 @@ description: Starting point for a Serverpod server.
 # homepage: https://www.example.com
 
 environment:
+  # Dot shorthands (`.new`, `.utc`) need Dart 3.10. This bound is 3.12.2.
+  # CI pins 3.14.2 in .github/workflows/serverpod.yml.
   sdk: '^3.12.2'
 
 resolution: workspace

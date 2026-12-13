@@ -32,6 +32,11 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 /// document whose freshness already ended takes the same reload. The fast
 /// path returns a fresh cache when no load is in flight.
 ///
+/// The clock is read once more immediately before signing. That timestamp
+/// is the JWT `iat` and the verifier clock. A document that is stale on
+/// that read is not minted. The owner of an explicit `max-age=0` fetch is
+/// the exception and may still use that document once.
+///
 /// Concurrent exchanges share one in-flight load. An unknown `kid` reloads
 /// at most once per [unknownKidRefreshCooldown], measured after a successful
 /// reload. A request that arrives during the reload waits for it. A request
@@ -92,9 +97,12 @@ class PowerSyncTokenExchange {
   /// producer. The byte cap is applied here for the same reason.
   ///
   /// The native adapter reads a known body of at most 1 MiB before the
-  /// route runs. A larger declared length is streamed. Subscribing and
-  /// cancelling that stream lets the client see 413 without sending the
-  /// rest. Waiting for the cancel would wait for the unread upload.
+  /// route runs, so [bodyTimeout] does not start until that read finishes.
+  /// The adapter's inactivity timeout for that buffer is 30 seconds. A
+  /// chunked body, and a declared length above 1 MiB, are streamed, so
+  /// this timeout cancels them. Subscribing and cancelling an oversized
+  /// stream lets the client see 413 without sending the rest. Waiting
+  /// for the cancel would wait for the unread upload.
   Future<String> _readBody(Body body) async {
     final known = body.contentLength;
     if (known != null && known > tokenRequestMaxBytes) {
@@ -156,24 +164,41 @@ class PowerSyncTokenExchange {
       final loaded = await _load(refresh: false);
       final failed = _failedRefreshResult(rawBody, loaded);
       if (failed != null) return failed;
-      var result = _issue(rawBody, loaded.certificates.byKid);
+      final minted = _issueFresh(
+        rawBody,
+        loaded.certificates,
+        singleUse: _ownerSingleUse(loaded),
+      );
+      if (minted == null) {
+        return const TokenHttpResult(503, {
+          'error': 'certificate fetch failed',
+        });
+      }
+      var result = minted;
       if (!_unknownKey(result)) return result;
       final pending = _loading;
       if (pending != null) {
         try {
           final refreshed = await pending;
-          if (_isFresh(refreshed)) return _issue(rawBody, refreshed.byKid);
+          final checked = _issueFresh(rawBody, refreshed, singleUse: false);
+          if (checked != null) return checked;
         } on CertificateFetchException {
           final cached = _fresh();
           if (cached == null) rethrow;
-          final checked = _issue(rawBody, cached.byKid);
-          if (_unknownKey(checked)) rethrow;
+          final checked = _issueFresh(rawBody, cached, singleUse: false);
+          if (checked == null || _unknownKey(checked)) rethrow;
           return checked;
         }
       }
       final published = _fresh();
       if (published != null && !identical(published, loaded.certificates)) {
-        result = _issue(rawBody, published.byKid);
+        final checked = _issueFresh(rawBody, published, singleUse: false);
+        if (checked == null) {
+          return const TokenHttpResult(503, {
+            'error': 'certificate fetch failed',
+          });
+        }
+        result = checked;
         if (!_unknownKey(result)) return result;
       }
       // After the initial load, so a slow fetch does not shrink the interval.
@@ -181,8 +206,18 @@ class PowerSyncTokenExchange {
       final refreshed = await _load(refresh: true);
       final refreshFailed = _failedRefreshResult(rawBody, refreshed);
       if (refreshFailed != null) return refreshFailed;
+      final rotated = _issueFresh(
+        rawBody,
+        refreshed.certificates,
+        singleUse: _ownerSingleUse(refreshed),
+      );
+      if (rotated == null) {
+        return const TokenHttpResult(503, {
+          'error': 'certificate fetch failed',
+        });
+      }
       _unknownKidRefreshAt = _clock().toUtc().add(unknownKidRefreshCooldown);
-      return _issue(rawBody, refreshed.certificates.byKid);
+      return rotated;
     } on CertificateFetchException {
       return const TokenHttpResult(503, {'error': 'certificate fetch failed'});
     }
@@ -190,12 +225,16 @@ class PowerSyncTokenExchange {
 
   TokenHttpResult? _failedRefreshResult(String rawBody, _Loaded loaded) {
     if (!loaded.fromFailedRefresh) return null;
-    final checked = _issue(rawBody, loaded.certificates.byKid);
-    if (_unknownKey(checked)) {
+    final checked = _issueFresh(rawBody, loaded.certificates, singleUse: false);
+    if (checked == null || _unknownKey(checked)) {
       return const TokenHttpResult(503, {'error': 'certificate fetch failed'});
     }
     return checked;
   }
+
+  /// The fetching request may use an explicit `max-age=0` document once.
+  bool _ownerSingleUse(_Loaded loaded) =>
+      loaded.certificates.singleUse && !loaded.fromFailedRefresh;
 
   bool _unknownKidRefreshDue(DateTime now) {
     final at = _unknownKidRefreshAt;
@@ -270,17 +309,25 @@ class PowerSyncTokenExchange {
     }
   }
 
-  TokenHttpResult _issue(String rawBody, Map<String, String> certificates) =>
-      issuePowerSyncToken(
-        rawBody: rawBody,
-        verifier: FirebaseIdTokenVerifier(
-          projectId: projectId,
-          certificates: certificates,
-          clock: _clock,
-        ),
-        jwtKeyB64Url: jwtKeyB64Url,
-        now: _clock(),
-      );
+  /// One clock read. [singleUse] is only the owner of `max-age=0`.
+  TokenHttpResult? _issueFresh(
+    String rawBody,
+    SecureTokenCertificates certs, {
+    required bool singleUse,
+  }) {
+    final now = _clock().toUtc();
+    if (!now.isBefore(certs.expiresAt) && !singleUse) return null;
+    return issuePowerSyncToken(
+      rawBody: rawBody,
+      verifier: FirebaseIdTokenVerifier(
+        projectId: projectId,
+        certificates: certs.byKid,
+        clock: () => now,
+      ),
+      jwtKeyB64Url: jwtKeyB64Url,
+      now: now,
+    );
+  }
 
   bool _unknownKey(TokenHttpResult result) =>
       result.status == 401 && result.body['error'] == 'unknownKey';

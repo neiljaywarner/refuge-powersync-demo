@@ -168,6 +168,7 @@ Future<SecureTokenCertificates> fetchSecureTokenCertificates({
   Uri? url,
   HttpClient? client,
   DateTime Function()? clock,
+  // `.new` needs Dart 3.10. This package's SDK bound is 3.12.2.
   Duration timeout = const .new(seconds: 10),
   bool Function(X509Certificate certificate)? onBadCertificate,
   Future<List<InternetAddress>> Function(String host)? lookupIpv4,

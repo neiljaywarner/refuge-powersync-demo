@@ -14,6 +14,8 @@ import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 /// Fixed clock for every token in this file.
+///
+/// `.utc` needs Dart 3.10. This package's SDK bound is 3.12.2.
 final DateTime now = .utc(2026, 12, 6, 12);
 
 /// 32 decoded bytes. HS256 rejects anything shorter. Not a production secret.
@@ -180,6 +182,24 @@ void main() {
     expect(_b64(mac.bytes), signaturePart);
   });
 
+  test('padded and unpadded signing keys mint the same token', () {
+    // service.yaml passes PS_JWK_K through as JWK k. PowerSync 1.31.1
+    // jose.importJWK verifies both forms against the same HMAC bytes.
+    final unpadded = signPowerSyncJwt(
+      subject: 'uid-123',
+      keyB64Url: _key,
+      now: now,
+    );
+    final padded = signPowerSyncJwt(
+      subject: 'uid-123',
+      keyB64Url: '$_key=',
+      now: now,
+    );
+    expect(padded, unpadded);
+    expect(powerSyncSigningKeyAccepts(_key), isTrue);
+    expect(powerSyncSigningKeyAccepts('$_key='), isTrue);
+  });
+
   test(
     'post /api/auth/token returns the powersync jwt and the same uid',
     () async {
@@ -300,6 +320,57 @@ void main() {
     socket.add(Uint8List(length));
     await socket.flush();
     expect(await status.future.timeout(const .new(seconds: 2)), 413);
+    expect(loads, 0);
+  });
+
+  test('a withheld sub-cap upload waits on adapter buffering', () async {
+    var loads = 0;
+    final pod = _tokenPod();
+    registerPowerSyncTokenRoute(
+      pod,
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      loadCertificates: () async {
+        loads++;
+        return certificateSet();
+      },
+      clock: () => now,
+      bodyTimeout: const .new(milliseconds: 200),
+    );
+    await pod.start();
+    addTearDown(() => pod.shutdown(exitProcess: false));
+    final port = pod.webServer.port!;
+    final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
+    addTearDown(socket.destroy);
+    // 64 bytes is under both the 16 KiB route cap and the adapter's 1 MiB
+    // inline body. The route's 200 ms timeout does not start until the
+    // adapter finishes that read. The adapter then allows 30 seconds.
+    const length = 64;
+    socket.write(
+      'POST /api/auth/token HTTP/1.1\r\n'
+      'Host: 127.0.0.1\r\n'
+      'Content-Type: application/json\r\n'
+      'Content-Length: $length\r\n'
+      'Connection: close\r\n'
+      '\r\n',
+    );
+    await socket.flush();
+    final collected = StringBuffer();
+    final status = Completer<int>();
+    final subscription = socket.listen((chunk) {
+      collected.write(utf8.decode(chunk));
+      final header = collected.toString();
+      final lineEnd = header.indexOf('\r\n');
+      if (lineEnd < 0 || status.isCompleted) return;
+      status.complete(int.parse(header.substring(0, lineEnd).split(' ')[1]));
+    });
+    addTearDown(subscription.cancel);
+    await Future<void>.delayed(const .new(milliseconds: 400));
+    expect(status.isCompleted, isFalse);
+    expect(loads, 0);
+    socket.add(Uint8List(length));
+    await socket.flush();
+    expect(await status.future.timeout(const .new(seconds: 2)), 400);
     expect(loads, 0);
   });
 
@@ -1342,6 +1413,51 @@ void main() {
     expect(loads, 2);
   });
 
+  test('a certificate that expires before signing is not minted', () async {
+    var reads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () {
+        reads++;
+        // The fetch and the accept stay fresh. The mint read does not.
+        return reads < 3 ? now : now.add(const .new(hours: 2));
+      },
+      loadCertificates: () async => certificateSet(),
+    );
+    final result = await exchange.exchange(
+      jsonEncode({'firebaseIdToken': firebaseToken()}),
+    );
+    expect(result.status, 503);
+    expect(result.body, {'error': 'certificate fetch failed'});
+    expect(reads, 3);
+  });
+
+  test(
+    'the signing clock is the read taken immediately before minting',
+    () async {
+      var reads = 0;
+      final issued = now.add(const .new(seconds: 1));
+      final exchange = PowerSyncTokenExchange(
+        projectId: 'demo-project',
+        jwtKeyB64Url: _key,
+        clock: () {
+          reads++;
+          return reads < 3 ? now : issued;
+        },
+        loadCertificates: () async => certificateSet(),
+      );
+      final result = await exchange.exchange(
+        jsonEncode({'firebaseIdToken': firebaseToken()}),
+      );
+      expect(result.status, 200);
+      final token = result.body['token']! as String;
+      final payload = _jsonMap(_b64Decode(token.split('.')[1]));
+      expect(payload['iat'], _seconds(issued));
+      expect(reads, 3);
+    },
+  );
+
   test(
     'a waiter does not reuse a certificate document that already expired',
     () async {
@@ -1933,6 +2049,34 @@ DEMO_PASSWORD=demo-only
     );
     expect(literal.jwtKeyB64Url, 'keep \${LOCAL_PS_KEY}\nstill');
     expect(literal.projectId, 'demo-project');
+  });
+
+  test('compose skips a non-breaking space before a value', () {
+    const nbsp = '\u00A0';
+    const nel = '\u0085';
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'PS_JWK_K=$nbsp"$_key"\nFIREBASE_PROJECT_ID=$nel$nbsp'
+          'demo-project\n',
+    );
+    expect(settings.jwtKeyB64Url, _key);
+    expect(settings.projectId, 'demo-project');
+    final interior = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'PS_JWK_K=$_key\nFIREBASE_PROJECT_ID="demo$nbsp'
+          'project"\n',
+    );
+    expect(interior.projectId, 'demo${nbsp}project');
+    final exported = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          'export${nbsp}PS_JWK_K=$_key$nbsp\n'
+          'export$nel FIREBASE_PROJECT_ID=demo-project\n',
+    );
+    expect(exported.jwtKeyB64Url, _key);
+    expect(exported.projectId, 'demo-project');
   });
 
   test('double quoted dotenv values decode compose escapes', () {

@@ -237,13 +237,16 @@ int _skipHorizontal(String source, int index) {
   return index;
 }
 
-/// Space, tab, and the other Compose spaces that are not a line break.
+/// Compose `isSpace`: space, tab, vertical tab, form feed, CR, U+0085, and
+/// U+00A0. A line break is not one of these. Quoted text is not trimmed.
 bool _horizontalSpace(int unit) =>
     unit == 0x09 ||
     unit == 0x0b ||
     unit == 0x0c ||
     unit == 0x0d ||
-    unit == 0x20;
+    unit == 0x20 ||
+    unit == 0x85 ||
+    unit == 0xa0;
 
 ({String name, int valueAt})? _keyAndSeparator(String source, int index) {
   final start = index;

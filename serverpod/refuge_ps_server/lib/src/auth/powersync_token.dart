@@ -129,6 +129,10 @@ bool _validHmacKey(String keyB64Url) {
   }
 }
 
+/// [keyB64Url] is the JWK `k` value. `infra/powersync/service.yaml` passes
+/// `PS_JWK_K` through as that field. PowerSync service 1.31.1 imports it
+/// with `jose.importJWK`, which verifies a token for both the unpadded form
+/// and the same value with `=` padding. Both decode to one key here.
 List<int> _hmacKey(String keyB64Url) {
   final key = base64Url.decode(base64Url.normalize(keyB64Url));
   if (key.length < 32) throw const FormatException('PS_JWK_K');
