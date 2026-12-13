@@ -47,8 +47,8 @@ abstract interface class CrudSql {
     Map<String, Object?> parameters,
   );
 
-  /// Runs [action] in one database transaction. A throw rolls it back.
-  Future<T> transaction<T>(Future<T> Function() action);
+  /// Runs [action] on one transaction-scoped executor. A throw rolls it back.
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action);
 }
 
 /// [CrudSql] backed by the Serverpod session database.
@@ -57,7 +57,36 @@ final class SessionCrudSql implements CrudSql {
   SessionCrudSql(this._session);
 
   final Session _session;
-  Transaction? _transaction;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) =>
+      _session.db.unsafeExecute(sql, parameters: _parameters(parameters));
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    final result = await _session.db.unsafeQuery(
+      sql,
+      parameters: _parameters(parameters),
+    );
+    return [for (final row in result) row.toList()];
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      _session.db.transaction(
+        (transaction) => action(_SessionTx(_session, transaction)),
+      );
+}
+
+/// Statements bound to one Serverpod transaction.
+final class _SessionTx implements CrudSql {
+  _SessionTx(this._session, this._transaction);
+
+  final Session _session;
+  final Transaction _transaction;
 
   @override
   Future<int> execute(String sql, Map<String, Object?> parameters) =>
@@ -81,16 +110,8 @@ final class SessionCrudSql implements CrudSql {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function() action) =>
-      _session.db.transaction((transaction) async {
-        final previous = _transaction;
-        _transaction = transaction;
-        try {
-          return await action();
-        } finally {
-          _transaction = previous;
-        }
-      });
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
 }
 
 QueryParameters? _parameters(Map<String, Object?> parameters) =>
@@ -176,11 +197,10 @@ final class PostgresCrudSql implements CrudSql {
   PostgresCrudSql(this._pool);
 
   final pg.Pool<void> _pool;
-  pg.Session? _transaction;
 
   @override
   Future<int> execute(String sql, Map<String, Object?> parameters) async {
-    final result = await _run(sql, parameters);
+    final result = await _run(_pool, sql, parameters);
     return result.affectedRows;
   }
 
@@ -189,41 +209,59 @@ final class PostgresCrudSql implements CrudSql {
     String sql,
     Map<String, Object?> parameters,
   ) async {
-    final result = await _run(sql, parameters);
+    final result = await _run(_pool, sql, parameters);
     return [for (final row in result) row.toList()];
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function() action) => _pool.runTx((
-    transaction,
-  ) async {
-    final previous = _transaction;
-    _transaction = transaction;
-    try {
-      return await action();
-    } finally {
-      _transaction = previous;
-    }
-  });
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      _pool.runTx((session) => action(_PostgresTx(session)));
+}
 
-  Future<pg.Result> _run(String sql, Map<String, Object?> parameters) async {
-    final statement = parameters.isEmpty ? sql : pg.Sql.named(sql);
-    final values = parameters.isEmpty ? null : parameters;
-    final session = _transaction;
-    try {
-      if (session == null) {
-        return await _pool.execute(statement, parameters: values);
-      }
-      return await session.execute(statement, parameters: values);
-    } on pg.ServerException catch (error) {
-      if (error.code == '23503') {
-        throw DatabaseForeignKeyViolationException(
-          error.message,
-          code: error.code,
-        );
-      }
-      rethrow;
+/// Statements bound to one pooled transaction.
+final class _PostgresTx implements CrudSql {
+  _PostgresTx(this._session);
+
+  final pg.Session _session;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    final result = await _run(_session, sql, parameters);
+    return result.affectedRows;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    final result = await _run(_session, sql, parameters);
+    return [for (final row in result) row.toList()];
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
+}
+
+Future<pg.Result> _run(
+  pg.Session executor,
+  String sql,
+  Map<String, Object?> parameters,
+) async {
+  try {
+    return await executor.execute(
+      parameters.isEmpty ? sql : pg.Sql.named(sql),
+      parameters: parameters.isEmpty ? null : parameters,
+    );
+  } on pg.ServerException catch (error) {
+    if (error.code == '23503') {
+      throw DatabaseForeignKeyViolationException(
+        error.message,
+        code: error.code,
+      );
     }
+    rethrow;
   }
 }
 
@@ -530,10 +568,10 @@ Future<CrudHttpResult> applyBatch({
   }
   try {
     await ensureSanctuaryTables(database);
-    final applied = await database.transaction(() async {
+    final applied = await database.transaction((tx) async {
       var total = 0;
       for (final operation in operations) {
-        final result = await _applyOp(database, operation, claims.subject);
+        final result = await _applyOp(tx, operation, claims.subject);
         if (result.status != 200) throw _BatchRejected(result);
         total += result.body['applied']! as int;
       }
@@ -639,10 +677,14 @@ Future<CrudHttpResult> _write(
   if (method == 'PUT' && !full && !state.exists) {
     throw ArgumentError('missing required fields for insert');
   }
-  final plan = (method == 'PATCH' || !full)
-      ? planPatch(table: table, id: id, subject: subject, values: values)
-      : planUpsert(table: table, id: id, subject: subject, values: values);
+  final upsert = method == 'PUT' && full;
+  final plan = upsert
+      ? planUpsert(table: table, id: id, subject: subject, values: values)
+      : planPatch(table: table, id: id, subject: subject, values: values);
   final affected = await database.execute(plan.sql, plan.parameters);
+  if (upsert && owner != null && affected == 0) {
+    throw const OwnershipException('row is owned by someone else');
+  }
   return CrudHttpResult(200, {'applied': affected == 0 ? 0 : 1});
 }
 

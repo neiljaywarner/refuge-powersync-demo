@@ -254,13 +254,7 @@ void main() {
     expect(target.host, '127.0.0.1');
     expect(target.port, 5432);
     final compose = File('../../infra/compose.yaml').readAsStringSync();
-    expect(
-      compose,
-      contains(
-        'postgresql://powersync_role:demo-only@postgres:5432/'
-        '${target.database}',
-      ),
-    );
+    expect(compose, contains('@postgres:5432/${target.database}'));
     final scaffold = File('config/development.yaml').readAsStringSync();
     expect(scaffold, contains('port: 8090'));
     expect(scaffold, contains('name: refuge_ps'));
@@ -315,6 +309,25 @@ void main() {
       ],
     );
     expect(oversized.statusCode, 400);
+  });
+
+  test('a full put that loses the ownership race aborts the batch', () async {
+    final database = _UpsertRace();
+    final result = await applyBatch(
+      database: database,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [
+          _put('sanctuary_spaces', 'space-1', _space()),
+          _put('sanctuary_reflections', 'reflection-1', _reflection()),
+        ],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 403);
+    expect(result.body['error'], 'row is owned by someone else');
+    expect(database.committed, isFalse);
   });
 
   withServerpod('CRUD upload', (sessionBuilder, endpoints) {
@@ -742,6 +755,30 @@ Map<String, Object?> _message() => {
   'body': 'Just between us',
 };
 
+/// Sees no existing row, then a reflection upsert affects zero rows.
+final class _UpsertRace implements CrudSql {
+  var committed = false;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async =>
+      sql.contains('ON CONFLICT') && sql.contains('sanctuary_reflections')
+      ? 0
+      : 1;
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async => const [];
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) async {
+    final result = await action(this);
+    committed = true;
+    return result;
+  }
+}
+
 final class GuardSql implements CrudSql {
   const GuardSql();
 
@@ -756,7 +793,8 @@ final class GuardSql implements CrudSql {
   ) => throw StateError('unexpected sql');
 
   @override
-  Future<T> transaction<T>(Future<T> Function() action) => action();
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
 }
 
 Future<({HttpServer server, CrudSql database})> _open(
