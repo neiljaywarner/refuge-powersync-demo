@@ -36,6 +36,41 @@ void main() {
       expect(note.authorName, 'Maya');
     });
 
+    test('deleteReflection drops completed child comment writes from crud', () {
+      final container = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+          demoClockProvider.overrideWithValue(clock),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(demoSessionProvider.notifier);
+      notifier.postReflection('Parent post');
+      final reflectionId = container
+          .read(demoSessionProvider)
+          .reflections
+          .single
+          .id;
+      notifier.addReply();
+      final commentId = container.read(demoSessionProvider).comments.single.id;
+      notifier.deleteReflection(reflectionId);
+      final session = container.read(demoSessionProvider);
+      expect(session.reflections, isEmpty);
+      expect(session.comments, isEmpty);
+      expect(
+        session.crud.where(
+          (e) => e.table == 'sanctuary_comments' && e.id == commentId,
+        ),
+        isEmpty,
+      );
+      final reflectionWrites = session.crud.where(
+        (e) => e.table == 'sanctuary_reflections' && e.id == reflectionId,
+      );
+      expect(reflectionWrites, hasLength(1));
+      expect(reflectionWrites.first.op, 'DELETE');
+      expect(session.crud, hasLength(1));
+    });
+
     test('sync reply skips pending parent for nesting', () async {
       final container = ProviderContainer(
         overrides: [

@@ -595,6 +595,11 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       id: id,
       config: config,
     );
+    final childCommentIds = {
+      for (final comment in state.comments)
+        if (comment.reflectionId == id) comment.id,
+    };
+    const commentsTable = 'sanctuary_comments';
     state = state.copyWith(
       reflections: [
         for (final existing in state.reflections)
@@ -606,7 +611,10 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       ],
       crud: [
         for (final entry in state.crud)
-          if (entry.id != id) entry,
+          if (entry.id != id &&
+              !(entry.table == commentsTable &&
+                  childCommentIds.contains(entry.id)))
+            entry,
         CrudEntry(op: delete.method, table: table, id: id),
       ],
     );
