@@ -37,10 +37,12 @@ Run it as a role that owns the tables and, when the `powersync` publication
 exists, owns that publication too. `ALTER PUBLICATION ... ADD TABLE` requires
 both. `refuge_app` cannot run the script. A fresh database can start from
 `infra/postgres/01-init.sql`. That initializer gives `powersync_role`
-ownership of `crud_upload_receipts`, because `refuge_app` owns the database
-and schema `public` and could otherwise drop the table. The server only
-checks that the sanctuary
-tables and `crud_upload_receipts` are readable. `refuge_app` may `SELECT`
+ownership of `crud_upload_receipts` and of schema `public`, because
+`refuge_app` owns the database and could otherwise drop the schema. The
+additive script gives `powersync_role` ownership of the receipts table when
+that role exists, and leaves schema `public` with its current owner. The
+server only checks that the sanctuary tables and `crud_upload_receipts` are
+readable. `refuge_app` may `SELECT`
 and `INSERT` receipts. `UPDATE`, `DELETE`, and `TRUNCATE` stay revoked.
 `sql/sanctuary_crud.sql` also grants `powersync_role` `SELECT` on the
 sanctuary tables and adds any missing `public` sanctuary table to the
