@@ -1,0 +1,99 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:refuge_ps_server/src/auth/firebase_id_token.dart';
+
+/// JSON body and status for `POST /api/auth/token`.
+class TokenHttpResult {
+  /// Creates a response. [body] never contains the Firebase ID token.
+  const TokenHttpResult(this.status, this.body);
+
+  /// HTTP status code.
+  final int status;
+
+  /// JSON object returned to the client.
+  final Map<String, Object?> body;
+}
+
+/// Signs an HS256 PowerSync JWT. [subject] is the Firebase uid.
+///
+/// The header `kid` is `demo` and `aud` is `powersync`. [keyB64Url] is the
+/// raw key material in `PS_JWK_K`, not a JSON web key document.
+String signPowerSyncJwt({
+  required String subject,
+  required String keyB64Url,
+  DateTime? now,
+  Duration ttl = const .new(hours: 1),
+}) {
+  final issued = (now ?? .now()).toUtc();
+  final header = _b64Json({'alg': 'HS256', 'typ': 'JWT', 'kid': 'demo'});
+  final payload = _b64Json({
+    'sub': subject,
+    'aud': 'powersync',
+    'iat': issued.millisecondsSinceEpoch ~/ 1000,
+    'exp': issued.add(ttl).millisecondsSinceEpoch ~/ 1000,
+  });
+  final signingInput = '$header.$payload';
+  final mac = Hmac(
+    sha256,
+    base64Url.decode(base64Url.normalize(keyB64Url)),
+  ).convert(utf8.encode(signingInput));
+  return '$signingInput.${_b64(mac.bytes)}';
+}
+
+/// Turns `{ "firebaseIdToken": "..." }` into `{ "token", "user": { "id" } }`.
+///
+/// Rejected tokens come back as 401. The Firebase token is not copied into
+/// the body and is not logged.
+TokenHttpResult issuePowerSyncToken({
+  required String rawBody,
+  required FirebaseIdTokenVerifier verifier,
+  required String jwtKeyB64Url,
+  DateTime? now,
+}) {
+  final decoded = _decode(rawBody);
+  if (decoded case {'firebaseIdToken': final String firebaseIdToken}) {
+    return _mint(firebaseIdToken, verifier, jwtKeyB64Url, now);
+  }
+  return const TokenHttpResult(400, {'error': 'firebaseIdToken is required'});
+}
+
+TokenHttpResult _mint(
+  String firebaseIdToken,
+  FirebaseIdTokenVerifier verifier,
+  String jwtKeyB64Url,
+  DateTime? now,
+) {
+  if (jwtKeyB64Url.isEmpty) {
+    return const TokenHttpResult(500, {'error': 'token mint unavailable'});
+  }
+  try {
+    final user = verifier.verify(firebaseIdToken);
+    return TokenHttpResult(200, {
+      'token': signPowerSyncJwt(
+        subject: user.uid,
+        keyB64Url: jwtKeyB64Url,
+        now: now,
+      ),
+      'user': {'id': user.uid},
+    });
+  } on FirebaseTokenException catch (error) {
+    return TokenHttpResult(401, {'error': error.message});
+  } on FormatException {
+    return const TokenHttpResult(500, {'error': 'token mint unavailable'});
+  }
+}
+
+Object? _decode(String rawBody) {
+  if (rawBody.isEmpty) return null;
+  try {
+    return jsonDecode(rawBody);
+  } on FormatException {
+    return null;
+  }
+}
+
+String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
+
+String _b64Json(Map<String, Object?> value) =>
+    _b64(utf8.encode(jsonEncode(value)));
