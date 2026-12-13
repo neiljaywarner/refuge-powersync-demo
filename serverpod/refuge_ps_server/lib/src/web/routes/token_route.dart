@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:refuge_ps_server/src/auth/firebase_id_token.dart';
 import 'package:refuge_ps_server/src/auth/powersync_token.dart';
@@ -7,18 +9,31 @@ import 'package:serverpod/serverpod.dart';
 /// Unauthenticated token bodies larger than this are rejected.
 const tokenRequestMaxBytes = 16 * 1024;
 
+/// A body that stops arriving is cut off after this, matching the gateway.
+const tokenBodyReadTimeout = Duration(seconds: 10);
+
 /// An unknown `kid` may reload certificates at most once per this interval.
 const unknownKidRefreshCooldown = Duration(seconds: 30);
 
 /// Exchanges a Firebase ID token for a PowerSync JWT.
 ///
 /// A body without a string `firebaseIdToken` is rejected before any
-/// certificate load. A successful document is cached until
-/// [SecureTokenCertificates.expiresAt]. Concurrent exchanges share one
-/// in-flight load. An unknown `kid` reloads at most once per
-/// [unknownKidRefreshCooldown], measured after a successful reload. A
-/// request that arrives during the reload waits for it. A request that
-/// captured an older set retries the published set before the cooldown.
+/// certificate load. A blank project id or a signing key shorter than 32
+/// decoded bytes is unavailable before that load, so other routes stay up.
+/// A body that stops arriving is cut off after [bodyTimeout].
+///
+/// A document is cached only while [SecureTokenCertificates.expiresAt] is
+/// still ahead of the clock. The request that fetched a `max-age=0`
+/// document may use it once. Later requests do not see it. A waiter that
+/// receives a document whose freshness already ended starts one reload.
+/// That reload's waiter gets 503 when the result is stale and no fresh
+/// cache remains. The fast path returns a fresh cache when no load is in
+/// flight.
+///
+/// Concurrent exchanges share one in-flight load. An unknown `kid` reloads
+/// at most once per [unknownKidRefreshCooldown], measured after a successful
+/// reload. A request that arrives during the reload waits for it. A request
+/// that captured an older set retries the published set before the cooldown.
 /// A failed reload does not start the cooldown. A failed optional refresh
 /// falls back to a cache that is still fresh and verifies the waiting token.
 /// A successful refresh replaces that cache, so a removed key stays rejected.
@@ -30,6 +45,7 @@ class PowerSyncTokenExchange {
     required this.jwtKeyB64Url,
     required this.loadCertificates,
     DateTime Function()? clock,
+    this.bodyTimeout = tokenBodyReadTimeout,
   }) : _clock = clock ?? DateTime.now;
 
   /// `FIREBASE_PROJECT_ID`.
@@ -40,6 +56,9 @@ class PowerSyncTokenExchange {
 
   /// Supplies certificates. Production fetches Google's document.
   final Future<SecureTokenCertificates> Function() loadCertificates;
+
+  /// How long [exchangeBody] waits for the request body.
+  final Duration bodyTimeout;
 
   final DateTime Function() _clock;
   SecureTokenCertificates? _cached;
@@ -53,15 +72,61 @@ class PowerSyncTokenExchange {
   Future<TokenHttpResult> exchangeBody(Body body) async {
     final String rawBody;
     try {
-      rawBody = await utf8.decodeStream(
-        body.read(maxLength: tokenRequestMaxBytes),
-      );
+      rawBody = await _readBody(body);
     } on MaxBodySizeExceeded {
       return const TokenHttpResult(413, {'error': 'payload too large'});
+    } on TimeoutException {
+      return const TokenHttpResult(408, {'error': 'request body timeout'});
     } on FormatException {
       return const TokenHttpResult(400, {'error': 'request body is not utf-8'});
     }
     return exchange(rawBody);
+  }
+
+  /// Cancels the body subscription when [bodyTimeout] elapses.
+  ///
+  /// A known length over the cap fails before the bytes are pulled. The
+  /// listener is on the body's own stream, so cancellation reaches the
+  /// producer. The byte cap is applied here for the same reason.
+  Future<String> _readBody(Body body) {
+    final known = body.contentLength;
+    if (known != null && known > tokenRequestMaxBytes) {
+      body.consume();
+      throw MaxBodySizeExceeded(tokenRequestMaxBytes);
+    }
+    final bytes = BytesBuilder(copy: false);
+    final done = Completer<void>();
+    StreamSubscription<Uint8List>? subscription;
+    subscription = body.read().listen(
+      (chunk) {
+        if (bytes.length + chunk.length > tokenRequestMaxBytes) {
+          final active = subscription;
+          if (active != null) unawaited(active.cancel());
+          if (!done.isCompleted) {
+            done.completeError(MaxBodySizeExceeded(tokenRequestMaxBytes));
+          }
+          return;
+        }
+        bytes.add(chunk);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!done.isCompleted) done.completeError(error, stack);
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+      cancelOnError: true,
+    );
+    if (done.isCompleted) unawaited(subscription.cancel());
+    final reading = done.future.then((_) => utf8.decode(bytes.takeBytes()));
+    reading.ignore();
+    return reading.timeout(
+      bodyTimeout,
+      onTimeout: () {
+        unawaited(subscription?.cancel());
+        throw TimeoutException('request body timeout');
+      },
+    );
   }
 
   /// Returns the HTTP result. Does not log the body.
@@ -71,7 +136,7 @@ class PowerSyncTokenExchange {
         'error': 'firebaseIdToken is required',
       });
     }
-    if (projectId.trim().isEmpty) {
+    if (projectId.trim().isEmpty || !powerSyncSigningKeyAccepts(jwtKeyB64Url)) {
       return const TokenHttpResult(500, {'error': 'token mint unavailable'});
     }
     try {
@@ -84,7 +149,7 @@ class PowerSyncTokenExchange {
       if (pending != null) {
         try {
           final refreshed = await pending;
-          return _issue(rawBody, refreshed.byKid);
+          if (_isFresh(refreshed)) return _issue(rawBody, refreshed.byKid);
         } on CertificateFetchException {
           final cached = _fresh();
           if (cached == null) rethrow;
@@ -125,21 +190,30 @@ class PowerSyncTokenExchange {
     return !now.isBefore(at);
   }
 
-  Future<_Loaded> _load({required bool refresh}) async {
+  Future<_Loaded> _load({required bool refresh, bool bounded = false}) async {
     final pending = _loading;
     if (pending != null) {
+      final SecureTokenCertificates loaded;
       try {
-        return (certificates: await pending, fromFailedRefresh: false);
+        loaded = await pending;
       } on CertificateFetchException {
         final cached = _fresh();
         if (cached == null) rethrow;
         return (certificates: cached, fromFailedRefresh: true);
       }
+      if (_isFresh(loaded)) {
+        return (certificates: loaded, fromFailedRefresh: false);
+      }
+      // One reload. A waiter of that reload does not reuse a stale result.
+      if (!bounded) return _load(refresh: true, bounded: true);
+      final cached = _fresh();
+      if (cached == null) {
+        throw const CertificateFetchException('certificate fetch failed');
+      }
+      return (certificates: cached, fromFailedRefresh: true);
     }
     final cached = _cached;
-    if (!refresh &&
-        cached != null &&
-        _clock().toUtc().isBefore(cached.expiresAt)) {
+    if (!refresh && cached != null && _isFresh(cached)) {
       return (certificates: cached, fromFailedRefresh: false);
     }
     final loading = _fetch();
@@ -147,18 +221,21 @@ class PowerSyncTokenExchange {
     return (certificates: await loading, fromFailedRefresh: false);
   }
 
+  bool _isFresh(SecureTokenCertificates certs) =>
+      _clock().toUtc().isBefore(certs.expiresAt);
+
   SecureTokenCertificates? _fresh() {
     final cached = _cached;
-    if (cached == null || !_clock().toUtc().isBefore(cached.expiresAt)) {
-      return null;
-    }
+    if (cached == null || !_isFresh(cached)) return null;
     return cached;
   }
 
   Future<SecureTokenCertificates> _fetch() async {
     try {
       final loaded = await Future.sync(loadCertificates);
-      _cached = loaded;
+      // The fetching request may use a max-age=0 result. Later requests
+      // must not see it.
+      if (_isFresh(loaded)) _cached = loaded;
       return loaded;
     } finally {
       _loading = null;

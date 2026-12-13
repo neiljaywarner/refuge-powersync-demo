@@ -241,19 +241,12 @@ class _CertificateRead {
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
+    // abort is a no-op once the response headers have arrived. The body
+    // subscription cancel closes the incomplete response on this request.
+    // The shared client's idle timeout stays unchanged.
     _request?.abort(_cancelledFetch);
     final body = _body;
-    if (body == null) return;
-    // Cancelling the body leaves a persistent connection until the client
-    // idle timeout. A zero timeout drops that socket and leaves the client
-    // open for a later request.
-    final idle = _http.idleTimeout;
-    _http.idleTimeout = .zero;
-    unawaited(
-      body.cancel().whenComplete(() {
-        _http.idleTimeout = idle;
-      }),
-    );
+    if (body != null) unawaited(body.cancel());
   }
 }
 
@@ -292,10 +285,20 @@ int? _maxAgeSeconds(List<String> fields) {
       final directive = part.trim().toLowerCase();
       const name = 'max-age=';
       if (!directive.startsWith(name)) continue;
-      seconds = int.tryParse(directive.substring(name.length).trim());
+      seconds = _maxAgeArgument(directive.substring(name.length).trim());
     }
   }
   return seconds;
+}
+
+/// `max-age=5` and `max-age="5"` are the same decimal.
+int? _maxAgeArgument(String raw) {
+  final quoted =
+      raw.length >= 2 &&
+      ((raw.startsWith('"') && raw.endsWith('"')) ||
+          (raw.startsWith("'") && raw.endsWith("'")));
+  final text = quoted ? raw.substring(1, raw.length - 1).trim() : raw;
+  return int.tryParse(text);
 }
 
 HttpClient _ipv4Client({

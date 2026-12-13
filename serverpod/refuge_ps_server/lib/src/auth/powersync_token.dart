@@ -19,10 +19,16 @@ class TokenHttpResult {
 ///
 /// The header `kid` is `demo` and `aud` is `powersync`. [keyB64Url] is the
 /// raw key material in `PS_JWK_K`, not a JSON web key document. HS256
-/// requires at least 32 decoded bytes. Persona handles such as `maya` are
-/// demo session ids. `direct_messages` is created empty, and this mint does
-/// not map a handle onto a uid. Sync compares stored sender and recipient
-/// ids with `auth.user_id()`, which is this subject.
+/// requires at least 32 decoded bytes.
+///
+/// This route accepts a Firebase ID token only. The gateway password login
+/// stays on the gateway until a later removal (ADR 0006) and signs
+/// `app_users.id`. Those rows are seeded as `maya`, `alex`, and `jordan`
+/// (`infra/postgres/01-init.sql`). Serverpod does not grow a password
+/// store, and this repository does not provision a Firebase uid equal to
+/// those handles. This mint copies the Firebase `sub`. It does not map a
+/// handle onto a uid. Sync compares stored sender and recipient ids with
+/// `auth.user_id()`, which is this subject.
 String signPowerSyncJwt({
   required String subject,
   required String keyB64Url,
@@ -81,7 +87,8 @@ TokenHttpResult _mint(
   }
   try {
     final user = verifier.verify(firebaseIdToken);
-    // Subject is the Firebase uid. Handles such as `maya` are not migrated.
+    // Firebase is this endpoint's only issuer. Seeded handles stay on the
+    // gateway password login, which this route does not accept.
     return TokenHttpResult(200, {
       'token': signPowerSyncJwt(
         subject: user.uid,
@@ -107,6 +114,9 @@ Object? _decode(String rawBody) {
 }
 
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
+
+/// True when [keyB64Url] decodes to at least 32 bytes.
+bool powerSyncSigningKeyAccepts(String keyB64Url) => _validHmacKey(keyB64Url);
 
 /// HS256 key material. Fewer than 32 bytes, or undecodable text, is invalid.
 bool _validHmacKey(String keyB64Url) {

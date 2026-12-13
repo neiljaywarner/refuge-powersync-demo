@@ -163,16 +163,24 @@ Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
     final body = trimmed.startsWith('export ')
         ? trimmed.substring(7).trim()
         : trimmed;
-    final separator = body.indexOf('=');
+    final separator = _assignment(body);
     if (separator <= 0) continue;
     final name = body.substring(0, separator).trim();
     final parsed = _dotenvValue(body.substring(separator + 1));
-    final resolved = _interpolate(
-      parsed.text,
-      interpolate: parsed.interpolate,
-      environment: environment,
-      file: defined,
-    );
+    final String resolved;
+    try {
+      resolved = _interpolate(
+        parsed.text,
+        interpolate: parsed.interpolate,
+        environment: environment,
+        file: defined,
+      );
+    } on _RequiredUnset {
+      // ${VAR:?message} is unset or empty, or ${VAR?message} is unset.
+      // The message is not a value. Leave the name unset so startup
+      // continues and the token route reports the mint unavailable.
+      continue;
+    }
     defined[name] = resolved;
     if (name == 'FIREBASE_PROJECT_ID' || name == 'PS_JWK_K') {
       values[name] = resolved;
@@ -219,7 +227,26 @@ Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
   return (text: text, interpolate: true);
 }
 
+/// First `=` or `:`. Later delimiters stay in the value.
+int _assignment(String body) {
+  final equals = body.indexOf('=');
+  final colon = body.indexOf(':');
+  if (equals < 0 || (colon >= 0 && colon < equals)) return colon;
+  return equals;
+}
+
+/// A required Compose variable was unset, or `:?` saw an empty value.
+class _RequiredUnset implements Exception {
+  const _RequiredUnset();
+}
+
 /// Compose substitution. A process value wins over an earlier file value.
+///
+/// `${VAR:-default}` and `${VAR-default}` supply a default. `${VAR:+alt}`
+/// and `${VAR+alt}` supply an alternative. `${VAR:?message}` fails when
+/// the variable is unset or empty. `${VAR?message}` fails only when it is
+/// unset, so an empty value stays empty. The message is an error string,
+/// not a default. `$$` is a literal `$`.
 String _interpolate(
   String value, {
   required bool interpolate,
@@ -285,12 +312,15 @@ String _composeExpr(
     return _lookupVar(expr, environment, file) ?? '';
   }
   final current = _lookupVar(name, environment, file);
-  final rest = _interpolate(
-    expr.substring(op.index + op.op.length),
-    interpolate: true,
-    environment: environment,
-    file: file,
-  );
+  final required = op.op == ':?' || op.op == '?';
+  final rest = required
+      ? ''
+      : _interpolate(
+          expr.substring(op.index + op.op.length),
+          interpolate: true,
+          environment: environment,
+          file: file,
+        );
   final set = current != null;
   final blank = !set || current.isEmpty;
   return switch (op.op) {
@@ -298,6 +328,8 @@ String _composeExpr(
     '-' => set ? current! : rest,
     ':+' => blank ? '' : rest,
     '+' => set ? rest : '',
+    ':?' => blank ? throw const _RequiredUnset() : current!,
+    '?' => set ? current! : throw const _RequiredUnset(),
     _ => current ?? '',
   };
 }
@@ -315,10 +347,14 @@ String _composeExpr(
       continue;
     }
     if (depth != 0) continue;
-    if (expr.startsWith(':-', i) || expr.startsWith(':+', i)) {
+    if (expr.startsWith(':-', i) ||
+        expr.startsWith(':+', i) ||
+        expr.startsWith(':?', i)) {
       return (index: i, op: expr.substring(i, i + 2));
     }
-    if (expr[i] == '-' || expr[i] == '+') return (index: i, op: expr[i]);
+    if (expr[i] == '-' || expr[i] == '+' || expr[i] == '?') {
+      return (index: i, op: expr[i]);
+    }
   }
   return null;
 }
