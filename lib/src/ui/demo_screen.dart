@@ -171,7 +171,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
               metrics.gapBox,
               const SanctuarySpaceHeader(
                 title: 'Notes',
-                subtitle: 'Reflections stay on this device until the gateway accepts them.',
+                subtitle:
+                    'Reflections stay on this device until the gateway accepts them.',
               ),
               metrics.gapBox,
               if (session.reflections.isEmpty)
