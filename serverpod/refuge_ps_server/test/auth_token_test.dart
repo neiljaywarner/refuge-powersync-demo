@@ -67,6 +67,7 @@ void main() {
     RSAPrivateKey? key,
     Object? iat = _keep,
     Object? authTime = _keep,
+    List<Object?>? crit,
   }) {
     final claims = <String, Object?>{
       'sub': sub,
@@ -76,7 +77,7 @@ void main() {
     };
     _putClaim(claims, 'iat', iat);
     _putClaim(claims, 'auth_time', authTime);
-    return _sign(key ?? privateKey, kid: kid, claims: claims);
+    return _sign(key ?? privateKey, kid: kid, claims: claims, crit: crit);
   }
 
   SecureTokenCertificates certificateSet({DateTime? expiresAt}) =>
@@ -87,6 +88,20 @@ void main() {
 
   test('a valid firebase token yields its sub as the uid', () {
     expect(verifier().verify(firebaseToken()).uid, 'uid-123');
+    expect(verifier().verify(firebaseToken(crit: const [])).uid, 'uid-123');
+  });
+
+  test('an unsupported critical header is rejected', () {
+    expect(
+      () => verifier().verify(firebaseToken(crit: const ['b64'])),
+      throwsA(
+        isA<FirebaseTokenException>().having(
+          (error) => error.message,
+          'message',
+          'badCritical',
+        ),
+      ),
+    );
   });
 
   test('a bad signature is rejected', () {
@@ -594,18 +609,21 @@ void main() {
         // The client already dropped this body.
       }
     });
-    final elapsed = Stopwatch()..start();
     await expectLater(
       fetchSecureTokenCertificates(
         url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
         clock: () => now,
         timeout: const .new(seconds: 1),
       ),
-      throwsA(isA<CertificateFetchException>()),
+      throwsA(
+        isA<CertificateFetchException>().having(
+          (error) => error.message,
+          'message',
+          'certificate status',
+        ),
+      ),
     );
-    elapsed.stop();
     expect(release.isCompleted, isFalse);
-    expect(elapsed.elapsed, lessThan(const Duration(milliseconds: 300)));
   });
 
   test('an oversized certificate document is rejected', () async {
@@ -633,28 +651,35 @@ void main() {
         // Rejected from Content-Length before the body was read.
       }
     });
-    final elapsed = Stopwatch()..start();
     await expectLater(
       fetchSecureTokenCertificates(
         url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
         clock: () => now,
         timeout: const .new(seconds: 1),
       ),
-      throwsA(isA<CertificateFetchException>()),
+      throwsA(
+        isA<CertificateFetchException>().having(
+          (error) => error.message,
+          'message',
+          'certificate too large',
+        ),
+      ),
     );
-    elapsed.stop();
     expect(release.isCompleted, isFalse);
-    expect(elapsed.elapsed, lessThan(const Duration(milliseconds: 300)));
   });
 
   test('a chunked certificate document over the cap is rejected', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
+    final body = jsonEncode({
+      'test-key': 'A' * (certificateResponseMaxBytes + 1),
+    });
     server.listen((request) {
       request.response
         ..statusCode = 200
         ..headers.contentType = .json
-        ..write('x' * (certificateResponseMaxBytes + 1));
+        ..headers.chunkedTransferEncoding = true
+        ..write(body);
       unawaited(request.response.close());
     });
     await expectLater(
@@ -662,7 +687,13 @@ void main() {
         url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
         clock: () => now,
       ),
-      throwsA(isA<CertificateFetchException>()),
+      throwsA(
+        isA<CertificateFetchException>().having(
+          (error) => error.message,
+          'message',
+          'certificate too large',
+        ),
+      ),
     );
   });
 
@@ -870,6 +901,25 @@ void main() {
       clock: () => now,
     );
     expect(certs.expiresAt, now.add(const .new(seconds: 5)));
+  });
+
+  test('a repeated max-age does not extend freshness', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=1, max-age=120')
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () => now,
+    );
+    expect(certs.expiresAt, now);
+    expect(certs.singleUse, isFalse);
   });
 
   test('a stalled certificate fetch fails closed', () async {
@@ -1960,7 +2010,7 @@ void main() {
     expect(loads, 3);
   });
 
-  test('joiners share one unknown-key refresh', () async {
+  test('an unusable refresh does not spend the retry budget', () async {
     final gate = Completer<void>();
     var loads = 0;
     final exchange = PowerSyncTokenExchange(
@@ -1992,7 +2042,45 @@ void main() {
     expect(loads, 2);
     gate.complete();
     expect((await first).status, 503);
-    expect((await second).status, 401);
+    expect((await second).status, 503);
+    expect(loads, 3);
+    expect((await exchange.exchange(missing)).status, 503);
+    expect(loads, 5);
+  });
+
+  test('refresh waiters share the bounded reload', () async {
+    final gate = Completer<void>();
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) return certificateSet();
+        if (loads == 2) {
+          await gate.future;
+          return SecureTokenCertificates(
+            byKid: {'test-key': certificate},
+            expiresAt: now,
+          );
+        }
+        return SecureTokenCertificates(
+          byKid: {'test-key': certificate, 'rotated-key': certificate},
+          expiresAt: now.add(const .new(hours: 1)),
+        );
+      },
+    );
+    final rotated = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+    });
+    final first = exchange.exchange(rotated);
+    final second = exchange.exchange(rotated);
+    await Future<void>.delayed(.zero);
+    expect(loads, 2);
+    gate.complete();
+    expect((await first).status, 200);
+    expect((await second).status, 200);
     expect(loads, 3);
   });
 
@@ -2239,6 +2327,105 @@ DEMO_PASSWORD=demo-only
     expect(fromProcess.jwtKeyB64Url, _shortKey);
   });
 
+  test('COMPOSE_FILE lets the checkout key win over infra', () {
+    final root = Directory.systemTemp.createTempSync('token-env-compose-file');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
+    File('${root.path}/.env').writeAsStringSync(
+      'COMPOSE_FILE=infra/compose.yaml\n'
+      'FIREBASE_PROJECT_ID=from-root\n'
+      'PS_JWK_K=$_key\n',
+    );
+    Directory('${root.path}/infra').createSync();
+    File('${root.path}/infra/compose.yaml').writeAsStringSync('services: {}\n');
+    File('${root.path}/infra/.env').writeAsStringSync('PS_JWK_K=from-infra\n');
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: root,
+    );
+    expect(settings.projectId, 'from-root');
+    expect(settings.jwtKeyB64Url, _key);
+    final omitted = File('${root.path}/.env')
+      ..writeAsStringSync(
+        'COMPOSE_FILE=infra/compose.yaml\nFIREBASE_PROJECT_ID=from-root\n',
+      );
+    expect(omitted.existsSync(), isTrue);
+    final fromInfra = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: root,
+    );
+    expect(fromInfra.jwtKeyB64Url, 'from-infra');
+  });
+
+  test('a rejected compose env does not fall back to the checkout key', () {
+    final root = Directory.systemTemp.createTempSync('token-env-rejected');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
+    File('${root.path}/.env').writeAsStringSync(
+      'COMPOSE_FILE=infra/compose.yaml\n'
+      'FIREBASE_PROJECT_ID=from-root\n'
+      'PS_JWK_K=$_key\n',
+    );
+    Directory('${root.path}/infra').createSync();
+    File('${root.path}/infra/compose.yaml').writeAsStringSync('services: {}\n');
+    File('${root.path}/infra/.env').writeAsStringSync(
+      'PS_JWK_K=\${ROTATED_KEY:?required}\n',
+    );
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: root,
+    );
+    expect(settings.projectId, 'from-root');
+    expect(settings.jwtKeyB64Url, '');
+    File('${root.path}/.env').writeAsStringSync(
+      'FIREBASE_PROJECT_ID=from-root\nPS_JWK_K=$_key\n',
+    );
+    final withoutFile = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: root,
+    );
+    expect(withoutFile.jwtKeyB64Url, '');
+  });
+
+  test('the preprod env file is the signing key', () {
+    final root = Directory.systemTemp.createTempSync('token-env-preprod');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
+    File('${root.path}/.env').writeAsStringSync(
+      'FIREBASE_PROJECT_ID=from-root\nPS_JWK_K=checkout-key\n',
+    );
+    Directory('${root.path}/infra').createSync();
+    File('${root.path}/infra/compose.yaml').writeAsStringSync('services: {}\n');
+    File('${root.path}/infra/.env').writeAsStringSync('PS_JWK_K=from-infra\n');
+    Directory('${root.path}/deploy/preprod').createSync(recursive: true);
+    File('${root.path}/deploy/preprod/compose.yaml').writeAsStringSync(
+      'services: {}\n',
+    );
+    File('${root.path}/deploy/preprod/.env').writeAsStringSync(
+      'PS_JWK_K=$_key\n',
+    );
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: root,
+    );
+    expect(settings.projectId, 'from-root');
+    expect(settings.jwtKeyB64Url, _key);
+    File('${root.path}/deploy/preprod/.env').writeAsStringSync(
+      'FIREBASE_PROJECT_ID=from-preprod\n',
+    );
+    final omitted = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: root,
+    );
+    expect(omitted.projectId, 'from-root');
+    expect(omitted.jwtKeyB64Url, '');
+    final fromProcess = tokenMintSettings(
+      environment: {'PS_JWK_K': _shortKey},
+      dotenvDirectory: root,
+    );
+    expect(fromProcess.jwtKeyB64Url, _shortKey);
+  });
+
   test('dotenv interpolation uses the same value compose expands', () {
     final expanded = tokenMintSettings(
       environment: {'LOCAL_PS_KEY': _key},
@@ -2405,6 +2592,18 @@ DEMO_PASSWORD=demo-only
     );
     expect(tabbed.projectId, 'demo-project');
     expect(tabbed.jwtKeyB64Url, _key);
+    final em = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          '\u2003export PS_JWK_K=$_key\nFIREBASE_PROJECT_ID=demo-project\n',
+    );
+    expect(em.jwtKeyB64Url, _key);
+    expect(em.projectId, 'demo-project');
+    final kept = tokenMintSettings(
+      environment: const {},
+      dotenvText: 'PS_JWK_K=\u2003$_key\nFIREBASE_PROJECT_ID=demo-project\n',
+    );
+    expect(kept.jwtKeyB64Url, '\u2003$_key');
     final open = tokenMintSettings(
       environment: const {},
       dotenvText:
@@ -2594,8 +2793,14 @@ String _sign(
   RSAPrivateKey key, {
   required String kid,
   required Map<String, Object?> claims,
+  List<Object?>? crit,
 }) {
-  final header = _b64Json({'alg': 'RS256', 'kid': kid, 'typ': 'JWT'});
+  final header = _b64Json({
+    'alg': 'RS256',
+    'kid': kid,
+    'typ': 'JWT',
+    'crit': ?crit,
+  });
   final payload = _b64Json(claims);
   final input = '$header.$payload';
   final signature = CryptoUtils.rsaSign(

@@ -106,6 +106,10 @@ class FirebaseIdTokenVerifier {
     if (header['alg'] != 'RS256') {
       throw const FirebaseTokenException('badAlgorithm');
     }
+    final crit = header['crit'];
+    if (crit != null && (crit is! List || crit.isNotEmpty)) {
+      throw const FirebaseTokenException('badCritical');
+    }
     final kid = header['kid'];
     final pem = kid is String ? certificates[kid] : null;
     if (pem == null) throw const FirebaseTokenException('unknownKey');
@@ -236,21 +240,25 @@ class _CertificateRead {
     }
     if (response.statusCode != 200) {
       _drop(response);
-      throw _cancelledFetch;
+      throw _statusFetch;
     }
     if (response.contentLength > certificateResponseMaxBytes) {
       _drop(response);
-      throw _cancelledFetch;
+      throw _sizeFetch;
     }
     final receivedAt = _clock().toUtc();
     final delay = receivedAt.difference(requestedAt);
-    final expiresAt = receivedAt.add(
-      _certificateTtl(
-        response,
-        receivedAt,
-        delay.isNegative ? .zero : delay,
-      ),
-    );
+    final fields = response.headers[HttpHeaders.cacheControlHeader] ?? const [];
+    final repeated = _repeatedMaxAge(fields);
+    final expiresAt = repeated
+        ? receivedAt
+        : receivedAt.add(
+            _certificateTtl(
+              response,
+              receivedAt,
+              delay.isNegative ? .zero : delay,
+            ),
+          );
     final bytes = BytesBuilder(copy: false);
     final done = Completer<void>();
     late final StreamSubscription<List<int>> subscription;
@@ -258,7 +266,7 @@ class _CertificateRead {
       (chunk) {
         if (bytes.length + chunk.length > certificateResponseMaxBytes) {
           unawaited(subscription.cancel());
-          if (!done.isCompleted) done.completeError(_cancelledFetch);
+          if (!done.isCompleted) done.completeError(_sizeFetch);
           return;
         }
         bytes.add(chunk);
@@ -274,13 +282,12 @@ class _CertificateRead {
       _body = null;
     }
     if (_cancelled) throw _cancelledFetch;
-    final fields = response.headers[HttpHeaders.cacheControlHeader] ?? const [];
     return SecureTokenCertificates(
       byKid: _certificateMap(
         _decodeCertificates(utf8.decode(bytes.takeBytes())),
       ),
       expiresAt: expiresAt,
-      singleUse: _explicitZeroMaxAge(fields),
+      singleUse: !repeated && _explicitZeroMaxAge(fields),
     );
   }
 
@@ -304,6 +311,10 @@ class _CertificateRead {
 const CertificateFetchException _cancelledFetch = .new(
   'certificate fetch failed',
 );
+
+const CertificateFetchException _statusFetch = .new('certificate status');
+
+const CertificateFetchException _sizeFetch = .new('certificate too large');
 
 Duration _certificateTtl(
   HttpClientResponse response,
@@ -352,8 +363,10 @@ int _responseAge(HttpClientResponse response) {
 
 /// Reads `max-age` by directive name from every Cache-Control field.
 ///
-/// `s-maxage` does not match. The last `max-age` wins. A missing directive
-/// returns null so the caller keeps the one-hour fallback.
+/// `s-maxage` does not match. One directive uses that value, and the last
+/// one wins when the caller asks for seconds. A repeated directive is
+/// stale instead, so a later value cannot extend the first. A missing
+/// directive returns null so the caller keeps the one-hour fallback.
 int? _maxAgeSeconds(List<String> fields) {
   int? seconds;
   for (final field in fields) {
@@ -369,6 +382,17 @@ int? _maxAgeSeconds(List<String> fields) {
 
 /// Explicit `max-age=0`, including a quoted zero. An absent directive is not.
 bool _explicitZeroMaxAge(List<String> fields) => _maxAgeSeconds(fields) == 0;
+
+/// More than one `max-age` is stale and is not a one-use document.
+bool _repeatedMaxAge(List<String> fields) {
+  var count = 0;
+  for (final field in fields) {
+    for (final part in field.split(',')) {
+      if (part.trim().toLowerCase().startsWith('max-age=')) count++;
+    }
+  }
+  return count > 1;
+}
 
 /// `max-age=5` and `max-age="5"` are the same decimal.
 int? _maxAgeArgument(String raw) {

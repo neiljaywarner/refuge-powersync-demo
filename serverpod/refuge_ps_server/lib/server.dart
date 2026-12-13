@@ -74,14 +74,23 @@ void registerPowerSyncTokenRoute(
 
 /// Firebase project id and the PowerSync HMAC key.
 ///
-/// A non-empty process value wins. `.env` is read only for a setting that is
-/// still empty. That process value is the one a launcher should pass to
-/// Serverpod and to Compose, so the two processes cannot pick different
-/// files. When it is empty, `PS_JWK_K` comes from `infra/.env` if
-/// `infra/compose.yaml` is present, because that is the file Compose
-/// interpolates. `FIREBASE_PROJECT_ID` still comes from the closest `.env`
-/// beside `.env.example`. An unreadable file leaves that setting empty.
-/// `serverpod start` does not load the file itself. The key is not logged.
+/// A non-empty process value wins. That is the value a launcher passes to
+/// Serverpod and to Compose. `serverpod start` does not load a file itself.
+///
+/// With the process value empty, `PS_JWK_K` follows the Compose invocation
+/// measured with fixture keys. `deploy/preprod/.env` is the runbook
+/// `--env-file`: it supplies the key for both PowerSync and the gateway, and
+/// it does not fall back to the checkout. Serverpod is not a service in that
+/// file. When the file is present the mint uses it, so the JWT matches
+/// PowerSync. There is no second launcher.
+///
+/// Otherwise a checkout `COMPOSE_FILE` matches `docker compose` with no
+/// `-f`: the checkout key wins over the compose-project `.env`, and a
+/// rejected project key stays unavailable. With no `COMPOSE_FILE`,
+/// `infra/.env` matches `docker compose -f infra/compose.yaml`. A rejected
+/// key there does not fall back either. `FIREBASE_PROJECT_ID` still comes
+/// from the closest `.env` beside `.env.example`. An unreadable file leaves
+/// that setting empty. The key is not logged.
 ({String projectId, String jwtKeyB64Url}) tokenMintSettings({
   Map<String, String>? environment,
   Map<String, String>? dotenv,
@@ -127,7 +136,7 @@ Map<String, String> _tokenFile(
   Directory? start,
 }) {
   if (dotenv != null) return dotenv;
-  if (dotenvText != null) return _tokenEnv(dotenvText, environment);
+  if (dotenvText != null) return _tokenEnv(dotenvText, environment).settings;
   if (readDotenv != null) {
     try {
       return readDotenv();
@@ -139,14 +148,83 @@ Map<String, String> _tokenFile(
 }
 
 /// The closest `.env` beside `.env.example` wins over a higher one. An
-/// unmarked package file does not. `infra/.env` supplies `PS_JWK_K` when
-/// Compose's project file is present.
+/// unmarked package file does not. `PS_JWK_K` then follows the Compose
+/// source selected for that directory.
 Map<String, String> _outerTokenEnv(
   Map<String, String> environment, {
   Directory? start,
 }) {
   final origin = start ?? Directory.current;
-  var dir = origin;
+  final checkoutFile = _checkoutEnv(origin);
+  final checkout = _readDotenv(checkoutFile, environment);
+  final preprodFile = _namedEnv(origin, 'deploy/preprod');
+  final preprod = preprodFile == null
+      ? null
+      : _readDotenv(preprodFile, environment);
+  final declared = _declaredComposeFile(
+    origin,
+    checkoutFile,
+    checkout,
+    environment,
+  );
+  final projectFile = declared == null
+      ? _namedEnv(origin, 'infra')
+      : _siblingEnv(declared);
+  final project = _readDotenv(projectFile, environment);
+  final projectId = _firstText([
+    checkout.setting('FIREBASE_PROJECT_ID'),
+    preprod?.setting('FIREBASE_PROJECT_ID') ?? '',
+    project.setting('FIREBASE_PROJECT_ID'),
+  ]);
+  final jwtKey = _composeSigningKey(
+    explicit: preprod,
+    checkout: checkout,
+    composeFileSet: declared != null,
+    project: project,
+    infraSelected: declared == null && projectFile != null,
+  );
+  return {
+    if (projectId.isNotEmpty) 'FIREBASE_PROJECT_ID': projectId,
+    if (jwtKey.isNotEmpty) 'PS_JWK_K': jwtKey,
+  };
+}
+
+/// Absent is empty. Rejected is empty and blocks every later file.
+String _composeSigningKey({
+  required _Dotenv? explicit,
+  required _Dotenv checkout,
+  required bool composeFileSet,
+  required _Dotenv project,
+  required bool infraSelected,
+}) {
+  if (explicit != null) {
+    if (explicit.rejects('PS_JWK_K')) return '';
+    return explicit.setting('PS_JWK_K');
+  }
+  if (composeFileSet) {
+    if (project.rejects('PS_JWK_K')) return '';
+    final preferred = checkout.setting('PS_JWK_K');
+    if (preferred.isNotEmpty) return preferred;
+    return project.setting('PS_JWK_K');
+  }
+  if (infraSelected) {
+    if (project.rejects('PS_JWK_K')) return '';
+    final preferred = project.setting('PS_JWK_K');
+    if (preferred.isNotEmpty) return preferred;
+    return checkout.setting('PS_JWK_K');
+  }
+  return checkout.setting('PS_JWK_K');
+}
+
+String _firstText(List<String> values) {
+  for (final value in values) {
+    if (value.isNotEmpty) return value;
+  }
+  return '';
+}
+
+File? _checkoutEnv(Directory start) {
+  var dir = start;
   File? nearest;
   File? marked;
   for (var depth = 0; depth < 5; depth++) {
@@ -161,32 +239,15 @@ Map<String, String> _outerTokenEnv(
     if (parent.path == dir.path) break;
     dir = parent;
   }
-  final checkout = _readTokenFile(marked ?? nearest, environment);
-  final compose = _readTokenFile(_composeProjectEnv(origin), environment);
-  final projectId = _firstValue(checkout, compose, 'FIREBASE_PROJECT_ID');
-  final jwtKey = _firstValue(compose, checkout, 'PS_JWK_K');
-  return {
-    if (projectId.isNotEmpty) 'FIREBASE_PROJECT_ID': projectId,
-    if (jwtKey.isNotEmpty) 'PS_JWK_K': jwtKey,
-  };
+  return marked ?? nearest;
 }
 
-String _firstValue(
-  Map<String, String> primary,
-  Map<String, String> fallback,
-  String name,
-) {
-  final preferred = primary[name] ?? '';
-  if (preferred.isNotEmpty) return preferred;
-  return fallback[name] ?? '';
-}
-
-/// `infra/.env` next to `infra/compose.yaml`, walking up from [start].
-File? _composeProjectEnv(Directory start) {
+/// `deploy/preprod/.env` or `infra/.env` beside its compose file.
+File? _namedEnv(Directory start, String directory) {
   var dir = start;
   for (var depth = 0; depth < 5; depth++) {
-    final compose = File('${dir.path}/infra/compose.yaml');
-    final env = File('${dir.path}/infra/.env');
+    final compose = File('${dir.path}/$directory/compose.yaml');
+    final env = File('${dir.path}/$directory/.env');
     if (compose.existsSync() && env.existsSync()) return env;
     final parent = dir.parent;
     if (parent.path == dir.path) break;
@@ -195,15 +256,38 @@ File? _composeProjectEnv(Directory start) {
   return null;
 }
 
-Map<String, String> _readTokenFile(
-  File? file,
+File? _siblingEnv(File composeFile) {
+  final env = File('${composeFile.parent.path}/.env');
+  if (env.existsSync()) return env;
+  return null;
+}
+
+/// Process `COMPOSE_FILE`, else the checkout file. The first path wins.
+File? _declaredComposeFile(
+  Directory origin,
+  File? checkoutFile,
+  _Dotenv checkout,
   Map<String, String> environment,
 ) {
-  if (file == null) return const {};
+  final fromProcess = environment['COMPOSE_FILE'] ?? '';
+  if (fromProcess.isNotEmpty) return _composePath(origin, fromProcess);
+  final fromFile = checkout.setting('COMPOSE_FILE');
+  if (fromFile.isEmpty || checkoutFile == null) return null;
+  return _composePath(checkoutFile.parent, fromFile);
+}
+
+File _composePath(Directory base, String raw) {
+  final first = raw.split(':').first.trim();
+  if (first.startsWith('/')) return File(first);
+  return File('${base.path}/$first');
+}
+
+_Dotenv _readDotenv(File? file, Map<String, String> environment) {
+  if (file == null) return _Dotenv.empty;
   try {
     return _tokenEnv(file.readAsStringSync(), environment);
   } on FileSystemException {
-    return const {};
+    return _Dotenv.empty;
   }
 }
 
@@ -213,9 +297,9 @@ Map<String, String> _readTokenFile(
 /// Compose and this reader then see the same key. A tab after `export` is
 /// the same prefix as a space. An unterminated quote does not throw and
 /// does not publish the following lines as other keys.
-Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
-  final values = <String, String>{};
+_Dotenv _tokenEnv(String raw, Map<String, String> environment) {
   final defined = <String, String>{};
+  final rejected = <String>{};
   final source = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   var index = 0;
   while (index < source.length) {
@@ -249,22 +333,39 @@ Map<String, String> _tokenEnv(String raw, Map<String, String> environment) {
       // name so a later reference does not keep the rejected value.
       // Startup continues and the token route reports the mint unavailable.
       defined.remove(separated.name);
-      values.remove(separated.name);
+      rejected.add(separated.name);
       continue;
     }
     defined[separated.name] = resolved;
-    if (separated.name == 'FIREBASE_PROJECT_ID' ||
-        separated.name == 'PS_JWK_K') {
-      values[separated.name] = resolved;
-    }
+    rejected.remove(separated.name);
   }
-  return values;
+  return _Dotenv(defined, rejected);
+}
+
+/// Every assigned name, plus names whose required expression failed.
+class _Dotenv {
+  const _Dotenv(this.defined, this.rejected);
+
+  static const empty = _Dotenv({}, {});
+
+  final Map<String, String> defined;
+  final Set<String> rejected;
+
+  String setting(String name) => defined[name] ?? '';
+
+  bool rejects(String name) => rejected.contains(name);
+
+  Map<String, String> get settings => {
+    if (setting('FIREBASE_PROJECT_ID').isNotEmpty)
+      'FIREBASE_PROJECT_ID': setting('FIREBASE_PROJECT_ID'),
+    if (setting('PS_JWK_K').isNotEmpty) 'PS_JWK_K': setting('PS_JWK_K'),
+  };
 }
 
 int _statementStart(String source, int index) {
   while (index < source.length) {
     final unit = source.codeUnitAt(index);
-    if (unit == 0x0a || _horizontalSpace(unit)) {
+    if (unit == 0x0a || _statementSpace(unit)) {
       index++;
       continue;
     }
@@ -299,6 +400,17 @@ bool _horizontalSpace(int unit) =>
     unit == 0x20 ||
     unit == 0x85 ||
     unit == 0xa0;
+
+/// Statement whitespace Compose skips before `export` or a name.
+///
+/// U+2003 is one of these. It is not removed from a value.
+bool _statementSpace(int unit) =>
+    _horizontalSpace(unit) ||
+    unit == 0x1680 ||
+    (unit >= 0x2000 && unit <= 0x200a) ||
+    unit == 0x202f ||
+    unit == 0x205f ||
+    unit == 0x3000;
 
 ({String name, int valueAt})? _keyAndSeparator(String source, int index) {
   final start = index;

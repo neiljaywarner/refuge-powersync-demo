@@ -39,12 +39,13 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 /// that read is not minted. The owner of an explicit `max-age=0` fetch is
 /// the exception and may still use that document once.
 ///
-/// Concurrent exchanges share one in-flight load. An unknown `kid` reloads
-/// at most once per [unknownKidRefreshCooldown]. That budget is stamped
-/// when the successful reload finishes, before its future completes, so a
-/// joiner cannot start another one. A request that arrives during the
-/// reload waits for it. A request that captured an older set retries the
-/// published set before the cooldown.
+/// Concurrent exchanges share one in-flight load, including its bounded
+/// reload. An unknown `kid` reloads at most once per
+/// [unknownKidRefreshCooldown]. That budget is stamped only after the
+/// reload is usable, before its future completes, so a joiner shares the
+/// result and an unusable reload can be retried. A request that arrives
+/// during the reload waits for it. A request that captured an older set
+/// retries the published set before the cooldown.
 /// A failed reload does not start the cooldown. A failed optional refresh
 /// falls back to a cache that is still fresh and verifies the waiting token.
 /// A successful refresh replaces that cache, so a removed key stays rejected.
@@ -73,7 +74,8 @@ class PowerSyncTokenExchange {
 
   final DateTime Function() _clock;
   SecureTokenCertificates? _cached;
-  Future<SecureTokenCertificates>? _loading;
+  Future<_Loaded>? _loading;
+  Future<SecureTokenCertificates>? _boundedFetch;
   DateTime? _unknownKidRefreshAt;
 
   /// Reads at most [tokenRequestMaxBytes], then [exchange].
@@ -185,7 +187,13 @@ class PowerSyncTokenExchange {
       if (pending != null) {
         try {
           final refreshed = await pending;
-          final checked = _issueFresh(rawBody, refreshed, singleUse: false);
+          final failed = _failedRefreshResult(rawBody, refreshed);
+          if (failed != null) return failed;
+          final checked = _issueFresh(
+            rawBody,
+            refreshed.certificates,
+            singleUse: false,
+          );
           if (checked != null) return checked;
         } on CertificateFetchException {
           final cached = _fresh();
@@ -221,7 +229,6 @@ class PowerSyncTokenExchange {
           'error': 'certificate fetch failed',
         });
       }
-      _unknownKidRefreshAt = _clock().toUtc().add(unknownKidRefreshCooldown);
       return rotated;
     } on CertificateFetchException {
       return const TokenHttpResult(503, {'error': 'certificate fetch failed'});
@@ -248,28 +255,97 @@ class PowerSyncTokenExchange {
   }
 
   Future<_Loaded> _load({required bool refresh, bool bounded = false}) async {
+    if (bounded) return _loadBounded();
     final pending = _loading;
     if (pending != null) {
-      final SecureTokenCertificates loaded;
       try {
-        loaded = await pending;
+        final shared = await pending;
+        // max-age=0 belongs to the fetcher. A waiter shares one reload.
+        if (shared.certificates.singleUse && !shared.fromFailedRefresh) {
+          return await _load(refresh: true, bounded: true);
+        }
+        return shared;
       } on CertificateFetchException {
         final cached = _fresh();
         if (cached == null) rethrow;
         return (certificates: cached, fromFailedRefresh: true);
       }
-      return _accept(loaded, owner: false, bounded: bounded);
     }
     final cached = _cached;
     if (!refresh && cached != null && _isFresh(cached)) {
       return (certificates: cached, fromFailedRefresh: false);
     }
-    final loading = _fetch(stampUnknownRefresh: refresh && !bounded);
+    final loading = _cycle(refresh: refresh, bounded: false);
     _loading = loading;
-    return _accept(await loading, owner: true, bounded: bounded);
+    try {
+      return await loading;
+    } finally {
+      if (identical(_loading, loading)) _loading = null;
+    }
   }
 
-  /// A fresh document is cached by [_fetch]. An explicit `max-age=0`
+  /// One bounded download. The fetcher may use `max-age=0`; a waiter does not.
+  Future<_Loaded> _loadBounded() async {
+    final pending = _boundedFetch;
+    if (pending != null) {
+      try {
+        final loaded = await pending;
+        return await _accept(loaded, owner: false, bounded: true);
+      } on CertificateFetchException {
+        final cached = _fresh();
+        if (cached == null) rethrow;
+        return (certificates: cached, fromFailedRefresh: true);
+      }
+    }
+    final done = Completer<SecureTokenCertificates>();
+    _boundedFetch = done.future;
+    // The owner awaits the download directly. This keeps an error that no
+    // waiter joined from becoming unhandled.
+    done.future.ignore();
+    try {
+      final loaded = await Future.sync(loadCertificates);
+      _remember(loaded);
+      done.complete(loaded);
+      return await _accept(loaded, owner: true, bounded: true);
+    } catch (error, stack) {
+      if (!done.isCompleted) done.completeError(error, stack);
+      rethrow;
+    } finally {
+      if (identical(_boundedFetch, done.future)) _boundedFetch = null;
+    }
+  }
+
+  /// One fetch, then at most one bounded reload. The cooldown is stamped
+  /// only when that result can mint, before this future completes.
+  Future<_Loaded> _cycle({
+    required bool refresh,
+    required bool bounded,
+  }) async {
+    final loaded = await Future.sync(loadCertificates);
+    _remember(loaded);
+    final accepted = await _accept(loaded, owner: true, bounded: bounded);
+    if (refresh && !bounded && _usable(accepted)) {
+      _unknownKidRefreshAt = _clock().toUtc().add(unknownKidRefreshCooldown);
+    }
+    return accepted;
+  }
+
+  void _remember(SecureTokenCertificates loaded) {
+    if (_isFresh(loaded)) {
+      _cached = loaded;
+    } else if (loaded.singleUse) {
+      // A one-use document must not leave the previous set minting.
+      // An expired positive lifetime is not a replacement, so the
+      // previous fresh set stays until a later check finds it stale.
+      _cached = null;
+    }
+  }
+
+  bool _usable(_Loaded loaded) =>
+      !loaded.fromFailedRefresh &&
+      (_isFresh(loaded.certificates) || loaded.certificates.singleUse);
+
+  /// A fresh document is cached by [_remember]. An explicit `max-age=0`
   /// document is used once by the request that fetched it. Any other stale
   /// document, including one whose positive lifetime ended during the
   /// download, is reloaded once. The waiter of that reload gets 503 when
@@ -300,29 +376,6 @@ class PowerSyncTokenExchange {
     final cached = _cached;
     if (cached == null || !_isFresh(cached)) return null;
     return cached;
-  }
-
-  Future<SecureTokenCertificates> _fetch({
-    bool stampUnknownRefresh = false,
-  }) async {
-    try {
-      final loaded = await Future.sync(loadCertificates);
-      if (_isFresh(loaded)) {
-        _cached = loaded;
-      } else if (loaded.singleUse) {
-        // A one-use document must not leave the previous set minting.
-        // An expired positive lifetime is not a replacement, so the
-        // previous fresh set stays until a later check finds it stale.
-        _cached = null;
-      }
-      // Before this future completes, so a joiner sees the same budget.
-      if (stampUnknownRefresh) {
-        _unknownKidRefreshAt = _clock().toUtc().add(unknownKidRefreshCooldown);
-      }
-      return loaded;
-    } finally {
-      _loading = null;
-    }
   }
 
   /// One clock read. [singleUse] is only the owner of `max-age=0`.
