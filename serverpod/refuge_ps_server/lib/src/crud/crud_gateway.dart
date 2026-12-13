@@ -46,6 +46,9 @@ abstract interface class CrudSql {
     String sql,
     Map<String, Object?> parameters,
   );
+
+  /// Runs [action] in one database transaction. A throw rolls it back.
+  Future<T> transaction<T>(Future<T> Function() action);
 }
 
 /// [CrudSql] backed by the Serverpod session database.
@@ -54,10 +57,15 @@ final class SessionCrudSql implements CrudSql {
   SessionCrudSql(this._session);
 
   final Session _session;
+  Transaction? _transaction;
 
   @override
   Future<int> execute(String sql, Map<String, Object?> parameters) =>
-      _session.db.unsafeExecute(sql, parameters: _parameters(parameters));
+      _session.db.unsafeExecute(
+        sql,
+        parameters: _parameters(parameters),
+        transaction: _transaction,
+      );
 
   @override
   Future<List<List<Object?>>> query(
@@ -67,9 +75,22 @@ final class SessionCrudSql implements CrudSql {
     final result = await _session.db.unsafeQuery(
       sql,
       parameters: _parameters(parameters),
+      transaction: _transaction,
     );
     return [for (final row in result) row.toList()];
   }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) =>
+      _session.db.transaction((transaction) async {
+        final previous = _transaction;
+        _transaction = transaction;
+        try {
+          return await action();
+        } finally {
+          _transaction = previous;
+        }
+      });
 }
 
 QueryParameters? _parameters(Map<String, Object?> parameters) =>
@@ -155,6 +176,7 @@ final class PostgresCrudSql implements CrudSql {
   PostgresCrudSql(this._pool);
 
   final pg.Pool<void> _pool;
+  pg.Session? _transaction;
 
   @override
   Future<int> execute(String sql, Map<String, Object?> parameters) async {
@@ -171,12 +193,28 @@ final class PostgresCrudSql implements CrudSql {
     return [for (final row in result) row.toList()];
   }
 
-  Future<pg.Result> _run(String sql, Map<String, Object?> parameters) async {
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) => _pool.runTx((
+    transaction,
+  ) async {
+    final previous = _transaction;
+    _transaction = transaction;
     try {
-      return await _pool.execute(
-        parameters.isEmpty ? sql : pg.Sql.named(sql),
-        parameters: parameters.isEmpty ? null : parameters,
-      );
+      return await action();
+    } finally {
+      _transaction = previous;
+    }
+  });
+
+  Future<pg.Result> _run(String sql, Map<String, Object?> parameters) async {
+    final statement = parameters.isEmpty ? sql : pg.Sql.named(sql);
+    final values = parameters.isEmpty ? null : parameters;
+    final session = _transaction;
+    try {
+      if (session == null) {
+        return await _pool.execute(statement, parameters: values);
+      }
+      return await session.execute(statement, parameters: values);
     } on pg.ServerException catch (error) {
       if (error.code == '23503') {
         throw DatabaseForeignKeyViolationException(
@@ -397,13 +435,37 @@ Future<String> readCrudBody(Stream<List<int>> chunks) async {
   return utf8.decode(builder.takeBytes());
 }
 
-/// Checks the bearer token before [readBody], then applies the CRUD call.
+/// Largest number of operations in one `POST /batch` body.
+const crudBatchLimit = 50;
+
+/// One operation inside a `{"crud": [...]}` batch.
+final class CrudBatchOp {
+  /// Creates an operation.
+  const CrudBatchOp({
+    required this.op,
+    required this.table,
+    required this.id,
+    required this.data,
+  });
+
+  /// `PUT`, `PATCH`, or `DELETE`.
+  final String op;
+
+  /// Allowlisted table.
+  final String table;
+
+  /// Row id.
+  final String id;
+
+  /// Column values. Null for `DELETE`.
+  final Map<String, Object?>? data;
+}
+
+/// Checks the bearer token before [readBody], then applies `POST /batch`.
 ///
-/// `DELETE` does not read a body. An oversized body is 413 and runs no SQL.
-Future<CrudHttpResult> receiveCrud({
+/// An oversized body is 413 and runs no SQL. Invalid UTF-8 is 400.
+Future<CrudHttpResult> receiveBatch({
   required CrudSql database,
-  required String method,
-  required String path,
   required String? authorization,
   required Future<String> Function() readBody,
   required String jwtKeyB64Url,
@@ -420,23 +482,17 @@ Future<CrudHttpResult> receiveCrud({
     return CrudHttpResult(401, {'error': error.message});
   }
   final String rawBody;
-  if (method == 'DELETE') {
-    rawBody = '';
-  } else {
-    try {
-      rawBody = await readBody();
-    } on PayloadTooLargeException {
-      return const CrudHttpResult(413, {'error': 'payload too large'});
-    } on MaxBodySizeExceeded {
-      return const CrudHttpResult(413, {'error': 'payload too large'});
-    } on FormatException catch (error) {
-      return CrudHttpResult(400, {'error': error.message});
-    }
+  try {
+    rawBody = await readBody();
+  } on PayloadTooLargeException {
+    return const CrudHttpResult(413, {'error': 'payload too large'});
+  } on MaxBodySizeExceeded {
+    return const CrudHttpResult(413, {'error': 'payload too large'});
+  } on FormatException catch (error) {
+    return CrudHttpResult(400, {'error': error.message});
   }
-  return applyCrud(
+  return applyBatch(
     database: database,
-    method: method,
-    path: path,
     authorization: authorization,
     rawBody: rawBody,
     jwtKeyB64Url: jwtKeyB64Url,
@@ -445,21 +501,15 @@ Future<CrudHttpResult> receiveCrud({
   );
 }
 
-/// Handles `PUT`, `PATCH`, and `DELETE` `/api/crud/{table}/{id}`.
-Future<CrudHttpResult> applyCrud({
+/// Applies every op in a `{"crud": [...]}` body, or rolls them all back.
+Future<CrudHttpResult> applyBatch({
   required CrudSql database,
-  required String method,
-  required String path,
   required String? authorization,
   required String rawBody,
   required String jwtKeyB64Url,
   PowerSyncBearerVerifier verifier = const Hs256PowerSyncBearer(),
   DateTime? now,
 }) async {
-  final match = RegExp(r'^/api/crud/([a-z_]+)/([^/]+)$').firstMatch(path);
-  if (match == null || !_writes.contains(method)) {
-    return const CrudHttpResult(404, {'error': 'not found'});
-  }
   final PowerSyncClaims claims;
   try {
     claims = verifier.verify(
@@ -470,32 +520,28 @@ Future<CrudHttpResult> applyCrud({
   } on JwtException catch (error) {
     return CrudHttpResult(401, {'error': error.message});
   }
-  final table = match.group(1);
-  final rawId = match.group(2);
-  if (table == null || rawId == null) {
-    return const CrudHttpResult(404, {'error': 'not found'});
-  }
-  final id = Uri.decodeComponent(rawId);
+  final List<CrudBatchOp> operations;
   try {
-    if (!_columns.containsKey(table)) throw ArgumentError('unknown table');
-    final values = method == 'DELETE' ? null : _values(rawBody);
+    operations = parseCrudBatch(rawBody);
+  } on FormatException catch (error) {
+    return CrudHttpResult(400, {'error': error.message});
+  } on ArgumentError catch (error) {
+    return CrudHttpResult(400, {'error': '${error.message}'});
+  }
+  try {
     await ensureSanctuaryTables(database);
-    if (values == null) {
-      return await _delete(
-        database,
-        table: table,
-        id: id,
-        subject: claims.subject,
-      );
-    }
-    return await _write(
-      database,
-      method: method,
-      table: table,
-      id: id,
-      subject: claims.subject,
-      values: values,
-    );
+    final applied = await database.transaction(() async {
+      var total = 0;
+      for (final operation in operations) {
+        final result = await _applyOp(database, operation, claims.subject);
+        if (result.status != 200) throw _BatchRejected(result);
+        total += result.body['applied']! as int;
+      }
+      return total;
+    });
+    return CrudHttpResult(200, {'applied': applied});
+  } on _BatchRejected catch (rejected) {
+    return rejected.result;
   } on OwnershipException catch (error) {
     return CrudHttpResult(403, {'error': error.message});
   } on FormatException catch (error) {
@@ -505,7 +551,76 @@ Future<CrudHttpResult> applyCrud({
   }
 }
 
+/// Reads a PowerSync `crud` batch. The list holds 1 to [crudBatchLimit] ops.
+List<CrudBatchOp> parseCrudBatch(String rawBody) {
+  if (rawBody.isEmpty) throw const FormatException('json object required');
+  final decoded = jsonDecode(rawBody);
+  if (decoded is! Map) throw const FormatException('json object required');
+  final crud = decoded['crud'];
+  if (crud is! List || crud.isEmpty || crud.length > crudBatchLimit) {
+    throw ArgumentError('crud must contain 1 to $crudBatchLimit operations');
+  }
+  return [for (final item in crud) _batchOp(item)];
+}
+
 const _writes = {'PUT', 'PATCH', 'DELETE'};
+
+CrudBatchOp _batchOp(Object? raw) {
+  if (raw is! Map) throw const FormatException('crud item must be an object');
+  final op = raw['op']?.toString().trim().toUpperCase();
+  if (op is! String || !_writes.contains(op)) {
+    throw ArgumentError('unsupported crud op');
+  }
+  final table = raw['table']?.toString() ?? '';
+  if (!_columns.containsKey(table)) throw ArgumentError('unknown table');
+  final id = raw['id']?.toString() ?? '';
+  if (id.isEmpty) throw ArgumentError('row id must not be empty');
+  if (op == 'DELETE') {
+    return CrudBatchOp(op: op, table: table, id: id, data: null);
+  }
+  final data = raw['opData'];
+  if (data is! Map) throw const FormatException('opData must be an object');
+  return CrudBatchOp(
+    op: op,
+    table: table,
+    id: id,
+    data: {
+      for (final entry in data.entries)
+        if (entry.key != 'id') '${entry.key}': entry.value,
+    },
+  );
+}
+
+Future<CrudHttpResult> _applyOp(
+  CrudSql database,
+  CrudBatchOp operation,
+  String subject,
+) {
+  final data = operation.data;
+  if (data == null) {
+    return _delete(
+      database,
+      table: operation.table,
+      id: operation.id,
+      subject: subject,
+    );
+  }
+  return _write(
+    database,
+    method: operation.op,
+    table: operation.table,
+    id: operation.id,
+    subject: subject,
+    values: data,
+  );
+}
+
+/// Stops a batch after a permanent client error so the transaction rolls back.
+final class _BatchRejected implements Exception {
+  const _BatchRejected(this.result);
+
+  final CrudHttpResult result;
+}
 
 Future<CrudHttpResult> _write(
   CrudSql database, {
@@ -570,16 +685,6 @@ Future<({bool exists, String? owner})> _rowState(
     exists: true,
     owner: column == null ? null : rows.first.first as String?,
   );
-}
-
-Map<String, Object?> _values(String rawBody) {
-  if (rawBody.isEmpty) return {};
-  final decoded = jsonDecode(rawBody);
-  if (decoded is! Map) throw const FormatException('json object required');
-  return {
-    for (final entry in decoded.entries)
-      if (entry.key != 'id') '${entry.key}': entry.value,
-  };
 }
 
 String _bearer(String? header) {

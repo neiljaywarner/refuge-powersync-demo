@@ -3,7 +3,7 @@ import 'package:refuge_powersync_demo/src/data/gateway_write.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 
 void main() {
-  test('PUT, PATCH, and DELETE encode ids and match server contract', () {
+  test('PUT, PATCH, and DELETE post one crud item to /batch', () {
     final put = planGatewayWrite(
       op: 'PUT',
       table: 'sanctuary_reflections',
@@ -12,8 +12,18 @@ void main() {
       config: FeatureConfig.communityOnly,
     );
     expect(put.method, 'PUT');
-    expect(put.path, '/api/crud/sanctuary_reflections/reflection-1');
-    expect(put.body?['id'], 'reflection-1');
+    expect(put.httpMethod, 'POST');
+    expect(put.path, '/batch');
+    expect(put.body, {
+      'crud': [
+        {
+          'op': 'PUT',
+          'table': 'sanctuary_reflections',
+          'id': 'reflection-1',
+          'opData': {'body': 'A quiet note', 'author_id': 'maya'},
+        },
+      ],
+    });
 
     final patch = planGatewayWrite(
       op: 'patch',
@@ -23,8 +33,13 @@ void main() {
       config: FeatureConfig.communityOnly,
     );
     expect(patch.method, 'PATCH');
-    expect(patch.path, '/api/crud/sanctuary_reflections/row%2Fwith%20space');
-    expect(patch.body, {'body': 'Edited note', 'id': 'row/with space'});
+    expect(patch.path, '/batch');
+    expect(patch.crudItem, {
+      'op': 'PATCH',
+      'table': 'sanctuary_reflections',
+      'id': 'row/with space',
+      'opData': {'body': 'Edited note'},
+    });
 
     final delete = planGatewayWrite(
       op: 'DELETE',
@@ -33,7 +48,12 @@ void main() {
       config: FeatureConfig.communityOnly,
     );
     expect(delete.method, 'DELETE');
-    expect(delete.body, isNull);
+    expect(delete.opData, isNull);
+    expect(delete.crudItem.containsKey('opData'), isFalse);
+
+    expect(planGatewayBatch([put, delete]), {
+      'crud': [put.crudItem, delete.crudItem],
+    });
   });
 
   test(

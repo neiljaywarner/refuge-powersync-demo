@@ -1,21 +1,51 @@
 import '../features/feature_config.dart';
 
-/// One CRUD call the local queue should send to the Dart gateway.
+/// One local PowerSync op, posted as a single-item `POST /batch`.
 class GatewayWrite {
   /// Creates a write.
-  const GatewayWrite({required this.method, required this.path, this.body});
+  const GatewayWrite({
+    required this.op,
+    required this.table,
+    required this.id,
+    this.opData,
+  });
 
   /// `PUT`, `PATCH`, or `DELETE`.
-  final String method;
+  final String op;
 
-  /// Path under the gateway, including the table and encoded id.
-  final String path;
+  /// Allowlisted table.
+  final String table;
 
-  /// JSON body for `PUT` or `PATCH`. Null for `DELETE`.
-  final Map<String, Object?>? body;
+  /// Row id. Sent as JSON, not as a path segment.
+  final String id;
+
+  /// Column values for `PUT` or `PATCH`. Null for `DELETE`.
+  final Map<String, Object?>? opData;
+
+  /// CRUD verb. The local inspector records this, not the HTTP method.
+  String get method => op;
+
+  /// Uploads are one `POST`.
+  String get httpMethod => 'POST';
+
+  /// Batch upload path.
+  String get path => '/batch';
+
+  /// `{"crud": [ ... ]}` body for this one operation.
+  Map<String, Object?> get body => {
+    'crud': [crudItem],
+  };
+
+  /// One item of a `crud` array.
+  Map<String, Object?> get crudItem => {
+    'op': op,
+    'table': table,
+    'id': id,
+    if (opData != null) 'opData': opData,
+  };
 }
 
-/// Maps a local PowerSync op onto the gateway.
+/// Maps a local PowerSync op onto `POST /batch`.
 ///
 /// Tables that the active [config] does not sync are refused.
 GatewayWrite planGatewayWrite({
@@ -31,19 +61,25 @@ GatewayWrite planGatewayWrite({
   if (id.isEmpty) {
     throw ArgumentError.value(id, 'id', 'Row id must not be empty');
   }
-  final path = '/api/crud/$table/${Uri.encodeComponent(id)}';
   return switch (op.trim().toUpperCase()) {
-    'DELETE' => GatewayWrite(method: 'DELETE', path: path),
+    'DELETE' => GatewayWrite(op: 'DELETE', table: table, id: id),
     'PUT' => GatewayWrite(
-      method: 'PUT',
-      path: path,
-      body: {...?opData, 'id': id},
+      op: 'PUT',
+      table: table,
+      id: id,
+      opData: opData ?? const {},
     ),
     'PATCH' => GatewayWrite(
-      method: 'PATCH',
-      path: path,
-      body: {...?opData, 'id': id},
+      op: 'PATCH',
+      table: table,
+      id: id,
+      opData: opData ?? const {},
     ),
     _ => throw ArgumentError.value(op, 'op', 'Unsupported CRUD op'),
   };
 }
+
+/// Joins planned writes into one `POST /batch` body.
+Map<String, Object?> planGatewayBatch(Iterable<GatewayWrite> writes) => {
+  'crud': [for (final write in writes) write.crudItem],
+};

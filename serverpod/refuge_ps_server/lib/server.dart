@@ -29,7 +29,7 @@ void run(List<String> args) async {
   pod.webServer.addRoute(RootRoute(), '/index.html');
   pod.webServer.addRoute(
     CrudRoute(jwtKeyB64Url: jwtKey),
-    '/api/crud/:table/:id',
+    '/batch',
   );
 
   // Serve all files in the web/static relative directory under /web.

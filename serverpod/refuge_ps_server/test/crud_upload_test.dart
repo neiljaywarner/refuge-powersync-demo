@@ -184,17 +184,15 @@ void main() {
     );
   });
 
-  test('the crud route accepts put, patch, and delete', () {
+  test('the batch route accepts only post', () {
     final route = CrudRoute(jwtKeyB64Url: _key);
-    expect(route.methods, {Method.put, Method.patch, Method.delete});
+    expect(route.methods, {Method.post});
   });
 
   test('a missing token is 401 before the body is read', () async {
     var read = false;
-    final result = await receiveCrud(
+    final result = await receiveBatch(
       database: const GuardSql(),
-      method: 'PUT',
-      path: '/api/crud/sanctuary_spaces/space-1',
       authorization: null,
       readBody: () async {
         read = true;
@@ -222,10 +220,8 @@ void main() {
     );
     await expectLater(reading, throwsA(isA<PayloadTooLargeException>()));
     expect(pulled, 2);
-    final result = await receiveCrud(
+    final result = await receiveBatch(
       database: const GuardSql(),
-      method: 'PUT',
-      path: '/api/crud/sanctuary_spaces/space-1',
       authorization: 'Bearer ${tokenFor('maya')}',
       readBody: () => readCrudBody(
         Stream<List<int>>.fromIterable([
@@ -241,10 +237,8 @@ void main() {
   });
 
   test('invalid utf-8 is 400 and runs no sql', () async {
-    final result = await receiveCrud(
+    final result = await receiveBatch(
       database: const GuardSql(),
-      method: 'PUT',
-      path: '/api/crud/sanctuary_spaces/space-1',
       authorization: 'Bearer ${tokenFor('maya')}',
       readBody: () => readCrudBody(Stream.value(const [0xff])),
       jwtKeyB64Url: _key,
@@ -282,16 +276,13 @@ void main() {
     addTearDown(() => server.close(force: true));
     final missing = await _send(
       server,
-      method: 'PUT',
-      path: '/api/crud/sanctuary_spaces/space-1',
-      body: _space(),
+      crud: [_put('sanctuary_spaces', 'space-1', _space())],
     );
     expect(missing.statusCode, 401);
     final bad = await _send(
       server,
-      method: 'DELETE',
-      path: '/api/crud/sanctuary_reflections/reflection-1',
       token: '${tokenFor('maya')}x',
+      crud: [_delete('sanctuary_reflections', 'reflection-1')],
     );
     expect(bad.statusCode, 401);
   });
@@ -301,13 +292,29 @@ void main() {
     addTearDown(() => server.close(force: true));
     final response = await _send(
       server,
-      method: 'PUT',
-      path: '/api/crud/not_a_table/row-1',
       token: tokenFor('maya'),
-      body: const {'body': 'nope'},
+      crud: [
+        _put('not_a_table', 'row-1', const {'body': 'nope'}),
+      ],
     );
     expect(response.statusCode, 400);
     expect(response.body['error'], 'unknown table');
+  });
+
+  test('an empty batch and a batch past the limit are 400', () async {
+    final server = await _serve(const GuardSql());
+    addTearDown(() => server.close(force: true));
+    final empty = await _send(server, token: tokenFor('maya'), crud: const []);
+    expect(empty.statusCode, 400);
+    final oversized = await _send(
+      server,
+      token: tokenFor('maya'),
+      crud: [
+        for (var index = 0; index < crudBatchLimit + 1; index++)
+          _put('sanctuary_spaces', 'space-$index', _space()),
+      ],
+    );
+    expect(oversized.statusCode, 400);
   });
 
   withServerpod('CRUD upload', (sessionBuilder, endpoints) {
@@ -315,24 +322,24 @@ void main() {
       final opened = await _open(sessionBuilder);
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_spaces/space-1',
         token: tokenFor('maya'),
-        body: _space(),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
       );
       final first = await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
-        body: _reflection(),
+        crud: [_put('sanctuary_reflections', 'reflection-1', _reflection())],
       );
       final second = await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
-        body: _reflection(body: 'A revised note'),
+        crud: [
+          _put(
+            'sanctuary_reflections',
+            'reflection-1',
+            _reflection(body: 'A revised note'),
+          ),
+        ],
       );
       expect(first.statusCode, 200);
       expect(first.body, {'applied': 1});
@@ -349,34 +356,33 @@ void main() {
       final opened = await _open(sessionBuilder);
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_spaces/space-1',
         token: tokenFor('maya'),
-        body: _space(),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
       );
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
-        body: _reflection(),
+        crud: [_put('sanctuary_reflections', 'reflection-1', _reflection())],
       );
       final overwrite = await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('alex'),
-        body: _reflection(
-          authorId: 'alex',
-          authorName: 'Alex',
-          body: 'Taken',
-        ),
+        crud: [
+          _put(
+            'sanctuary_reflections',
+            'reflection-1',
+            _reflection(
+              authorId: 'alex',
+              authorName: 'Alex',
+              body: 'Taken',
+            ),
+          ),
+        ],
       );
       final deleted = await _send(
         opened.server,
-        method: 'DELETE',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('alex'),
+        crud: [_delete('sanctuary_reflections', 'reflection-1')],
       );
       expect(overwrite.statusCode, 403);
       expect(deleted.statusCode, 403);
@@ -390,40 +396,38 @@ void main() {
       final opened = await _open(sessionBuilder);
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_spaces/space-1',
         token: tokenFor('maya'),
-        body: _space(),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
       );
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
-        body: _reflection(),
+        crud: [_put('sanctuary_reflections', 'reflection-1', _reflection())],
       );
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-2',
         token: tokenFor('alex'),
-        body: _reflection(
-          authorId: 'alex',
-          authorName: 'Alex',
-          body: 'Alex note',
-        ),
+        crud: [
+          _put(
+            'sanctuary_reflections',
+            'reflection-2',
+            _reflection(
+              authorId: 'alex',
+              authorName: 'Alex',
+              body: 'Alex note',
+            ),
+          ),
+        ],
       );
       final deleted = await _send(
         opened.server,
-        method: 'DELETE',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
+        crud: [_delete('sanctuary_reflections', 'reflection-1')],
       );
       final missing = await _send(
         opened.server,
-        method: 'DELETE',
-        path: '/api/crud/sanctuary_reflections/reflection-9',
         token: tokenFor('maya'),
+        crud: [_delete('sanctuary_reflections', 'reflection-9')],
       );
       expect(deleted.body, {'applied': 1});
       expect(missing.statusCode, 200);
@@ -439,38 +443,40 @@ void main() {
       final opened = await _open(sessionBuilder);
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_spaces/space-1',
         token: tokenFor('maya'),
-        body: _space(),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
       );
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
-        body: _reflection(),
+        crud: [_put('sanctuary_reflections', 'reflection-1', _reflection())],
       );
       final patched = await _send(
         opened.server,
-        method: 'PATCH',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
-        body: const {'body': 'Edited'},
+        crud: [
+          _patch('sanctuary_reflections', 'reflection-1', const {
+            'body': 'Edited',
+          }),
+        ],
       );
       final partial = await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
-        body: const {'body': 'Edited again'},
+        crud: [
+          _put('sanctuary_reflections', 'reflection-1', const {
+            'body': 'Edited again',
+          }),
+        ],
       );
       final insert = await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-new',
         token: tokenFor('maya'),
-        body: const {'body': 'Missing fields'},
+        crud: [
+          _put('sanctuary_reflections', 'reflection-new', const {
+            'body': 'Missing fields',
+          }),
+        ],
       );
       expect(patched.statusCode, 200);
       expect(patched.body, {'applied': 1});
@@ -496,57 +502,45 @@ void main() {
       final opened = await _open(sessionBuilder);
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_spaces/space-1',
         token: tokenFor('maya'),
-        body: _space(),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
       );
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_reflections/reflection-1',
         token: tokenFor('maya'),
-        body: _reflection(),
+        crud: [_put('sanctuary_reflections', 'reflection-1', _reflection())],
       );
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_comments/comment-1',
         token: tokenFor('maya'),
-        body: _comment(),
+        crud: [_put('sanctuary_comments', 'comment-1', _comment())],
       );
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/direct_messages/dm-1',
         token: tokenFor('maya'),
-        body: _message(),
+        crud: [_put('direct_messages', 'dm-1', _message())],
       );
       final commentDenied = await _send(
         opened.server,
-        method: 'DELETE',
-        path: '/api/crud/sanctuary_comments/comment-1',
         token: tokenFor('jordan'),
+        crud: [_delete('sanctuary_comments', 'comment-1')],
       );
       final messageDenied = await _send(
         opened.server,
-        method: 'DELETE',
-        path: '/api/crud/direct_messages/dm-1',
         token: tokenFor('jordan'),
+        crud: [_delete('direct_messages', 'dm-1')],
       );
       expect(commentDenied.statusCode, 403);
       expect(messageDenied.statusCode, 403);
       final commentGone = await _send(
         opened.server,
-        method: 'DELETE',
-        path: '/api/crud/sanctuary_comments/comment-1',
         token: tokenFor('maya'),
+        crud: [_delete('sanctuary_comments', 'comment-1')],
       );
       final messageGone = await _send(
         opened.server,
-        method: 'DELETE',
-        path: '/api/crud/direct_messages/dm-1',
         token: tokenFor('maya'),
+        crud: [_delete('direct_messages', 'dm-1')],
       );
       expect(commentGone.body, {'applied': 1});
       expect(messageGone.body, {'applied': 1});
@@ -558,17 +552,13 @@ void main() {
       final opened = await _open(sessionBuilder);
       await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_spaces/space-1',
         token: tokenFor('maya'),
-        body: _space(),
+        crud: [_put('sanctuary_spaces', 'space-1', _space())],
       );
       final replaced = await _send(
         opened.server,
-        method: 'PUT',
-        path: '/api/crud/sanctuary_spaces/space-1',
         token: tokenFor('alex'),
-        body: _space(title: 'Shared'),
+        crud: [_put('sanctuary_spaces', 'space-1', _space(title: 'Shared'))],
       );
       expect(replaced.statusCode, 200);
       expect(replaced.body, {'applied': 1});
@@ -579,9 +569,8 @@ void main() {
       );
       final deleted = await _send(
         opened.server,
-        method: 'DELETE',
-        path: '/api/crud/sanctuary_spaces/space-1',
         token: tokenFor('jordan'),
+        crud: [_delete('sanctuary_spaces', 'space-1')],
       );
       expect(deleted.body, {'applied': 1});
       expect(await _count(opened.database, 'sanctuary_spaces'), 0);
@@ -593,47 +582,49 @@ void main() {
         final opened = await _open(sessionBuilder);
         await _send(
           opened.server,
-          method: 'PUT',
-          path: '/api/crud/sanctuary_spaces/space-1',
           token: tokenFor('maya'),
-          body: _space(),
+          crud: [_put('sanctuary_spaces', 'space-1', _space())],
         );
         await _send(
           opened.server,
-          method: 'PUT',
-          path: '/api/crud/sanctuary_reflections/reflection-1',
           token: tokenFor('maya'),
-          body: _reflection(),
+          crud: [_put('sanctuary_reflections', 'reflection-1', _reflection())],
         );
         await _send(
           opened.server,
-          method: 'PUT',
-          path: '/api/crud/sanctuary_comments/comment-1',
           token: tokenFor('alex'),
-          body: _comment(authorId: 'alex', authorName: 'Alex'),
+          crud: [
+            _put(
+              'sanctuary_comments',
+              'comment-1',
+              _comment(authorId: 'alex', authorName: 'Alex'),
+            ),
+          ],
         );
         await _send(
           opened.server,
-          method: 'PUT',
-          path: '/api/crud/sanctuary_comments/comment-2',
           token: tokenFor('alex'),
-          body: _comment(
-            authorId: 'alex',
-            authorName: 'Alex',
-            parentCommentId: 'comment-1',
-          ),
+          crud: [
+            _put(
+              'sanctuary_comments',
+              'comment-2',
+              _comment(
+                authorId: 'alex',
+                authorName: 'Alex',
+                parentCommentId: 'comment-1',
+              ),
+            ),
+          ],
         );
         final reflection = await _send(
           opened.server,
-          method: 'DELETE',
-          path: '/api/crud/sanctuary_reflections/reflection-1',
           token: tokenFor('maya'),
+          crud: [_delete('sanctuary_reflections', 'reflection-1')],
         );
         final parent = await _send(
           opened.server,
-          method: 'DELETE',
-          path: '/api/crud/sanctuary_comments/comment-1',
           token: tokenFor('alex'),
+          crud: [_delete('sanctuary_comments', 'comment-1')],
         );
         expect(reflection.statusCode, 409);
         expect(reflection.body, {'error': 'row is still referenced'});
@@ -643,6 +634,74 @@ void main() {
         expect(await _count(opened.database, 'sanctuary_comments'), 2);
       },
     );
+
+    test('a batch commits every operation together', () async {
+      final opened = await _open(sessionBuilder);
+      final response = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-1', _space()),
+          _put('sanctuary_reflections', 'reflection-1', _reflection()),
+        ],
+      );
+      expect(response.statusCode, 200);
+      expect(response.body, {'applied': 2});
+      expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+      expect(await _count(opened.database, 'sanctuary_reflections'), 1);
+    });
+
+    test('a mid-batch ownership failure rolls the batch back', () async {
+      final opened = await _open(sessionBuilder);
+      final response = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-1', _space()),
+          _put(
+            'sanctuary_reflections',
+            'reflection-1',
+            _reflection(authorId: 'alex', authorName: 'Alex'),
+          ),
+        ],
+      );
+      expect(response.statusCode, 403);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+      expect(await _count(opened.database, 'sanctuary_reflections'), 0);
+    });
+
+    test('a mid-batch foreign key failure rolls the batch back', () async {
+      final opened = await _open(sessionBuilder);
+      final seeded = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-1', _space()),
+          _put('sanctuary_reflections', 'reflection-1', _reflection()),
+          _put('sanctuary_comments', 'comment-1', _comment()),
+        ],
+      );
+      expect(seeded.statusCode, 200);
+      final rejected = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _patch(
+            'sanctuary_reflections',
+            'reflection-1',
+            const {'body': 'Should not stick'},
+          ),
+          _delete('sanctuary_reflections', 'reflection-1'),
+        ],
+      );
+      expect(rejected.statusCode, 409);
+      expect(rejected.body, {'error': 'row is still referenced'});
+      expect(
+        await _text(opened.database, 'sanctuary_reflections', 'reflection-1'),
+        'A quiet note',
+      );
+      expect(await _count(opened.database, 'sanctuary_comments'), 1);
+    });
   });
 }
 
@@ -695,6 +754,9 @@ final class GuardSql implements CrudSql {
     String sql,
     Map<String, Object?> parameters,
   ) => throw StateError('unexpected sql');
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) => action();
 }
 
 Future<({HttpServer server, CrudSql database})> _open(
@@ -711,10 +773,8 @@ Future<HttpServer> _serve(CrudSql database) async {
   server.listen((request) async {
     try {
       final raw = await utf8.decoder.bind(request).join();
-      final result = await applyCrud(
+      final result = await applyBatch(
         database: database,
-        method: request.method,
-        path: request.uri.path,
         authorization: request.headers.value(HttpHeaders.authorizationHeader),
         rawBody: raw,
         jwtKeyB64Url: _key,
@@ -733,25 +793,40 @@ Future<HttpServer> _serve(CrudSql database) async {
   return server;
 }
 
+Map<String, Object?> _put(
+  String table,
+  String id,
+  Map<String, Object?> data,
+) => {'op': 'PUT', 'table': table, 'id': id, 'opData': data};
+
+Map<String, Object?> _patch(
+  String table,
+  String id,
+  Map<String, Object?> data,
+) => {'op': 'PATCH', 'table': table, 'id': id, 'opData': data};
+
+Map<String, Object?> _delete(String table, String id) => {
+  'op': 'DELETE',
+  'table': table,
+  'id': id,
+};
+
 Future<({int statusCode, Map<String, Object?> body})> _send(
   HttpServer server, {
-  required String method,
-  required String path,
   String? token,
-  Map<String, Object?>? body,
+  List<Map<String, Object?>>? crud,
 }) async {
   final client = HttpClient();
   try {
-    final request = await client.openUrl(
-      method,
-      Uri.parse('http://127.0.0.1:${server.port}$path'),
+    final request = await client.postUrl(
+      Uri.parse('http://127.0.0.1:${server.port}/batch'),
     );
     if (token != null) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
     }
-    if (body != null) {
+    if (crud != null) {
       request.headers.contentType = ContentType.json;
-      request.write(jsonEncode(body));
+      request.write(jsonEncode({'crud': crud}));
     }
     final response = await request.close();
     final raw = await utf8.decoder.bind(response).join();

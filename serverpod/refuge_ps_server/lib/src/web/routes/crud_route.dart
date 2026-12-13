@@ -5,9 +5,9 @@ import 'package:refuge_ps_server/src/crud/crud_gateway.dart';
 import 'package:refuge_ps_server/src/crud/powersync_bearer.dart';
 import 'package:serverpod/serverpod.dart';
 
-/// `PUT`, `PATCH`, and `DELETE` `/api/crud/:table/:id` on the web server.
+/// `POST /batch` on the web server.
 class CrudRoute extends Route {
-  /// Creates the CRUD route.
+  /// Creates the batch upload route.
   ///
   /// [verifier] defaults to a standalone HS256 check of `PS_JWK_K`.
   CrudRoute({
@@ -19,7 +19,7 @@ class CrudRoute extends Route {
   }) : databaseTarget =
            databaseTarget ?? crudDatabaseTarget(Platform.environment),
        _clock = clock ?? DateTime.now,
-       super(methods: const {.put, .patch, .delete});
+       super(methods: const {.post});
 
   /// Base64url HMAC key, the same value as `PS_JWK_K`.
   final String jwtKeyB64Url;
@@ -37,12 +37,8 @@ class CrudRoute extends Route {
 
   @override
   Future<Result> handleCall(Session session, Request request) async {
-    final table = request.rawPathParameters[#table] ?? '';
-    final id = request.rawPathParameters[#id] ?? '';
-    final result = await receiveCrud(
+    final result = await receiveBatch(
       database: database ?? await connectCrudDatabase(databaseTarget),
-      method: request.method.value,
-      path: '/api/crud/$table/$id',
       authorization: request.headers.authorization?.headerValue,
       readBody: () => readCrudBody(
         request.read(maxLength: crudMaxBodyBytes),
