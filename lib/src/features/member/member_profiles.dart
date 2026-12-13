@@ -16,7 +16,7 @@ import '../../ui/demo_session.dart';
 import '../../ui/refuge_theme.dart';
 import '../feature_config.dart';
 import 'member_profile_storage_io.dart'
-    if (dart.library.js_interop) 'member_profile_storage_web.dart'
+    if (dart.library.html) 'member_profile_storage_web.dart'
     as member_profile_storage;
 
 /// Stable semantics identifiers for black-box flows (#95 / #101).

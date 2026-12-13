@@ -9,7 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'src/bootstrap/web_automation_semantics.dart';
 import 'src/features/feature_config.dart';
 import 'src/features/member/member_profile_storage_io.dart'
-    if (dart.library.js_interop) 'member_profile_storage_web.dart';
+    if (dart.library.html) 'src/features/member/member_profile_storage_web.dart';
 import 'src/sensory/sensory_preferences.dart';
 import 'src/tenant/tenant_pack.dart';
 import 'src/ui/demo_screen.dart';
