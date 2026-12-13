@@ -75,10 +75,13 @@ void registerPowerSyncTokenRoute(
 /// Firebase project id and the PowerSync HMAC key.
 ///
 /// A non-empty process value wins. `.env` is read only for a setting that is
-/// still empty. The file next to `.env.example` wins over a closer package
-/// file, which is the file Compose reads for `PS_JWK_K`. An unreadable file
-/// leaves that setting empty. `serverpod start` does not load the file
-/// itself. The key is not logged.
+/// still empty. That process value is the one a launcher should pass to
+/// Serverpod and to Compose, so the two processes cannot pick different
+/// files. When it is empty, `PS_JWK_K` comes from `infra/.env` if
+/// `infra/compose.yaml` is present, because that is the file Compose
+/// interpolates. `FIREBASE_PROJECT_ID` still comes from the closest `.env`
+/// beside `.env.example`. An unreadable file leaves that setting empty.
+/// `serverpod start` does not load the file itself. The key is not logged.
 ({String projectId, String jwtKeyB64Url}) tokenMintSettings({
   Map<String, String>? environment,
   Map<String, String>? dotenv,
@@ -135,28 +138,70 @@ Map<String, String> _tokenFile(
   return _outerTokenEnv(environment, start: start);
 }
 
-/// The `.env` beside `.env.example` wins. A closer package file does not.
+/// The closest `.env` beside `.env.example` wins over a higher one. An
+/// unmarked package file does not. `infra/.env` supplies `PS_JWK_K` when
+/// Compose's project file is present.
 Map<String, String> _outerTokenEnv(
   Map<String, String> environment, {
   Directory? start,
 }) {
-  var dir = start ?? Directory.current;
+  final origin = start ?? Directory.current;
+  var dir = origin;
   File? nearest;
   File? marked;
   for (var depth = 0; depth < 5; depth++) {
     final envFile = File('${dir.path}/.env');
     if (envFile.existsSync()) {
       nearest ??= envFile;
-      if (File('${dir.path}/.env.example').existsSync()) marked = envFile;
+      if (File('${dir.path}/.env.example').existsSync()) {
+        marked ??= envFile;
+      }
     }
     final parent = dir.parent;
     if (parent.path == dir.path) break;
     dir = parent;
   }
-  final chosen = marked ?? nearest;
-  if (chosen == null) return const {};
+  final checkout = _readTokenFile(marked ?? nearest, environment);
+  final compose = _readTokenFile(_composeProjectEnv(origin), environment);
+  final projectId = _firstValue(checkout, compose, 'FIREBASE_PROJECT_ID');
+  final jwtKey = _firstValue(compose, checkout, 'PS_JWK_K');
+  return {
+    if (projectId.isNotEmpty) 'FIREBASE_PROJECT_ID': projectId,
+    if (jwtKey.isNotEmpty) 'PS_JWK_K': jwtKey,
+  };
+}
+
+String _firstValue(
+  Map<String, String> primary,
+  Map<String, String> fallback,
+  String name,
+) {
+  final preferred = primary[name] ?? '';
+  if (preferred.isNotEmpty) return preferred;
+  return fallback[name] ?? '';
+}
+
+/// `infra/.env` next to `infra/compose.yaml`, walking up from [start].
+File? _composeProjectEnv(Directory start) {
+  var dir = start;
+  for (var depth = 0; depth < 5; depth++) {
+    final compose = File('${dir.path}/infra/compose.yaml');
+    final env = File('${dir.path}/infra/.env');
+    if (compose.existsSync() && env.existsSync()) return env;
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  return null;
+}
+
+Map<String, String> _readTokenFile(
+  File? file,
+  Map<String, String> environment,
+) {
+  if (file == null) return const {};
   try {
-    return _tokenEnv(chosen.readAsStringSync(), environment);
+    return _tokenEnv(file.readAsStringSync(), environment);
   } on FileSystemException {
     return const {};
   }

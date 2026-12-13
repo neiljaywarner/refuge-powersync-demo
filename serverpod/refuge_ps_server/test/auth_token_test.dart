@@ -525,6 +525,147 @@ void main() {
     expect(certs.singleUse, isFalse);
   });
 
+  test('a Date header is not charged the response delay twice', () async {
+    var calls = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=200')
+        ..headers.set(HttpHeaders.ageHeader, '10')
+        ..headers.set(
+          HttpHeaders.dateHeader,
+          HttpDate.format(now.subtract(const .new(seconds: 100))),
+        )
+        ..write(jsonEncode({'test-key': 'pem'}));
+      unawaited(request.response.close());
+    });
+    final certs = await fetchSecureTokenCertificates(
+      url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+      clock: () {
+        calls++;
+        return calls == 1 ? now : now.add(const .new(seconds: 5));
+      },
+    );
+    expect(certs.expiresAt, now.add(const .new(seconds: 100)));
+  });
+
+  test('a certificate redirect is not followed', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var hits = 0;
+    server.listen((request) {
+      hits++;
+      request.response
+        ..statusCode = HttpStatus.found
+        ..headers.set(HttpHeaders.locationHeader, '/certs')
+        ..close();
+    });
+    await expectLater(
+      fetchSecureTokenCertificates(
+        url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+        clock: () => now,
+      ),
+      throwsA(isA<CertificateFetchException>()),
+    );
+    expect(hits, 1);
+  });
+
+  test('a non-success certificate response is not buffered', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final release = Completer<void>();
+    addTearDown(() async {
+      if (!release.isCompleted) release.complete();
+      await server.close(force: true);
+    });
+    server.listen((request) async {
+      // Headers leave the server with the first body byte.
+      request.response.bufferOutput = false;
+      request.response.statusCode = HttpStatus.internalServerError;
+      request.response.write('x');
+      await request.response.flush();
+      await release.future;
+      try {
+        request.response.write('late');
+        await request.response.close();
+      } on Object {
+        // The client already dropped this body.
+      }
+    });
+    final elapsed = Stopwatch()..start();
+    await expectLater(
+      fetchSecureTokenCertificates(
+        url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+        clock: () => now,
+        timeout: const .new(seconds: 1),
+      ),
+      throwsA(isA<CertificateFetchException>()),
+    );
+    elapsed.stop();
+    expect(release.isCompleted, isFalse);
+    expect(elapsed.elapsed, lessThan(const Duration(milliseconds: 300)));
+  });
+
+  test('an oversized certificate document is rejected', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final release = Completer<void>();
+    addTearDown(() async {
+      if (!release.isCompleted) release.complete();
+      await server.close(force: true);
+    });
+    server.listen((request) async {
+      // Headers, including Content-Length, leave with the first body byte.
+      request.response.bufferOutput = false;
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..headers.contentLength = certificateResponseMaxBytes + 1
+        ..headers.set(HttpHeaders.cacheControlHeader, 'max-age=120');
+      request.response.add(const [1]);
+      await request.response.flush();
+      await release.future;
+      try {
+        request.response.add(List<int>.filled(1024, 1));
+        await request.response.close();
+      } on Object {
+        // Rejected from Content-Length before the body was read.
+      }
+    });
+    final elapsed = Stopwatch()..start();
+    await expectLater(
+      fetchSecureTokenCertificates(
+        url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+        clock: () => now,
+        timeout: const .new(seconds: 1),
+      ),
+      throwsA(isA<CertificateFetchException>()),
+    );
+    elapsed.stop();
+    expect(release.isCompleted, isFalse);
+    expect(elapsed.elapsed, lessThan(const Duration(milliseconds: 300)));
+  });
+
+  test('a chunked certificate document over the cap is rejected', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = .json
+        ..write('x' * (certificateResponseMaxBytes + 1));
+      unawaited(request.response.close());
+    });
+    await expectLater(
+      fetchSecureTokenCertificates(
+        url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+        clock: () => now,
+      ),
+      throwsA(isA<CertificateFetchException>()),
+    );
+  });
+
   test('a future Date header does not extend max-age', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
@@ -1819,6 +1960,42 @@ void main() {
     expect(loads, 3);
   });
 
+  test('joiners share one unknown-key refresh', () async {
+    final gate = Completer<void>();
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        if (loads == 1) return certificateSet();
+        if (loads == 2) {
+          await gate.future;
+          return SecureTokenCertificates(
+            byKid: {'test-key': certificate},
+            expiresAt: now,
+          );
+        }
+        return SecureTokenCertificates(
+          byKid: {'test-key': certificate},
+          expiresAt: now,
+        );
+      },
+    );
+    final missing = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'missing'),
+    });
+    final first = exchange.exchange(missing);
+    final second = exchange.exchange(missing);
+    await Future<void>.delayed(.zero);
+    expect(loads, 2);
+    gate.complete();
+    expect((await first).status, 503);
+    expect((await second).status, 401);
+    expect(loads, 3);
+  });
+
   test('a failed certificate load can be retried', () async {
     var loads = 0;
     final exchange = PowerSyncTokenExchange(
@@ -2012,6 +2189,54 @@ DEMO_PASSWORD=demo-only
     );
     expect(settings.projectId, 'from-root');
     expect(settings.jwtKeyB64Url, _key);
+  });
+
+  test('the closest marked dotenv wins over a higher one', () {
+    final root = Directory.systemTemp.createTempSync('token-env-marked');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final pkg = Directory('${root.path}/serverpod/refuge_ps_server')
+      ..createSync(recursive: true);
+    File('${root.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
+    File('${root.path}/.env').writeAsStringSync(
+      'FIREBASE_PROJECT_ID=from-root\nPS_JWK_K=from-root\n',
+    );
+    File('${pkg.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
+    File('${pkg.path}/.env').writeAsStringSync(
+      'FIREBASE_PROJECT_ID=from-package\nPS_JWK_K=$_key\n',
+    );
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: pkg,
+    );
+    expect(settings.projectId, 'from-package');
+    expect(settings.jwtKeyB64Url, _key);
+  });
+
+  test('the compose project env supplies the signing key', () {
+    final root = Directory.systemTemp.createTempSync('token-env-compose');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
+    File('${root.path}/.env').writeAsStringSync(
+      'FIREBASE_PROJECT_ID=from-root\nPS_JWK_K=checkout-key\n',
+    );
+    Directory('${root.path}/infra').createSync();
+    File('${root.path}/infra/compose.yaml').writeAsStringSync('services: {}\n');
+    File('${root.path}/infra/.env').writeAsStringSync('PS_JWK_K=$_key\n');
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvDirectory: root,
+    );
+    expect(settings.projectId, 'from-root');
+    expect(settings.jwtKeyB64Url, _key);
+    final fromProcess = tokenMintSettings(
+      environment: {
+        'PS_JWK_K': _shortKey,
+        'FIREBASE_PROJECT_ID': 'from-process',
+      },
+      dotenvDirectory: root,
+    );
+    expect(fromProcess.projectId, 'from-process');
+    expect(fromProcess.jwtKeyB64Url, _shortKey);
   });
 
   test('dotenv interpolation uses the same value compose expands', () {

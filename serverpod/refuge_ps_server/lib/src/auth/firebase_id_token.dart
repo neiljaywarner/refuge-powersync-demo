@@ -153,15 +153,20 @@ void _requireNotAfter(Object? claim, int now, String code) {
   if (claim is! int || claim > now) throw FirebaseTokenException(code);
 }
 
+/// Certificate documents larger than this are rejected.
+const certificateResponseMaxBytes = 64 * 1024;
+
 /// Loads `kid` to certificate PEM over IPv4.
 ///
 /// Tests pass a local [url] so CI does not call Google. [client] replaces the
 /// IPv4 client. The default target is [secureTokenCertificateUrl]. [timeout]
 /// bounds the headers and the body. A missing `max-age` is cached for one
 /// hour. `max-age=0` is immediately stale. [clock] sets
-/// [SecureTokenCertificates.expiresAt] from the response time. A `Date`
-/// header older than `Age` shortens that lifetime. The body is read after
-/// that stamp. [onBadCertificate] stays null in production, so TLS hostname
+/// [SecureTokenCertificates.expiresAt] from the response time. Freshness is
+/// `max(apparent age, Age + response delay)`, so a `Date` older than `Age`
+/// is not charged the delay again. Redirects are not followed. A non-200 or
+/// a body over [certificateResponseMaxBytes] is dropped unread. The body is
+/// read after that stamp. [onBadCertificate] stays null in production, so TLS hostname
 /// verification stays on. [lookupIpv4] replaces DNS in tests. A timed-out
 /// fetch aborts the request or the body read. An injected [client] stays
 /// open. The supported VPS is IPv4-only, so this fetch does not wait for an
@@ -221,9 +226,22 @@ class _CertificateRead {
       request.abort(_cancelledFetch);
       throw _cancelledFetch;
     }
+    request.followRedirects = false;
     request.persistentConnection = false;
     _request = request;
     final response = await request.close();
+    if (_cancelled) {
+      _drop(response);
+      throw _cancelledFetch;
+    }
+    if (response.statusCode != 200) {
+      _drop(response);
+      throw _cancelledFetch;
+    }
+    if (response.contentLength > certificateResponseMaxBytes) {
+      _drop(response);
+      throw _cancelledFetch;
+    }
     final receivedAt = _clock().toUtc();
     final delay = receivedAt.difference(requestedAt);
     final expiresAt = receivedAt.add(
@@ -233,25 +251,29 @@ class _CertificateRead {
         delay.isNegative ? .zero : delay,
       ),
     );
-    if (_cancelled) {
-      await response.drain<void>();
-      throw _cancelledFetch;
-    }
     final bytes = BytesBuilder(copy: false);
     final done = Completer<void>();
-    _body = response.listen(
-      bytes.add,
+    late final StreamSubscription<List<int>> subscription;
+    subscription = response.listen(
+      (chunk) {
+        if (bytes.length + chunk.length > certificateResponseMaxBytes) {
+          unawaited(subscription.cancel());
+          if (!done.isCompleted) done.completeError(_cancelledFetch);
+          return;
+        }
+        bytes.add(chunk);
+      },
       onError: done.completeError,
       onDone: done.complete,
       cancelOnError: true,
     );
+    _body = subscription;
     try {
       await done.future;
     } finally {
       _body = null;
     }
     if (_cancelled) throw _cancelledFetch;
-    if (response.statusCode != 200) throw _cancelledFetch;
     final fields = response.headers[HttpHeaders.cacheControlHeader] ?? const [];
     return SecureTokenCertificates(
       byKid: _certificateMap(
@@ -260,6 +282,11 @@ class _CertificateRead {
       expiresAt: expiresAt,
       singleUse: _explicitZeroMaxAge(fields),
     );
+  }
+
+  void _drop(HttpClientResponse response) {
+    final body = response.listen(null);
+    unawaited(body.cancel());
   }
 
   void cancel() {
@@ -287,19 +314,23 @@ Duration _certificateTtl(
     response.headers[HttpHeaders.cacheControlHeader] ?? const [],
   );
   if (seconds == null) return const .new(hours: 1);
-  final elapsed = _correctedAge(response, receivedAt) + responseDelay;
+  final elapsed = _initialAge(response, receivedAt, responseDelay);
   final lifetime = Duration(seconds: seconds);
   if (elapsed >= lifetime) return .zero;
   return lifetime - elapsed;
 }
 
-/// RFC 9111 initial age: the older of `Age` and the `Date` header.
-Duration _correctedAge(HttpClientResponse response, DateTime receivedAt) {
-  final age = Duration(seconds: _responseAge(response));
+/// RFC 9111: `max(apparent_age, age_value + response_delay)`.
+Duration _initialAge(
+  HttpClientResponse response,
+  DateTime receivedAt,
+  Duration responseDelay,
+) {
+  final aged = Duration(seconds: _responseAge(response)) + responseDelay;
   final dated = _responseDate(response);
-  if (dated == null) return age;
+  if (dated == null) return aged;
   final apparent = receivedAt.difference(dated);
-  if (apparent.isNegative || apparent <= age) return age;
+  if (apparent.isNegative || apparent <= aged) return aged;
   return apparent;
 }
 

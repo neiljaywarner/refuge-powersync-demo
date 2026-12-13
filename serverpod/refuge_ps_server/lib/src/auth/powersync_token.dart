@@ -95,8 +95,11 @@ TokenHttpResult _mint(
   }
   try {
     final user = verifier.verify(firebaseIdToken);
-    // Firebase is this endpoint's only issuer. Seeded handles stay on the
-    // gateway password login, which this route does not accept.
+    // sub is the Firebase uid. Seeded gateway ids are maya, alex, and jordan.
+    // Only Admin SDK createUser can choose a uid, and this repo has no such
+    // call. member_private reads direct_messages where sender_id or
+    // recipient_id equals auth.user_id(). That table has no seeded rows.
+    // This route does not denylist those handles.
     return TokenHttpResult(200, {
       'token': signPowerSyncJwt(
         subject: user.uid,

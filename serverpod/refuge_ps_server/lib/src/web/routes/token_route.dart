@@ -40,9 +40,11 @@ const unknownKidRefreshCooldown = Duration(seconds: 30);
 /// the exception and may still use that document once.
 ///
 /// Concurrent exchanges share one in-flight load. An unknown `kid` reloads
-/// at most once per [unknownKidRefreshCooldown], measured after a successful
-/// reload. A request that arrives during the reload waits for it. A request
-/// that captured an older set retries the published set before the cooldown.
+/// at most once per [unknownKidRefreshCooldown]. That budget is stamped
+/// when the successful reload finishes, before its future completes, so a
+/// joiner cannot start another one. A request that arrives during the
+/// reload waits for it. A request that captured an older set retries the
+/// published set before the cooldown.
 /// A failed reload does not start the cooldown. A failed optional refresh
 /// falls back to a cache that is still fresh and verifies the waiting token.
 /// A successful refresh replaces that cache, so a removed key stays rejected.
@@ -262,7 +264,7 @@ class PowerSyncTokenExchange {
     if (!refresh && cached != null && _isFresh(cached)) {
       return (certificates: cached, fromFailedRefresh: false);
     }
-    final loading = _fetch();
+    final loading = _fetch(stampUnknownRefresh: refresh && !bounded);
     _loading = loading;
     return _accept(await loading, owner: true, bounded: bounded);
   }
@@ -300,7 +302,9 @@ class PowerSyncTokenExchange {
     return cached;
   }
 
-  Future<SecureTokenCertificates> _fetch() async {
+  Future<SecureTokenCertificates> _fetch({
+    bool stampUnknownRefresh = false,
+  }) async {
     try {
       final loaded = await Future.sync(loadCertificates);
       if (_isFresh(loaded)) {
@@ -310,6 +314,10 @@ class PowerSyncTokenExchange {
         // An expired positive lifetime is not a replacement, so the
         // previous fresh set stays until a later check finds it stale.
         _cached = null;
+      }
+      // Before this future completes, so a joiner sees the same budget.
+      if (stampUnknownRefresh) {
+        _unknownKidRefreshAt = _clock().toUtc().add(unknownKidRefreshCooldown);
       }
       return loaded;
     } finally {
