@@ -132,9 +132,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   title: 'No messages yet',
                   message: 'This demo keeps direct messages on the device.',
                 )
-              else
+              else ...[
                 for (final message in session.messages)
                   Text(message.body, style: theme.textTheme.bodyLarge),
+              ],
               TextButton(
                 onPressed: sessionNotifier.sendMessage,
                 child: Text(
