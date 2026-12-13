@@ -345,11 +345,12 @@ void main() {
           uncertain: stalled.uncertain,
           uploadId: 'aba',
           replayUncertainFirst: !stalled.mayCorrect,
-          post: ({
-            required String httpMethod,
-            required String path,
-            required Map<String, Object?> body,
-          }) async => 401,
+          post:
+              ({
+                required String httpMethod,
+                required String path,
+                required Map<String, Object?> body,
+              }) async => 401,
         );
       } on GatewayUploadException catch (error) {
         expired = error;
