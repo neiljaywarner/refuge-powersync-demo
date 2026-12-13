@@ -1146,8 +1146,9 @@ Future<void> exportTokenForLaterSteps(
   if (token.isEmpty) return;
   final path = githubEnvPath ?? Platform.environment['GITHUB_ENV'];
   if (path == null || path.isEmpty) return;
-  await File(path)
-      .writeAsString('FORGEJO_PUB_TOKEN=$token\n', mode: FileMode.append);
+  await File(
+    path,
+  ).writeAsString('FORGEJO_PUB_TOKEN=$token\n', mode: FileMode.append);
 }
 
 void _mask(String token) {
@@ -1227,8 +1228,10 @@ Future<ProcessResult> runBounded(
     code = -1;
   }
   try {
-    await Future.wait<void>([stdoutDone.future, stderrDone.future])
-        .timeout(killGrace);
+    await Future.wait<void>([
+      stdoutDone.future,
+      stderrDone.future,
+    ]).timeout(killGrace);
   } on TimeoutException {
     await stdoutSub.cancel();
     await stderrSub.cancel();
