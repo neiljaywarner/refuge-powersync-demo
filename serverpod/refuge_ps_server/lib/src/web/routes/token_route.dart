@@ -50,6 +50,8 @@ class PowerSyncTokenExchange {
       );
     } on MaxBodySizeExceeded {
       return const TokenHttpResult(413, {'error': 'payload too large'});
+    } on FormatException {
+      return const TokenHttpResult(400, {'error': 'request body is not utf-8'});
     }
     return exchange(rawBody);
   }

@@ -428,6 +428,25 @@ void main() {
     expect(loads, 0);
   });
 
+  test('a malformed utf-8 body is a bad request', () async {
+    var loads = 0;
+    final result =
+        await PowerSyncTokenExchange(
+          projectId: 'demo-project',
+          jwtKeyB64Url: _key,
+          clock: () => now,
+          loadCertificates: () async {
+            loads++;
+            return certificateSet();
+          },
+        ).exchangeBody(
+          Body(bytes: Uint8List.fromList(const [0xff])),
+        );
+    expect(result.status, 400);
+    expect(result.body, {'error': 'request body is not utf-8'});
+    expect(loads, 0);
+  });
+
   test('a bogus kid does not block a later key rotation', () async {
     var current = now;
     var loads = 0;
