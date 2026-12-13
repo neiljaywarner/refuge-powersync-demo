@@ -155,7 +155,12 @@ Future<SecureTokenCertificates> fetchSecureTokenCertificates({
   reading.ignore();
   try {
     return await reading.timeout(timeout);
-  } on TimeoutException {
+  } on CertificateFetchException {
+    rethrow;
+  } on Exception {
+    // TimeoutException, SocketException, HttpException, TlsException, and
+    // ClientException. The owned client closes below so a later request
+    // can retry.
     throw const CertificateFetchException('certificate fetch failed');
   } finally {
     if (client == null) http.close(force: true);

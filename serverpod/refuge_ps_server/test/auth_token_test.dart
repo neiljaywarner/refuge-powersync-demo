@@ -370,6 +370,93 @@ void main() {
     expect(result.status, 503);
     expect(result.body, {'error': 'certificate fetch failed'});
   });
+
+  test('a transport failure fetching certificates is unavailable', () async {
+    final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = probe.port;
+    await probe.close();
+    final result = await PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () => fetchSecureTokenCertificates(
+        url: Uri.parse('http://127.0.0.1:$port/certs'),
+        timeout: const .new(seconds: 2),
+      ),
+    ).exchange(jsonEncode({'firebaseIdToken': firebaseToken()}));
+    expect(result.status, 503);
+    expect(result.body, {'error': 'certificate fetch failed'});
+  });
+
+  test('an oversized body is rejected before certificates load', () async {
+    var loads = 0;
+    final result = await PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () async {
+        loads++;
+        return certificateSet();
+      },
+    ).exchangeBody(Body.fromString('x' * (tokenRequestMaxBytes + 1)));
+    expect(result.status, 413);
+    expect(result.body, {'error': 'payload too large'});
+    expect(loads, 0);
+  });
+
+  test('a chunked body over the limit is rejected', () async {
+    var loads = 0;
+    final result =
+        await PowerSyncTokenExchange(
+          projectId: 'demo-project',
+          jwtKeyB64Url: _key,
+          clock: () => now,
+          loadCertificates: () async {
+            loads++;
+            return certificateSet();
+          },
+        ).exchangeBody(
+          Body(
+            stream: Stream.fromIterable([
+              Uint8List.fromList(const [1]),
+              Uint8List(tokenRequestMaxBytes),
+            ]),
+          ),
+        );
+    expect(result.status, 413);
+    expect(result.body, {'error': 'payload too large'});
+    expect(loads, 0);
+  });
+
+  test('a bogus kid does not block a later key rotation', () async {
+    var current = now;
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => current,
+      loadCertificates: () async {
+        loads++;
+        return SecureTokenCertificates(
+          byKid: loads < 3
+              ? {'old-key': certificate}
+              : {'old-key': certificate, 'rotated-key': certificate},
+          expiresAt: now.add(const .new(hours: 1)),
+        );
+      },
+    );
+    final bogus = jsonEncode({'firebaseIdToken': firebaseToken(kid: 'bogus')});
+    expect((await exchange.exchange(bogus)).status, 401);
+    expect(loads, 2);
+    final rotated = jsonEncode({
+      'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+    });
+    expect((await exchange.exchange(rotated)).status, 401);
+    expect(loads, 2);
+    current = now.add(unknownKidRefreshCooldown);
+    expect((await exchange.exchange(rotated)).status, 200);
+    expect(loads, 3);
+  });
 }
 
 void _putClaim(Map<String, Object?> claims, String name, Object? value) {

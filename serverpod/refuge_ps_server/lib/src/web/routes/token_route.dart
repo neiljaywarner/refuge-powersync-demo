@@ -4,12 +4,18 @@ import 'package:refuge_ps_server/src/auth/firebase_id_token.dart';
 import 'package:refuge_ps_server/src/auth/powersync_token.dart';
 import 'package:serverpod/serverpod.dart';
 
+/// Unauthenticated token bodies larger than this are rejected.
+const tokenRequestMaxBytes = 16 * 1024;
+
+/// An unknown `kid` may reload certificates at most once per this interval.
+const unknownKidRefreshCooldown = Duration(seconds: 30);
+
 /// Exchanges a Firebase ID token for a PowerSync JWT.
 ///
 /// A body without a string `firebaseIdToken` is rejected before any
 /// certificate load. A successful document is cached until
-/// [SecureTokenCertificates.expiresAt]. An unknown `kid` reloads once;
-/// other rejections do not.
+/// [SecureTokenCertificates.expiresAt]. An unknown `kid` reloads at most
+/// once per [unknownKidRefreshCooldown]. Other rejections do not reload.
 class PowerSyncTokenExchange {
   /// Creates an exchange. [clock] defaults to the current time.
   PowerSyncTokenExchange({
@@ -30,7 +36,23 @@ class PowerSyncTokenExchange {
 
   final DateTime Function() _clock;
   SecureTokenCertificates? _cached;
-  bool _refreshedUnknownKid = false;
+  DateTime? _unknownKidRefreshAt;
+
+  /// Reads at most [tokenRequestMaxBytes], then [exchange].
+  ///
+  /// A known length over the cap fails before the bytes are pulled. A
+  /// chunked body stops once the running total passes the cap.
+  Future<TokenHttpResult> exchangeBody(Body body) async {
+    final String rawBody;
+    try {
+      rawBody = await utf8.decodeStream(
+        body.read(maxLength: tokenRequestMaxBytes),
+      );
+    } on MaxBodySizeExceeded {
+      return const TokenHttpResult(413, {'error': 'payload too large'});
+    }
+    return exchange(rawBody);
+  }
 
   /// Returns the HTTP result. Does not log the body.
   Future<TokenHttpResult> exchange(String rawBody) async {
@@ -40,15 +62,22 @@ class PowerSyncTokenExchange {
       });
     }
     try {
+      final now = _clock().toUtc();
       final certificates = await _load(refresh: false);
       final result = _issue(rawBody, certificates.byKid);
-      if (!_unknownKey(result) || _refreshedUnknownKid) return result;
+      if (!_unknownKey(result) || !_unknownKidRefreshDue(now)) return result;
+      _unknownKidRefreshAt = now.add(unknownKidRefreshCooldown);
       final refreshed = await _load(refresh: true);
-      _refreshedUnknownKid = true;
       return _issue(rawBody, refreshed.byKid);
     } on CertificateFetchException {
       return const TokenHttpResult(503, {'error': 'certificate fetch failed'});
     }
+  }
+
+  bool _unknownKidRefreshDue(DateTime now) {
+    final at = _unknownKidRefreshAt;
+    if (at == null) return true;
+    return !now.isBefore(at);
   }
 
   Future<SecureTokenCertificates> _load({required bool refresh}) async {
@@ -60,7 +89,6 @@ class PowerSyncTokenExchange {
     }
     final loaded = await loadCertificates();
     _cached = loaded;
-    if (!refresh) _refreshedUnknownKid = false;
     return loaded;
   }
 
@@ -100,7 +128,7 @@ class TokenRoute extends Route {
 
   @override
   Future<Result> handleCall(Session session, Request request) async {
-    final result = await _exchange.exchange(await request.readAsString());
+    final result = await _exchange.exchangeBody(request.body);
     return _json(result.status, result.body);
   }
 }
