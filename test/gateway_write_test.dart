@@ -54,6 +54,33 @@ void main() {
     expect(planGatewayBatch([put, delete]), {
       'crud': [put.crudItem, delete.crudItem],
     });
+    expect(() => planGatewayBatch(const []), throwsArgumentError);
+
+    final left = <String, Object?>{'body': 'short'};
+    final right = <String, Object?>{'body': 'short'};
+    final snapshotted = [
+      planGatewayWrite(
+        op: 'PUT',
+        table: 'sanctuary_reflections',
+        id: 'reflection-left',
+        opData: left,
+        config: FeatureConfig.communityOnly,
+      ),
+      planGatewayWrite(
+        op: 'PUT',
+        table: 'sanctuary_reflections',
+        id: 'reflection-right',
+        opData: right,
+        config: FeatureConfig.communityOnly,
+      ),
+    ];
+    left['body'] = 'x' * 40000;
+    right['body'] = 'x' * 40000;
+    expect(planGatewayBatches(snapshotted), hasLength(1));
+    expect(
+      (planGatewayBatches(snapshotted).single['crud']! as List).first,
+      containsPair('opData', {'body': 'short'}),
+    );
   });
 
   test(
@@ -126,6 +153,36 @@ void main() {
       expect(
         () => planGatewayBatches(small.take(1), uploadId: ''),
         throwsArgumentError,
+      );
+      var idle = 0;
+      await postGatewayBatches(
+        writes: const [],
+        post:
+            ({
+              required String httpMethod,
+              required String path,
+              required Map<String, Object?> body,
+            }) async {
+              idle++;
+              return 200;
+            },
+      );
+      expect(idle, 0);
+      expect(
+        () => planGatewayBatches([small.first], uploadId: 'a' * 127),
+        throwsArgumentError,
+      );
+      final wide = List<GatewayWrite>.filled(
+        gatewayBatchLimit * 10 + 1,
+        small.first,
+      );
+      expect(
+        () => planGatewayBatches(wide, uploadId: 'b' * 126),
+        throwsArgumentError,
+      );
+      expect(
+        planGatewayBatches(wide, uploadId: 'b' * 125).last['uploadId'],
+        '${'b' * 125}:10',
       );
     },
   );

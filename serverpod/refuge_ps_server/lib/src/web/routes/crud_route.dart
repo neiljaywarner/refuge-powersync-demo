@@ -16,8 +16,9 @@ class CrudRoute extends Route {
     CrudDatabaseTarget? databaseTarget,
     this.verifier = const Hs256PowerSyncBearer(),
     DateTime Function()? clock,
-  }) : databaseTarget =
-           databaseTarget ?? crudDatabaseTarget(Platform.environment),
+  }) : databaseTarget = database == null
+           ? databaseTarget ?? crudDatabaseTarget(Platform.environment)
+           : databaseTarget,
        _clock = clock ?? DateTime.now,
        super(methods: const {.post});
 
@@ -28,7 +29,10 @@ class CrudRoute extends Route {
   final CrudSql? database;
 
   /// Publication database CRUD writes. This is not the scaffold database.
-  final CrudDatabaseTarget databaseTarget;
+  ///
+  /// Null when [database] is injected, so constructing the route does not
+  /// read `DATABASE_PASSWORD`.
+  final CrudDatabaseTarget? databaseTarget;
 
   /// Token check. Token mint can replace this without editing the route file.
   final PowerSyncBearerVerifier verifier;
@@ -37,8 +41,14 @@ class CrudRoute extends Route {
 
   @override
   Future<Result> handleCall(Session session, Request request) async {
+    final executor = database;
+    final target = databaseTarget;
     final result = await receiveBatch(
-      database: database ?? await connectCrudDatabase(databaseTarget),
+      database:
+          executor ??
+          await connectCrudDatabase(
+            target ?? (throw StateError('DATABASE_PASSWORD is required')),
+          ),
       authorization: request.headers.authorization?.headerValue,
       readBody: () => readCrudBody(
         request.read(maxLength: crudMaxBodyBytes),

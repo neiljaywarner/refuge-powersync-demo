@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -159,7 +160,9 @@ final class CrudDatabaseTarget {
 ///
 /// An empty password is `demo-only` only when `CRUD_ALLOW_DEMO_PASSWORD` is
 /// `true`. `DATABASE_SSLMODE` is `disable`, `require`, or `verifyFull`. When
-/// it is unset, local hosts use `disable` and every other host uses `require`.
+/// it is unset, local hosts use `disable` and every other host uses
+/// `verifyFull`. `require` stays available for a deployment that must skip
+/// certificate checks.
 CrudDatabaseTarget crudDatabaseTarget(Map<String, String> environment) {
   final rawPort = environment['DATABASE_PORT'];
   final host = _text(environment['DATABASE_HOST'], '127.0.0.1');
@@ -183,7 +186,7 @@ String _databasePassword(Map<String, String> environment) {
 pg.SslMode _sslMode(Map<String, String> environment, String host) {
   final configured = environment['DATABASE_SSLMODE'];
   if (configured == null || configured.isEmpty) {
-    return _localHost(host) ? .disable : .require;
+    return _localHost(host) ? .disable : .verifyFull;
   }
   return switch (configured) {
     'disable' => .disable,
@@ -544,15 +547,49 @@ final class PayloadTooLargeException implements Exception {
   const PayloadTooLargeException();
 }
 
-/// Collects [chunks] until [crudMaxBodyBytes]. The chunk that crosses the
-/// limit is not kept, and later chunks are not pulled.
-Future<String> readCrudBody(Stream<List<int>> chunks) async {
+/// How long [readCrudBody] waits for the whole body.
+///
+/// Relic's native listener defaults `bodyTimeout` to 30 seconds and answers
+/// 408 for an inline body that stalls (`relic_native.zig`). Serverpod 4.2.0
+/// binds that listener without replacing the default. A chunked body is
+/// streamed to this handler, and the IO adapter fallback has no body
+/// deadline, so the read keeps the legacy gateway's ten-second limit and
+/// cancels the stream itself.
+const crudBodyTimeout = Duration(seconds: 10);
+
+/// Thrown when [readCrudBody] is still waiting after [crudBodyTimeout].
+final class BodyTimeoutException implements Exception {
+  /// Creates the timeout.
+  const BodyTimeoutException();
+}
+
+/// Collects [chunks] until [crudMaxBodyBytes] or [timeout]. The chunk that
+/// crosses the limit is not kept, and later chunks are not pulled. A stall
+/// cancels [chunks].
+Future<String> readCrudBody(
+  Stream<List<int>> chunks, {
+  Duration timeout = crudBodyTimeout,
+}) async {
   final builder = BytesBuilder(copy: false);
-  await for (final chunk in chunks) {
-    if (builder.length + chunk.length > crudMaxBodyBytes) {
-      throw const PayloadTooLargeException();
+  final iterator = StreamIterator(chunks);
+  final deadline = DateTime.now().add(timeout);
+  try {
+    while (true) {
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) throw const BodyTimeoutException();
+      final more = await iterator.moveNext().timeout(
+        left,
+        onTimeout: () => throw const BodyTimeoutException(),
+      );
+      if (!more) break;
+      final chunk = iterator.current;
+      if (builder.length + chunk.length > crudMaxBodyBytes) {
+        throw const PayloadTooLargeException();
+      }
+      builder.add(chunk);
     }
-    builder.add(chunk);
+  } finally {
+    await iterator.cancel();
   }
   return utf8.decode(builder.takeBytes());
 }
@@ -608,6 +645,8 @@ Future<CrudHttpResult> receiveBatch({
     rawBody = await readBody();
   } on PayloadTooLargeException {
     return const CrudHttpResult(413, {'error': 'payload too large'});
+  } on BodyTimeoutException {
+    return const CrudHttpResult(408, {'error': 'request body timeout'});
   } on MaxBodySizeExceeded {
     return const CrudHttpResult(413, {'error': 'payload too large'});
   } on FormatException catch (error) {
@@ -625,11 +664,16 @@ Future<CrudHttpResult> receiveBatch({
 
 /// Applies every op in a `{"crud": [...]}` body, or rolls them all back.
 ///
-/// An `uploadId` is the caller's name for this attempt. PowerSync can send
-/// its transaction id. A retry sends that same id and receives the stored
-/// applied count without running the operations again, so a newer row is
-/// left alone. A later submission sends a new id, even when the operations
-/// match, and the batch runs again.
+/// An `uploadId` names this attempt. A retry sends the same id and receives
+/// the stored applied count. The receipt is claimed with a transaction lock
+/// before the operations run, so a retry that overlaps the original waits
+/// and then returns that count. It does not write, and a newer row stays.
+/// A later submission sends a new id and runs again.
+///
+/// The id is namespaced by the authenticated user. These tables have no
+/// tenant id. A PowerSync transaction id is a counter in one local database.
+/// It repeats on another device and after a reset, so the connector must
+/// include that database's identity or store its own id with the queued work.
 ///
 /// When `uploadId` is omitted, the id is a hash of the caller and the
 /// canonical operation list. That retry is safe, and it also treats a later
@@ -668,22 +712,12 @@ Future<CrudHttpResult> applyBatch({
   final receiptId = _uploadReceiptId(claims.subject, operations, uploadId);
   try {
     await ensureSanctuaryTables(database);
-    final applied = await database.transaction((tx) async {
-      final saved = await _savedUpload(tx, receiptId, claims.subject);
-      if (saved != null) return saved;
-      var total = 0;
-      for (final operation in operations) {
-        final result = await _applyOp(tx, operation, claims.subject);
-        if (result.status != 200) throw _BatchRejected(result);
-        total += result.body['applied']! as int;
-      }
-      await tx.execute(
-        'INSERT INTO crud_upload_receipts (id, subject, applied) '
-        'VALUES (@id, @subject, @applied)',
-        {'id': receiptId, 'subject': claims.subject, 'applied': total},
-      );
-      return total;
-    });
+    final applied = await _applyClaimed(
+      database,
+      receiptId: receiptId,
+      subject: claims.subject,
+      operations: operations,
+    );
     return CrudHttpResult(200, {'applied': applied});
   } on _BatchRejected catch (rejected) {
     return rejected.result;
@@ -880,7 +914,7 @@ Future<bool> _storedRowMatches(
   ];
   if (columns.isEmpty) return false;
   final rows = await database.query(
-    'SELECT ${columns.join(', ')} FROM $table WHERE id = @id',
+    'SELECT ${columns.join(', ')} FROM $table WHERE id = @id FOR UPDATE',
     {'id': id},
   );
   if (rows.length != 1) return false;
@@ -890,6 +924,69 @@ Future<bool> _storedRowMatches(
   }
   return true;
 }
+
+const _uploadAttempts = 3;
+
+Future<int> _applyClaimed(
+  CrudSql database, {
+  required String receiptId,
+  required String subject,
+  required List<CrudBatchOp> operations,
+}) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      return await database.transaction((tx) async {
+        await _claimUpload(tx, receiptId);
+        final saved = await _savedUpload(tx, receiptId, subject);
+        if (saved != null) return saved;
+        await _lockBatchRows(tx, operations);
+        var total = 0;
+        for (final operation in operations) {
+          final result = await _applyOp(tx, operation, subject);
+          if (result.status != 200) throw _BatchRejected(result);
+          total += result.body['applied']! as int;
+        }
+        await tx.execute(
+          'INSERT INTO crud_upload_receipts (id, subject, applied) '
+          'VALUES (@id, @subject, @applied)',
+          {'id': receiptId, 'subject': subject, 'applied': total},
+        );
+        return total;
+      });
+    } on DatabaseQueryException catch (error) {
+      if (attempt == _uploadAttempts || !_retryableQuery(error.code)) rethrow;
+    }
+  }
+}
+
+Future<void> _claimUpload(CrudSql database, String id) async {
+  await database.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended(@id, CAST(0 AS bigint)))',
+    {'id': id},
+  );
+}
+
+Future<void> _lockBatchRows(
+  CrudSql database,
+  List<CrudBatchOp> operations,
+) async {
+  final keys = [
+    for (final operation in operations) (operation.table, operation.id),
+  ];
+  final unique = {...keys}.toList()
+    ..sort((left, right) {
+      final table = left.$1.compareTo(right.$1);
+      return table == 0 ? left.$2.compareTo(right.$2) : table;
+    });
+  for (final (table, id) in unique) {
+    await database.query(
+      'SELECT id FROM $table WHERE id = @id FOR UPDATE',
+      {'id': id},
+    );
+  }
+}
+
+bool _retryableQuery(String? code) => code == '40P01' || code == '40001';
 
 String _uploadReceiptId(
   String subject,

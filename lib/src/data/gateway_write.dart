@@ -4,13 +4,16 @@ import '../features/feature_config.dart';
 
 /// One local PowerSync op, posted as a single-item `POST /batch`.
 class GatewayWrite {
-  /// Creates a write.
-  const GatewayWrite({
+  /// Creates a write. [opData] is copied so a later change to the caller's
+  /// map cannot resize a chunk that was already planned.
+  GatewayWrite({
     required this.op,
     required this.table,
     required this.id,
-    this.opData,
-  });
+    Map<String, Object?>? opData,
+  }) : opData = opData == null
+           ? null
+           : Map<String, Object?>.unmodifiable(Map<String, Object?>.of(opData));
 
   /// `PUT`, `PATCH`, or `DELETE`.
   final String op;
@@ -101,15 +104,22 @@ final class GatewayUploadException implements Exception {
 
 /// Joins planned writes into one `POST /batch` body.
 ///
-/// Throws [ArgumentError] when [writes] need more than one request. Use
-/// [postGatewayBatches] for that input. [uploadId] is the caller's name for
-/// this attempt. A retry passes the same value.
+/// Throws [ArgumentError] when [writes] is empty or needs more than one
+/// request. Use [postGatewayBatches] for a longer list. [uploadId] names this
+/// attempt. A retry passes the same value. An empty list is not a body
+/// `POST /batch` accepts.
 Map<String, Object?> planGatewayBatch(
   Iterable<GatewayWrite> writes, {
   String? uploadId,
 }) {
   final planned = writes.toList();
-  if (planned.isEmpty) return {'crud': <Object?>[]};
+  if (planned.isEmpty) {
+    throw ArgumentError.value(
+      writes,
+      'writes',
+      'at least one operation is required',
+    );
+  }
   final batches = planGatewayBatches(planned, uploadId: uploadId);
   if (batches.length != 1) {
     throw ArgumentError('writes exceed one POST /batch');
@@ -129,6 +139,7 @@ List<Map<String, Object?>> planGatewayBatches(
 }) {
   _requireUploadId(uploadId);
   final chunks = _chunkWrites(writes, uploadId: uploadId);
+  _requireChunkIds(uploadId, chunks.length);
   return [
     for (var index = 0; index < chunks.length; index++)
       _batchBody(chunks[index], uploadId: _chunkUploadId(uploadId, index)),
@@ -143,6 +154,21 @@ void _requireUploadId(String? uploadId) {
 
 String? _chunkUploadId(String? uploadId, int index) =>
     uploadId == null ? null : '$uploadId:$index';
+
+/// Server limit for one `uploadId`, including the chunk suffix.
+const _uploadIdMax = 128;
+
+void _requireChunkIds(String? uploadId, int count) {
+  if (uploadId == null || count == 0) return;
+  final suffix = ':${count - 1}';
+  if (uploadId.length + suffix.length > _uploadIdMax) {
+    throw ArgumentError.value(
+      uploadId,
+      'uploadId',
+      'is too long once the chunk suffix is added',
+    );
+  }
+}
 
 List<List<GatewayWrite>> _chunkWrites(
   Iterable<GatewayWrite> writes, {
@@ -183,12 +209,17 @@ List<List<GatewayWrite>> _chunkWrites(
 ///
 /// This repo has no PowerSync `uploadData` connector. The demo session only
 /// records [GatewayWrite.method] locally, and `tool/verify_powersync.dart`
-/// still calls per-row `/api/crud/{table}/{id}`. A future connector should
-/// pass the PowerSync transaction id as [uploadId] and reuse it when the
-/// response is lost. [postGatewayBatches] has no resume point, so that retry
-/// sends every chunk again. The same [uploadId] makes the server return each
-/// chunk's saved result, and a newer title stays. A later transaction passes
-/// a new [uploadId], so the same operations run again after the data changes.
+/// still calls per-row `/api/crud/{table}/{id}`. A connector should pass
+/// [uploadId] and reuse it when the response is lost. A PowerSync transaction
+/// id is a local counter. It repeats on another device and after a database
+/// reset, so use an id that includes the local database identity, or store a
+/// unique id with the queued work. The server namespaces that id by the
+/// authenticated user. These tables have no tenant id.
+///
+/// [postGatewayBatches] has no resume point, so that retry sends every chunk
+/// again. The same [uploadId] makes the server return each chunk's saved
+/// result, and a newer title stays. A later upload passes a new [uploadId].
+/// An empty [writes] list posts nothing.
 ///
 /// Omitting [uploadId] asks the server to hash the caller and the operations.
 /// A later identical body is then the same upload: it does not restore the
@@ -203,7 +234,9 @@ Future<void> postGatewayBatches({
   post,
   String? uploadId,
 }) async {
-  final chunks = planGatewayBatches(writes, uploadId: uploadId);
+  final planned = writes.toList();
+  if (planned.isEmpty) return;
+  final chunks = planGatewayBatches(planned, uploadId: uploadId);
   for (final body in chunks) {
     final status = await post(httpMethod: 'POST', path: '/batch', body: body);
     if (status != 200) throw GatewayUploadException(status);

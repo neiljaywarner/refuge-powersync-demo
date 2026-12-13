@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -210,6 +211,16 @@ void main() {
       }),
     );
     expect(route.methods, {Method.post});
+    expect(route.databaseTarget!.database, 'refuge_powersync');
+  });
+
+  test('an injected executor does not require database credentials', () {
+    final route = CrudRoute(
+      jwtKeyB64Url: _key,
+      database: const GuardSql(),
+    );
+    expect(route.database, isA<GuardSql>());
+    expect(route.databaseTarget, isNull);
   });
 
   test('a missing token is 401 before the body is read', () async {
@@ -270,6 +281,29 @@ void main() {
     expect(result.status, 400);
   });
 
+  test('a stalled body is 408 and the read is cancelled', () async {
+    final controller = StreamController<List<int>>();
+    var cancelled = false;
+    controller.onCancel = () {
+      cancelled = true;
+    };
+    addTearDown(controller.close);
+    controller.add(utf8.encode('{"crud":'));
+    final result = await receiveBatch(
+      database: const GuardSql(),
+      authorization: 'Bearer ${tokenFor('maya')}',
+      readBody: () => readCrudBody(
+        controller.stream,
+        timeout: const Duration(milliseconds: 30),
+      ),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 408);
+    expect(result.body, {'error': 'request body timeout'});
+    expect(cancelled, isTrue);
+  });
+
   test('crud writes target the database PowerSync replicates', () {
     expect(() => crudDatabaseTarget(const {}), throwsStateError);
     final target = crudDatabaseTarget(const {
@@ -286,7 +320,13 @@ void main() {
       'DATABASE_PASSWORD': 'secret',
     });
     expect(remote.password, 'secret');
-    expect(remote.sslMode.name, 'require');
+    expect(remote.sslMode.name, 'verifyFull');
+    final compatible = crudDatabaseTarget(const {
+      'DATABASE_HOST': 'db.example',
+      'DATABASE_PASSWORD': 'secret',
+      'DATABASE_SSLMODE': 'require',
+    });
+    expect(compatible.sslMode.name, 'require');
     final clear = crudDatabaseTarget(const {
       'DATABASE_HOST': 'db.example',
       'DATABASE_PASSWORD': 'secret',
@@ -304,7 +344,7 @@ void main() {
         'CRUD_ALLOW_DEMO_PASSWORD': 'true',
       }),
     );
-    expect(route.databaseTarget.database, 'refuge_powersync');
+    expect(route.databaseTarget!.database, 'refuge_powersync');
   });
 
   test('a missing or bad bearer token is 401 and runs no sql', () async {
@@ -425,6 +465,117 @@ void main() {
     expect(result.body, {'applied': 1});
     expect(database.writes, 1);
     expect(database.committed, isTrue);
+  });
+
+  test(
+    'a batch claims its upload before writing and locks rows in id order',
+    () async {
+      final database = _TraceSql();
+      final result = await applyBatch(
+        database: database,
+        authorization: 'Bearer ${tokenFor('maya')}',
+        rawBody: jsonEncode({
+          'uploadId': 'tx-lock',
+          'crud': [
+            _patch('sanctuary_spaces', 'space-b', const {'sort_order': 1}),
+            _patch('sanctuary_spaces', 'space-a', const {'sort_order': 0}),
+          ],
+        }),
+        jwtKeyB64Url: _key,
+        now: _now,
+      );
+      expect(result.status, 200);
+      final claim = database.calls.indexWhere(
+        (call) => call.sql.contains('pg_advisory_xact_lock'),
+      );
+      final saved = database.calls.indexWhere(
+        (call) =>
+            call.sql.startsWith('SELECT applied FROM crud_upload_receipts'),
+      );
+      final updates = database.calls.indexWhere(
+        (call) => call.sql.startsWith('UPDATE'),
+      );
+      final locks = [
+        for (final call in database.calls)
+          if (call.sql.contains('FOR UPDATE')) call.id,
+      ];
+      expect(claim, greaterThanOrEqualTo(0));
+      expect(claim, lessThan(saved));
+      expect(locks.take(2), ['space-a', 'space-b']);
+      expect(
+        database.calls.indexWhere(
+          (call) => call.sql.contains('FOR UPDATE') && call.id == 'space-b',
+        ),
+        lessThan(updates),
+      );
+    },
+  );
+
+  test('a raced retry returns the stored count and does not write', () async {
+    final gate = _ReceiptGate();
+    final leader = applyBatch(
+      database: _GateSql(gate, leader: true),
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'uploadId': 'tx-race',
+        'crud': [_put('sanctuary_reflections', 'reflection-1', _reflection())],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    await gate.reachedWrite.future;
+    final retry = applyBatch(
+      database: _GateSql(gate, leader: false),
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'uploadId': 'tx-race',
+        'crud': [_put('sanctuary_reflections', 'reflection-1', _reflection())],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(gate.secondWrites, 0);
+      gate.parentDeleted = true;
+    } finally {
+      if (!gate.releaseWrite.isCompleted) gate.releaseWrite.complete();
+    }
+    expect((await leader).status, 200);
+    final retried = await retry;
+    expect(retried.status, 200);
+    expect(retried.body, {'applied': 1});
+    expect(gate.secondWrites, 0);
+  });
+
+  test('a deadlock is retried and another query error is not', () async {
+    final deadlock = _FlakySql('40P01');
+    final result = await applyBatch(
+      database: deadlock,
+      authorization: 'Bearer ${tokenFor('maya')}',
+      rawBody: jsonEncode({
+        'crud': [_put('sanctuary_spaces', 'space-1', _space())],
+      }),
+      jwtKeyB64Url: _key,
+      now: _now,
+    );
+    expect(result.status, 200);
+    expect(deadlock.transactions, 2);
+
+    final syntax = _FlakySql('42601');
+    await expectLater(
+      applyBatch(
+        database: syntax,
+        authorization: 'Bearer ${tokenFor('maya')}',
+        rawBody: jsonEncode({
+          'crud': [_put('sanctuary_spaces', 'space-1', _space())],
+        }),
+        jwtKeyB64Url: _key,
+        now: _now,
+      ),
+      throwsA(isA<DatabaseQueryException>()),
+    );
+    expect(syntax.transactions, 1);
   });
 
   test('a unique conflict owned by another id is 409', () async {
@@ -1102,6 +1253,57 @@ void main() {
       );
     });
 
+    test(
+      'another caller with the same upload id writes its own batch',
+      () async {
+        final opened = await _open(sessionBuilder);
+        final quiet = [
+          _put('sanctuary_spaces', 'space-shared', _space(title: 'Quiet')),
+        ];
+        final first = await _send(
+          opened.server,
+          token: tokenFor('maya'),
+          crud: quiet,
+          uploadId: 'tx-1',
+        );
+        expect(first.statusCode, 200);
+        final other = await _send(
+          opened.server,
+          token: tokenFor('alex'),
+          crud: [
+            _put('sanctuary_spaces', 'space-shared', _space(title: 'Loud')),
+          ],
+          uploadId: 'tx-1',
+        );
+        expect(other.statusCode, 200);
+        expect(
+          await _column(
+            opened.database,
+            'sanctuary_spaces',
+            'space-shared',
+            'title',
+          ),
+          'Loud',
+        );
+        final replay = await _send(
+          opened.server,
+          token: tokenFor('maya'),
+          crud: quiet,
+          uploadId: 'tx-1',
+        );
+        expect(replay.statusCode, 200);
+        expect(
+          await _column(
+            opened.database,
+            'sanctuary_spaces',
+            'space-shared',
+            'title',
+          ),
+          'Loud',
+        );
+      },
+    );
+
     test('the same upload id does not replace a newer title', () async {
       final opened = await _open(sessionBuilder);
       final original = [
@@ -1415,6 +1617,143 @@ final class _UpsertRace implements CrudSql {
     final result = await action(this);
     committed = true;
     return result;
+  }
+}
+
+final class _SqlCall {
+  const _SqlCall(this.sql, this.id);
+
+  final String sql;
+  final String? id;
+}
+
+/// Records statements so a test can see claim, lock, and write order.
+final class _TraceSql implements CrudSql {
+  final calls = <_SqlCall>[];
+
+  void _record(String sql, Map<String, Object?> parameters) {
+    calls.add(_SqlCall(sql, parameters['id'] as String?));
+  }
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    _record(sql, parameters);
+    return 1;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    _record(sql, parameters);
+    return const [];
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
+      action(this);
+}
+
+/// One upload paused inside its write, and a retry that must wait for it.
+final class _ReceiptGate {
+  final reachedWrite = Completer<void>();
+  final releaseWrite = Completer<void>();
+  final unlocked = Completer<void>();
+  var locked = false;
+  var parentDeleted = false;
+  var secondWrites = 0;
+  int? applied;
+}
+
+final class _GateSql implements CrudSql {
+  _GateSql(this.gate, {required this.leader});
+
+  final _ReceiptGate gate;
+  final bool leader;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async {
+    if (sql.startsWith('INSERT INTO crud_upload_receipts')) {
+      gate.applied = parameters['applied'] as int;
+      return 1;
+    }
+    if (sql.contains('ON CONFLICT') && sql.contains('sanctuary_reflections')) {
+      if (!leader) {
+        gate.secondWrites += 1;
+        if (gate.parentDeleted) {
+          throw DatabaseForeignKeyViolationException(
+            'insert or update on table violates foreign key constraint',
+            code: '23503',
+          );
+        }
+        return 1;
+      }
+      if (!gate.reachedWrite.isCompleted) gate.reachedWrite.complete();
+      await gate.releaseWrite.future;
+      return 1;
+    }
+    return 0;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    if (sql.contains('pg_advisory_xact_lock')) {
+      if (leader) {
+        gate.locked = true;
+        return const [];
+      }
+      if (gate.locked) await gate.unlocked.future;
+      return const [];
+    }
+    if (sql.contains('crud_upload_receipts')) {
+      final applied = gate.applied;
+      if (applied == null) return const [];
+      return [
+        [applied],
+      ];
+    }
+    return const [];
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) async {
+    try {
+      return await action(this);
+    } finally {
+      if (leader && !gate.unlocked.isCompleted) gate.unlocked.complete();
+    }
+  }
+}
+
+/// Fails the first transaction with [code], then applies the batch.
+final class _FlakySql implements CrudSql {
+  _FlakySql(this.code);
+
+  final String code;
+  var transactions = 0;
+
+  @override
+  Future<int> execute(String sql, Map<String, Object?> parameters) async => 0;
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql,
+    Map<String, Object?> parameters,
+  ) async => const [];
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) {
+    transactions += 1;
+    if (transactions == 1) {
+      throw DatabaseQueryException('query failed', code: code);
+    }
+    return _ReplaySql(
+      conflictDetail: 'Key (id)=(space-1) already exists.',
+    ).transaction(action);
   }
 }
 
