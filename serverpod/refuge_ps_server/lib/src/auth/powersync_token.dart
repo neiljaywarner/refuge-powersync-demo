@@ -18,7 +18,8 @@ class TokenHttpResult {
 /// Signs an HS256 PowerSync JWT. [subject] is the Firebase uid.
 ///
 /// The header `kid` is `demo` and `aud` is `powersync`. [keyB64Url] is the
-/// raw key material in `PS_JWK_K`, not a JSON web key document.
+/// raw key material in `PS_JWK_K`, not a JSON web key document. HS256
+/// requires at least 32 decoded bytes.
 String signPowerSyncJwt({
   required String subject,
   required String keyB64Url,
@@ -34,10 +35,9 @@ String signPowerSyncJwt({
     'exp': issued.add(ttl).millisecondsSinceEpoch ~/ 1000,
   });
   final signingInput = '$header.$payload';
-  final mac = Hmac(
-    sha256,
-    base64Url.decode(base64Url.normalize(keyB64Url)),
-  ).convert(utf8.encode(signingInput));
+  final mac = Hmac(sha256, _hmacKey(keyB64Url)).convert(
+    utf8.encode(signingInput),
+  );
   return '$signingInput.${_b64(mac.bytes)}';
 }
 
@@ -73,7 +73,7 @@ TokenHttpResult _mint(
   String jwtKeyB64Url,
   DateTime? now,
 ) {
-  if (jwtKeyB64Url.isEmpty) {
+  if (!_validHmacKey(jwtKeyB64Url)) {
     return const TokenHttpResult(500, {'error': 'token mint unavailable'});
   }
   try {
@@ -103,6 +103,21 @@ Object? _decode(String rawBody) {
 }
 
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
+
+/// HS256 key material. Fewer than 32 bytes, or undecodable text, is invalid.
+bool _validHmacKey(String keyB64Url) {
+  try {
+    return _hmacKey(keyB64Url).length >= 32;
+  } on FormatException {
+    return false;
+  }
+}
+
+List<int> _hmacKey(String keyB64Url) {
+  final key = base64Url.decode(base64Url.normalize(keyB64Url));
+  if (key.length < 32) throw const FormatException('PS_JWK_K');
+  return key;
+}
 
 String _b64Json(Map<String, Object?> value) =>
     _b64(utf8.encode(jsonEncode(value)));

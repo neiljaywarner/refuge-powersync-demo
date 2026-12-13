@@ -5,8 +5,10 @@ import 'dart:typed_data';
 
 import 'package:basic_utils/basic_utils.dart';
 import 'package:crypto/crypto.dart';
+import 'package:refuge_ps_server/server.dart';
 import 'package:refuge_ps_server/src/auth/firebase_id_token.dart';
 import 'package:refuge_ps_server/src/auth/powersync_token.dart';
+import 'package:refuge_ps_server/src/generated/serverpod.dart' as app;
 import 'package:refuge_ps_server/src/web/routes/token_route.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
@@ -14,8 +16,11 @@ import 'package:test/test.dart';
 /// Fixed clock for every token in this file.
 final DateTime now = .utc(2026, 12, 6, 12);
 
-/// Same placeholder key material the gateway tests use. Not a production secret.
-const _key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyE';
+/// 32 decoded bytes. HS256 rejects anything shorter. Not a production secret.
+const _key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyEhISE';
+
+/// 31 decoded bytes. Used to prove the minter rejects a short key.
+const _shortKey = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMS1ieXRlcyEhIQ';
 
 /// Sentinel so a claim helper can tell "use now" from an explicit null.
 const _keep = Object();
@@ -164,6 +169,7 @@ void main() {
     expect(payload['aud'], 'powersync');
     expect(payload['iat'], _seconds(now));
     expect(payload['exp'], _seconds(now.add(const .new(hours: 1))));
+    expect(_b64Decode(_key), hasLength(32));
     final mac = Hmac(sha256, _b64Decode(_key)).convert(
       utf8.encode('$headerPart.$payloadPart'),
     );
@@ -174,16 +180,22 @@ void main() {
     'post /api/auth/token returns the powersync jwt and the same uid',
     () async {
       final firebase = firebaseToken();
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => server.close(force: true));
-      server.listen((request) {
-        unawaited(_serve(request, verifier()));
-      });
+      final pod = _tokenPod();
+      registerPowerSyncTokenRoute(
+        pod,
+        projectId: 'demo-project',
+        jwtKeyB64Url: _key,
+        loadCertificates: () async => certificateSet(),
+        clock: () => now,
+      );
+      await pod.start();
+      addTearDown(() => pod.shutdown(exitProcess: false));
+      final port = pod.webServer.port!;
 
       final client = HttpClient();
       addTearDown(client.close);
       final request = await client.postUrl(
-        Uri.parse('http://127.0.0.1:${server.port}/api/auth/token'),
+        Uri.parse('http://127.0.0.1:$port/api/auth/token'),
       );
       request.headers.contentType = .json;
       request.write(jsonEncode({'firebaseIdToken': firebase}));
@@ -222,6 +234,22 @@ void main() {
       now: now,
     );
     expect(result.status, 400);
+  });
+
+  test('a signing key shorter than 32 bytes is rejected', () {
+    final result = issuePowerSyncToken(
+      rawBody: jsonEncode({'firebaseIdToken': firebaseToken()}),
+      verifier: verifier(),
+      jwtKeyB64Url: _shortKey,
+      now: now,
+    );
+    expect(result.status, 500);
+    expect(result.body, {'error': 'token mint unavailable'});
+    expect(
+      () =>
+          signPowerSyncJwt(subject: 'uid-123', keyB64Url: _shortKey, now: now),
+      throwsFormatException,
+    );
   });
 
   test('the token route accepts only post', () {
@@ -275,6 +303,28 @@ void main() {
     expect(certs.expiresAt, now.add(const .new(hours: 1)));
   });
 
+  test(
+    'max-age zero makes the certificate document immediately stale',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        request.response
+          ..statusCode = 200
+          ..headers.contentType = .json
+          ..headers.set(HttpHeaders.cacheControlHeader, 'public, max-age=0')
+          ..write(jsonEncode({'test-key': 'pem'}));
+        unawaited(request.response.close());
+      });
+
+      final certs = await fetchSecureTokenCertificates(
+        url: Uri.parse('http://127.0.0.1:${server.port}/certs'),
+        clock: () => now,
+      );
+      expect(certs.expiresAt, now);
+    },
+  );
+
   test('a stalled certificate fetch fails closed', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
@@ -286,6 +336,77 @@ void main() {
       ),
       throwsA(isA<CertificateFetchException>()),
     );
+  });
+
+  test('a timed out tls handshake closes the tcp socket', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close());
+    final accepted = Completer<Socket>();
+    server.listen((socket) {
+      if (!accepted.isCompleted) accepted.complete(socket);
+    });
+    await expectLater(
+      fetchSecureTokenCertificates(
+        url: Uri.parse('https://127.0.0.1:${server.port}/certs'),
+        timeout: const .new(milliseconds: 200),
+        clock: () => now,
+      ),
+      throwsA(isA<CertificateFetchException>()),
+    );
+    final socket = await accepted.future.timeout(const .new(seconds: 2));
+    final closed = Completer<void>();
+    socket.listen(
+      (_) {},
+      onDone: () {
+        if (!closed.isCompleted) closed.complete();
+      },
+      onError: (Object _, StackTrace _) {
+        if (!closed.isCompleted) closed.complete();
+      },
+    );
+    addTearDown(socket.destroy);
+    await closed.future.timeout(const .new(seconds: 2));
+  });
+
+  test('a tls certificate fetch reads the document', () async {
+    final context = SecurityContext(withTrustedRoots: false)
+      ..useCertificateChainBytes(utf8.encode(certificate))
+      ..usePrivateKeyBytes(
+        utf8.encode(CryptoUtils.encodeRSAPrivateKeyToPem(privateKey)),
+      );
+    final server = await SecureServerSocket.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+      context,
+    );
+    addTearDown(() => server.close());
+    final body = jsonEncode({'test-key': 'pem'});
+    server.listen(
+      (socket) {
+        socket.write(
+          'HTTP/1.1 200 OK\r\n'
+          'Content-Type: application/json\r\n'
+          'Content-Length: ${body.length}\r\n'
+          'Cache-Control: public, max-age=120\r\n'
+          '\r\n'
+          '$body',
+        );
+        unawaited(socket.close());
+      },
+      onError: (Object _) {},
+    );
+    final url = Uri.parse('https://127.0.0.1:${server.port}/certs');
+    await expectLater(
+      fetchSecureTokenCertificates(url: url, clock: () => now),
+      throwsA(isA<CertificateFetchException>()),
+    );
+    final certs = await fetchSecureTokenCertificates(
+      url: url,
+      clock: () => now,
+      onBadCertificate: (_) => true,
+    );
+    expect(certs.byKid['test-key'], 'pem');
+    expect(certs.expiresAt, now.add(const .new(seconds: 120)));
   });
 
   test('a missing firebase token does not load certificates', () async {
@@ -500,6 +621,7 @@ void main() {
       loadCertificates: () async {
         loads++;
         if (loads == 1) current = now.add(const .new(seconds: 20));
+        if (loads == 2) current = now.add(const .new(seconds: 35));
         return SecureTokenCertificates(
           byKid: switch (loads) {
             1 => {'old-key': certificate},
@@ -519,13 +641,16 @@ void main() {
     });
     expect((await exchange.exchange(rotated)).status, 200);
     expect(loads, 2);
-    current = now.add(const .new(seconds: 30));
+    // 30s after the refresh started (now+20), still inside the cooldown that
+    // began when the refresh finished (now+35).
+    current = now.add(const .new(seconds: 50));
     final newer = jsonEncode({
       'firebaseIdToken': firebaseToken(kid: 'newer-key'),
     });
     expect((await exchange.exchange(newer)).status, 401);
     expect(loads, 2);
-    current = now.add(const .new(seconds: 50));
+    // 30s after the refresh finished.
+    current = now.add(const .new(seconds: 65));
     expect((await exchange.exchange(newer)).status, 200);
     expect(loads, 3);
   });
@@ -606,6 +731,97 @@ void main() {
     expect(loads, 2);
   });
 
+  test('a synchronous certificate loader failure can be retried', () async {
+    var loads = 0;
+    final exchange = PowerSyncTokenExchange(
+      projectId: 'demo-project',
+      jwtKeyB64Url: _key,
+      clock: () => now,
+      loadCertificates: () {
+        loads++;
+        if (loads == 1) {
+          throw const CertificateFetchException('certificate fetch failed');
+        }
+        return Future.value(certificateSet());
+      },
+    );
+    final body = jsonEncode({'firebaseIdToken': firebaseToken()});
+    expect((await exchange.exchange(body)).status, 503);
+    expect((await exchange.exchange(body)).status, 200);
+    expect(loads, 2);
+  });
+
+  test(
+    'a request retries the certificate set published while it waited',
+    () async {
+      Future<TokenHttpResult>? second;
+      var loads = 0;
+      late PowerSyncTokenExchange exchange;
+      exchange = PowerSyncTokenExchange(
+        projectId: 'demo-project',
+        jwtKeyB64Url: _key,
+        clock: () => now,
+        loadCertificates: () async {
+          loads++;
+          if (loads == 1) {
+            return SecureTokenCertificates(
+              byKid: {'old-key': certificate},
+              expiresAt: now.add(const .new(hours: 1)),
+            );
+          }
+          scheduleMicrotask(() {
+            second = exchange.exchange(
+              jsonEncode({
+                'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+              }),
+            );
+          });
+          return SecureTokenCertificates(
+            byKid: {'old-key': certificate, 'rotated-key': certificate},
+            expiresAt: now.add(const .new(hours: 1)),
+          );
+        },
+      );
+      final rotated = jsonEncode({
+        'firebaseIdToken': firebaseToken(kid: 'rotated-key'),
+      });
+      expect((await exchange.exchange(rotated)).status, 200);
+      expect(second, isNotNull);
+      expect((await second!).status, 200);
+      expect(loads, 2);
+    },
+  );
+
+  test('token settings prefer the process environment over dotenv', () {
+    final settings = tokenMintSettings(
+      environment: {
+        'FIREBASE_PROJECT_ID': 'from-env',
+        'PS_JWK_K': _key,
+      },
+      dotenv: {
+        'FIREBASE_PROJECT_ID': 'from-file',
+        'PS_JWK_K': 'from-file',
+      },
+    );
+    expect(settings.projectId, 'from-env');
+    expect(settings.jwtKeyB64Url, _key);
+  });
+
+  test('token settings read the shared dotenv when the process is empty', () {
+    final settings = tokenMintSettings(
+      environment: const {},
+      dotenvText:
+          '''
+# comment
+export FIREBASE_PROJECT_ID=demo-project
+PS_JWK_K="$_key"
+DEMO_PASSWORD=demo-only
+''',
+    );
+    expect(settings.projectId, 'demo-project');
+    expect(settings.jwtKeyB64Url, _key);
+  });
+
   test('a bogus kid does not block a later key rotation', () async {
     var current = now;
     var loads = 0;
@@ -675,21 +891,17 @@ String _tamper(String token) {
   return '${parts[0]}.${parts[1]}.${_b64(bytes)}';
 }
 
-Future<void> _serve(
-  HttpRequest request,
-  FirebaseIdTokenVerifier verifier,
-) async {
-  final raw = await utf8.decoder.bind(request).join();
-  final result = issuePowerSyncToken(
-    rawBody: raw,
-    verifier: verifier,
-    jwtKeyB64Url: _key,
-    now: now,
+app.Serverpod _tokenPod() {
+  final endpoint = ServerConfig(
+    port: 0,
+    publicScheme: 'http',
+    publicHost: 'localhost',
+    publicPort: 0,
   );
-  request.response.statusCode = result.status;
-  request.response.headers.contentType = .json;
-  request.response.write(jsonEncode(result.body));
-  await request.response.close();
+  return app.Serverpod(
+    [],
+    config: ServerpodConfig(apiServer: endpoint, webServer: endpoint),
+  );
 }
 
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
