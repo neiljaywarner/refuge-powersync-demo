@@ -102,11 +102,15 @@ final class GatewayUploadException implements Exception {
 /// Joins planned writes into one `POST /batch` body.
 ///
 /// Throws [ArgumentError] when [writes] need more than one request. Use
-/// [postGatewayBatches] for that input.
-Map<String, Object?> planGatewayBatch(Iterable<GatewayWrite> writes) {
+/// [postGatewayBatches] for that input. [uploadId] is the caller's name for
+/// this attempt. A retry passes the same value.
+Map<String, Object?> planGatewayBatch(
+  Iterable<GatewayWrite> writes, {
+  String? uploadId,
+}) {
   final planned = writes.toList();
   if (planned.isEmpty) return {'crud': <Object?>[]};
-  final batches = planGatewayBatches(planned);
+  final batches = planGatewayBatches(planned, uploadId: uploadId);
   if (batches.length != 1) {
     throw ArgumentError('writes exceed one POST /batch');
   }
@@ -115,21 +119,51 @@ Map<String, Object?> planGatewayBatch(Iterable<GatewayWrite> writes) {
 
 /// Splits [writes] into `POST /batch` bodies of at most [gatewayBatchLimit]
 /// operations and [gatewayBatchMaxBytes] UTF-8 bytes.
-List<Map<String, Object?>> planGatewayBatches(Iterable<GatewayWrite> writes) =>
-    [for (final chunk in _chunkWrites(writes)) _batchBody(chunk)];
+///
+/// Each chunk is named `[uploadId]` plus its index when [uploadId] is set, so
+/// a retry of this attempt names the same chunks. Omit it and the server
+/// hashes the operations instead.
+List<Map<String, Object?>> planGatewayBatches(
+  Iterable<GatewayWrite> writes, {
+  String? uploadId,
+}) {
+  _requireUploadId(uploadId);
+  final chunks = _chunkWrites(writes, uploadId: uploadId);
+  return [
+    for (var index = 0; index < chunks.length; index++)
+      _batchBody(chunks[index], uploadId: _chunkUploadId(uploadId, index)),
+  ];
+}
 
-List<List<GatewayWrite>> _chunkWrites(Iterable<GatewayWrite> writes) {
+void _requireUploadId(String? uploadId) {
+  if (uploadId != null && uploadId.isEmpty) {
+    throw ArgumentError.value(uploadId, 'uploadId', 'must not be empty');
+  }
+}
+
+String? _chunkUploadId(String? uploadId, int index) =>
+    uploadId == null ? null : '$uploadId:$index';
+
+List<List<GatewayWrite>> _chunkWrites(
+  Iterable<GatewayWrite> writes, {
+  String? uploadId,
+}) {
   final batches = <List<GatewayWrite>>[];
   final current = <GatewayWrite>[];
   for (final write in writes) {
     final next = [...current, write];
     final tooWide = next.length > gatewayBatchLimit;
-    final tooBig = _batchBytes(next) > gatewayBatchMaxBytes;
+    final tooBig =
+        _batchBytes(next, uploadId: _chunkUploadId(uploadId, batches.length)) >
+        gatewayBatchMaxBytes;
     if (!tooWide && !tooBig) {
       current.add(write);
       continue;
     }
-    if (current.isEmpty || _batchBytes([write]) > gatewayBatchMaxBytes) {
+    final aloneIndex = current.isEmpty ? batches.length : batches.length + 1;
+    if (current.isEmpty ||
+        _batchBytes([write], uploadId: _chunkUploadId(uploadId, aloneIndex)) >
+            gatewayBatchMaxBytes) {
       throw ArgumentError.value(
         write.id,
         'writes',
@@ -147,11 +181,18 @@ List<List<GatewayWrite>> _chunkWrites(Iterable<GatewayWrite> writes) {
 
 /// Posts each chunk with [GatewayWrite.httpMethod] and [GatewayWrite.path].
 ///
-/// PowerSync keeps the client transaction until the upload finishes, and
-/// retries that whole transaction when the response is lost. These chunks
-/// have no resume point, so the next attempt sends every chunk again. The
-/// server stores each completed batch and returns that saved result, so the
-/// resent chunk does not replace a newer row.
+/// This repo has no PowerSync `uploadData` connector. The demo session only
+/// records [GatewayWrite.method] locally, and `tool/verify_powersync.dart`
+/// still calls per-row `/api/crud/{table}/{id}`. A future connector should
+/// pass the PowerSync transaction id as [uploadId] and reuse it when the
+/// response is lost. [postGatewayBatches] has no resume point, so that retry
+/// sends every chunk again. The same [uploadId] makes the server return each
+/// chunk's saved result, and a newer title stays. A later transaction passes
+/// a new [uploadId], so the same operations run again after the data changes.
+///
+/// Omitting [uploadId] asks the server to hash the caller and the operations.
+/// A later identical body is then the same upload: it does not restore the
+/// original title, and it does not replace a newer one.
 Future<void> postGatewayBatches({
   required Iterable<GatewayWrite> writes,
   required Future<int> Function({
@@ -160,20 +201,22 @@ Future<void> postGatewayBatches({
     required Map<String, Object?> body,
   })
   post,
+  String? uploadId,
 }) async {
-  for (final chunk in _chunkWrites(writes)) {
-    final status = await post(
-      httpMethod: chunk.first.httpMethod,
-      path: chunk.first.path,
-      body: _batchBody(chunk),
-    );
+  final chunks = planGatewayBatches(writes, uploadId: uploadId);
+  for (final body in chunks) {
+    final status = await post(httpMethod: 'POST', path: '/batch', body: body);
     if (status != 200) throw GatewayUploadException(status);
   }
 }
 
-Map<String, Object?> _batchBody(List<GatewayWrite> writes) => {
+Map<String, Object?> _batchBody(
+  List<GatewayWrite> writes, {
+  String? uploadId,
+}) => {
+  'uploadId': ?uploadId,
   'crud': [for (final write in writes) write.crudItem],
 };
 
-int _batchBytes(List<GatewayWrite> writes) =>
-    utf8.encode(jsonEncode(_batchBody(writes))).length;
+int _batchBytes(List<GatewayWrite> writes, {String? uploadId}) =>
+    utf8.encode(jsonEncode(_batchBody(writes, uploadId: uploadId))).length;

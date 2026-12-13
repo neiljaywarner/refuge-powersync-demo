@@ -116,6 +116,17 @@ void main() {
         throwsA(isA<GatewayUploadException>()),
       );
       expect(posted, hasLength(1));
+
+      final tagged = planGatewayBatches(small.take(2), uploadId: 'tx-7');
+      final retried = planGatewayBatches(small.take(2), uploadId: 'tx-7');
+      final later = planGatewayBatches(small.take(2), uploadId: 'tx-8');
+      expect(tagged, retried);
+      expect(tagged.single['uploadId'], 'tx-7:0');
+      expect(later.single['uploadId'], 'tx-8:0');
+      expect(
+        () => planGatewayBatches(small.take(1), uploadId: ''),
+        throwsArgumentError,
+      );
     },
   );
 

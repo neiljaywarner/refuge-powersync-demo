@@ -1102,6 +1102,106 @@ void main() {
       );
     });
 
+    test('the same upload id does not replace a newer title', () async {
+      final opened = await _open(sessionBuilder);
+      final original = [
+        _put('sanctuary_spaces', 'space-1', _space(title: 'Quiet')),
+      ];
+      final first = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: original,
+        uploadId: 'tx-1',
+      );
+      expect(first.statusCode, 200);
+      final edited = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _patch('sanctuary_spaces', 'space-1', const {'title': 'Newer'}),
+        ],
+        uploadId: 'tx-edit',
+      );
+      expect(edited.statusCode, 200);
+      final replay = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: original,
+        uploadId: 'tx-1',
+      );
+      expect(replay.statusCode, 200);
+      expect(replay.body, {'applied': 1});
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-1', 'title'),
+        'Newer',
+      );
+      final replaced = await _send(
+        opened.server,
+        token: tokenFor('maya'),
+        crud: [
+          _put('sanctuary_spaces', 'space-1', _space(title: 'Loud')),
+        ],
+        uploadId: 'tx-1',
+      );
+      expect(replaced.statusCode, 200);
+      expect(
+        await _column(opened.database, 'sanctuary_spaces', 'space-1', 'title'),
+        'Newer',
+      );
+    });
+
+    test(
+      'a new upload id applies the same batch after the title changes',
+      () async {
+        final opened = await _open(sessionBuilder);
+        final original = [
+          _put('sanctuary_spaces', 'space-1', _space(title: 'Quiet')),
+        ];
+        final first = await _send(
+          opened.server,
+          token: tokenFor('maya'),
+          crud: original,
+          uploadId: 'tx-1',
+        );
+        expect(first.statusCode, 200);
+        final edited = await _send(
+          opened.server,
+          token: tokenFor('maya'),
+          crud: [
+            _patch('sanctuary_spaces', 'space-1', const {'title': 'Newer'}),
+          ],
+          uploadId: 'tx-edit',
+        );
+        expect(edited.statusCode, 200);
+        expect(
+          await _column(
+            opened.database,
+            'sanctuary_spaces',
+            'space-1',
+            'title',
+          ),
+          'Newer',
+        );
+        final again = await _send(
+          opened.server,
+          token: tokenFor('maya'),
+          crud: original,
+          uploadId: 'tx-2',
+        );
+        expect(again.statusCode, 200);
+        expect(again.body, {'applied': 1});
+        expect(
+          await _column(
+            opened.database,
+            'sanctuary_spaces',
+            'space-1',
+            'title',
+          ),
+          'Quiet',
+        );
+      },
+    );
+
     test('a null parent comment id is stored', () async {
       final opened = await _open(sessionBuilder);
       await _send(
@@ -1392,6 +1492,7 @@ Future<({int statusCode, Map<String, Object?> body})> _send(
   HttpServer server, {
   String? token,
   List<Map<String, Object?>>? crud,
+  String? uploadId,
 }) async {
   final client = HttpClient();
   try {
@@ -1403,7 +1504,12 @@ Future<({int statusCode, Map<String, Object?> body})> _send(
     }
     if (crud != null) {
       request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({'crud': crud}));
+      request.write(
+        jsonEncode({
+          'uploadId': ?uploadId,
+          'crud': crud,
+        }),
+      );
     }
     final response = await request.close();
     final raw = await utf8.decoder.bind(response).join();

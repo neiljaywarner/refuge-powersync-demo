@@ -625,9 +625,17 @@ Future<CrudHttpResult> receiveBatch({
 
 /// Applies every op in a `{"crud": [...]}` body, or rolls them all back.
 ///
-/// The caller and the operation list identify a completed batch. A retry of
-/// that same list returns the stored applied count and does not run the
-/// operations again, so an earlier write cannot reject the replay.
+/// An `uploadId` is the caller's name for this attempt. PowerSync can send
+/// its transaction id. A retry sends that same id and receives the stored
+/// applied count without running the operations again, so a newer row is
+/// left alone. A later submission sends a new id, even when the operations
+/// match, and the batch runs again.
+///
+/// When `uploadId` is omitted, the id is a hash of the caller and the
+/// canonical operation list. That retry is safe, and it also treats a later
+/// identical body as the same upload, so an intervening edit is not
+/// overwritten and is not restored either. Send a new `uploadId` to apply
+/// the same operations after the data changes.
 Future<CrudHttpResult> applyBatch({
   required CrudSql database,
   required String? authorization,
@@ -646,15 +654,18 @@ Future<CrudHttpResult> applyBatch({
   } on JwtException catch (error) {
     return CrudHttpResult(401, {'error': error.message});
   }
+  final String? uploadId;
   final List<CrudBatchOp> operations;
   try {
+    final decoded = jsonDecode(rawBody);
+    uploadId = _uploadIdOf(decoded);
     operations = parseCrudBatch(rawBody);
   } on FormatException catch (error) {
     return CrudHttpResult(400, {'error': error.message});
   } on ArgumentError catch (error) {
     return CrudHttpResult(400, {'error': '${error.message}'});
   }
-  final receiptId = _uploadReceiptId(claims.subject, operations);
+  final receiptId = _uploadReceiptId(claims.subject, operations, uploadId);
   try {
     await ensureSanctuaryTables(database);
     final applied = await database.transaction((tx) async {
@@ -687,6 +698,16 @@ Future<CrudHttpResult> applyBatch({
   } on ArgumentError catch (error) {
     return CrudHttpResult(400, {'error': '${error.message}'});
   }
+}
+
+/// Reads `uploadId` when the body carries one.
+String? _uploadIdOf(Object? decoded) {
+  if (decoded is! Map || !decoded.containsKey('uploadId')) return null;
+  final value = decoded['uploadId'];
+  if (value is! String || value.isEmpty || value.length > 128) {
+    throw ArgumentError('uploadId must be 1 to 128 characters');
+  }
+  return value;
 }
 
 /// Reads a PowerSync `crud` batch. The list holds 1 to [crudBatchLimit] ops.
@@ -870,7 +891,14 @@ Future<bool> _storedRowMatches(
   return true;
 }
 
-String _uploadReceiptId(String subject, List<CrudBatchOp> operations) {
+String _uploadReceiptId(
+  String subject,
+  List<CrudBatchOp> operations,
+  String? uploadId,
+) {
+  if (uploadId != null) {
+    return sha256.convert(utf8.encode('id\n$subject\n$uploadId')).toString();
+  }
   final payload = jsonEncode({
     'subject': subject,
     'crud': [
@@ -883,7 +911,7 @@ String _uploadReceiptId(String subject, List<CrudBatchOp> operations) {
         },
     ],
   });
-  return sha256.convert(utf8.encode(payload)).toString();
+  return sha256.convert(utf8.encode('crud\n$payload')).toString();
 }
 
 Map<String, Object?>? _canonicalOpData(Map<String, Object?>? data) {
