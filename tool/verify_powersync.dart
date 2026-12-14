@@ -183,6 +183,64 @@ Future<void> main() async {
     stdout.writeln(
       'powersync-roundtrip: one reflection row, synced to Alex, private message hidden',
     );
+    await _psql(
+      project,
+      env,
+      'CREATE DATABASE refuge_ps OWNER postgres;',
+      database: 'postgres',
+    );
+    await _psql(
+      project,
+      env,
+      'CREATE TABLE IF NOT EXISTS public.sanctuary_reflections ('
+      'id TEXT PRIMARY KEY, '
+      'space_id TEXT NOT NULL, '
+      'author_id TEXT NOT NULL, '
+      'author_name TEXT NOT NULL, '
+      'body TEXT NOT NULL, '
+      'created_at TIMESTAMPTZ NOT NULL DEFAULT now()'
+      ');',
+      database: 'refuge_ps',
+    );
+    final serverpodPubGet = await _run(
+      'dart',
+      ['pub', 'get'],
+      workingDirectory: 'serverpod',
+      timeout: const Duration(minutes: 4),
+    );
+    if (serverpodPubGet.code != 0) {
+      stderr.writeln('serverpod dart pub get failed:');
+      stderr.writeln(serverpodPubGet.out);
+      stderr.writeln(serverpodPubGet.err);
+      exitCode = 1;
+      return;
+    }
+    final serverpodVerify = await _run(
+      'dart',
+      ['run', 'bin/verify_serverpod_sync.dart'],
+      workingDirectory: 'serverpod/contract_test',
+      env: {
+        ...Platform.environment,
+        'PS_JWK_K': key,
+        'DATABASE_HOST': '127.0.0.1',
+        'DATABASE_PORT': '$pgPort',
+        'DATABASE_PASSWORD': 'demo-only',
+        'CRUD_ALLOW_DEMO_PASSWORD': 'true',
+        'POSTGRES_USER': 'postgres',
+        'POSTGRES_PASSWORD': 'demo-only',
+        'PS_HOST_PORT': '$psPort',
+      },
+      timeout: const Duration(minutes: 4),
+    );
+    stdout.write(serverpodVerify.out);
+    stderr.write(serverpodVerify.err);
+    if (serverpodVerify.code != 0) {
+      stderr.writeln(
+        'serverpod-powersync-roundtrip failed with exit ${serverpodVerify.code}.',
+      );
+      exitCode = 1;
+      return;
+    }
   } finally {
     gateway?.kill();
     await _run('docker', [
@@ -356,7 +414,7 @@ Future<Set<String>> _syncOnce(int psPort, String token) async {
         final body = await response.transform(utf8.decoder).join();
         final message = 'sync/stream returned ${response.statusCode}: $body';
         if (response.statusCode == 401 || response.statusCode == 403) {
-          throw _AuthSyncException(message);
+          throw _AuthSyncError(message);
         }
         throw StateError(message);
       }
@@ -483,12 +541,14 @@ Future<_Done> _run(
   String executable,
   List<String> args, {
   Map<String, String>? env,
+  String? workingDirectory,
   Duration timeout = const Duration(minutes: 2),
 }) async {
   final process = await Process.start(
     executable,
     args,
     environment: env,
+    workingDirectory: workingDirectory,
     runInShell: false,
   );
   final out = StringBuffer();
