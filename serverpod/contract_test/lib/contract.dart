@@ -762,7 +762,8 @@ Future<({int status, Map<String, Object?> body})> _requestRaw(
   }
   final response = await request.close();
   final raw = await utf8.decoder.bind(response).join();
-  if (raw.isEmpty) return (status: response.statusCode, body: const {});
+  if (raw.isEmpty)
+    return (status: response.statusCode, body: const <String, Object?>{});
   final Object? decoded;
   try {
     decoded = jsonDecode(raw);
