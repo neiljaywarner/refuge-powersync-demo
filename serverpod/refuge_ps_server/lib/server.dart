@@ -4,12 +4,23 @@ import 'package:serverpod_cloud_storage/serverpod_cloud_storage.dart';
 
 import 'src/auth/firebase_id_token.dart';
 import 'src/cache_busting.dart';
+import 'src/crud/powersync_bearer.dart';
 import 'src/generated/serverpod.dart';
+import 'src/web/routes/crud_route.dart';
 import 'src/web/routes/root.dart';
 import 'src/web/routes/token_route.dart';
 
 /// The starting point of the Serverpod server.
 void run(List<String> args) async {
+  final String jwtKey;
+  try {
+    jwtKey = requirePowerSyncKey(tokenMintSettings().jwtKeyB64Url);
+  } on MissingPowerSyncKeyException catch (error) {
+    stderr.writeln(error.reason);
+    exitCode = 1;
+    return;
+  }
+
   // Initialize Serverpod. The generated Serverpod class is already connected
   // with your project's generated code.
   final pod = Serverpod(args);
@@ -20,6 +31,10 @@ void run(List<String> args) async {
   pod.webServer.addRoute(RootRoute(), '/index.html');
   // Exchanges a Firebase ID token for a PowerSync JWT. Do not log the body.
   registerPowerSyncTokenRoute(pod);
+  pod.webServer.addRoute(
+    CrudRoute(jwtKeyB64Url: jwtKey),
+    '/batch',
+  );
 
   // Serve all files in the web/static relative directory under /web.
   // These are used by the default web page.
