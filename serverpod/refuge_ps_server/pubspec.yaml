@@ -4,11 +4,16 @@ description: Starting point for a Serverpod server.
 # homepage: https://www.example.com
 
 environment:
+  # Dot shorthands (`.new`, `.utc`) need Dart 3.10. This bound is 3.12.2.
+  # CI pins 3.14.2 in .github/workflows/serverpod.yml.
   sdk: '^3.12.2'
 
 resolution: workspace
 
 dependencies:
+  # pub.dev. Forgejo hosts refuge_* packages, not these public packages.
+  basic_utils: ^5.8.2
+  crypto: ^3.0.8
   serverpod: 4.2.0
   serverpod_cloud_storage: 4.2.0
 
