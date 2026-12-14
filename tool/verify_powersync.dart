@@ -414,7 +414,7 @@ Future<Set<String>> _syncOnce(int psPort, String token) async {
         final body = await response.transform(utf8.decoder).join();
         final message = 'sync/stream returned ${response.statusCode}: $body';
         if (response.statusCode == 401 || response.statusCode == 403) {
-          throw _AuthSyncError(message);
+          throw _AuthSyncException(message);
         }
         throw StateError(message);
       }
