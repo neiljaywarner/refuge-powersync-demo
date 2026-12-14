@@ -6,6 +6,25 @@ import 'dart:typed_data';
 import 'package:postgres/postgres.dart';
 import 'package:refuge_powersync_gateway/gateway.dart';
 
+/// Postgres port from `DATABASE_PORT`. Unset and blank both mean 5432.
+int gatewayDatabasePort(String? raw) =>
+    raw == null || raw.trim().isEmpty ? 5432 : int.parse(raw);
+
+/// Password from `DATABASE_PASSWORD`. A blank value is missing.
+///
+/// `demo-only` is used only for a local host when `CRUD_ALLOW_DEMO_PASSWORD`
+/// is exactly `true`. An exported empty password does not become `demo-only`.
+String gatewayDatabasePassword({
+  required String? password,
+  required String? allowDemo,
+  required String host,
+}) {
+  if (password != null && password.isNotEmpty) return password;
+  final local = host == 'localhost' || host == '127.0.0.1' || host == '::1';
+  if (allowDemo == 'true' && local) return 'demo-only';
+  throw StateError('DATABASE_PASSWORD is required');
+}
+
 const _maxBodyBytes = 64 * 1024;
 const _bodyReadTimeout = Duration(seconds: 10);
 
@@ -21,7 +40,19 @@ Future<void> main(List<String> args) async {
     return;
   }
   final host = Platform.environment['DATABASE_HOST'] ?? '127.0.0.1';
-  final port = int.parse(Platform.environment['DATABASE_PORT'] ?? '5432');
+  final port = gatewayDatabasePort(Platform.environment['DATABASE_PORT']);
+  final String password;
+  try {
+    password = gatewayDatabasePassword(
+      password: Platform.environment['DATABASE_PASSWORD'],
+      allowDemo: Platform.environment['CRUD_ALLOW_DEMO_PASSWORD'],
+      host: host,
+    );
+  } on StateError catch (error) {
+    stderr.writeln(error.message);
+    exitCode = 1;
+    return;
+  }
   final listen = int.parse(Platform.environment['GATEWAY_PORT'] ?? '8081');
   final db = Pool<void>.withEndpoints([
     Endpoint(
@@ -29,7 +60,7 @@ Future<void> main(List<String> args) async {
       port: port,
       database: 'refuge_powersync',
       username: 'refuge_app',
-      password: Platform.environment['DATABASE_PASSWORD'] ?? 'demo-only',
+      password: password,
     ),
   ], settings: PoolSettings(maxConnectionCount: 4, sslMode: SslMode.disable));
   final server = await HttpServer.bind(InternetAddress.anyIPv4, listen);
