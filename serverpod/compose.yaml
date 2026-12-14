@@ -1,0 +1,140 @@
+# Isolated preprod stack for the Serverpod replacement (ADR 0006, #29).
+# Keeps its own project name, network, and volumes separate from
+# infra/compose.yaml and deploy/preprod (refuge_ps_live).
+name: refuge_ps_serverpod
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    container_name: refuge_ps_serverpod_postgres
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_slot_wal_keep_size=1GB
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../infra/postgres/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-postgres} -d refuge_powersync
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - serverpod_net
+
+  powersync:
+    image: ${POWERSYNC_IMAGE:-journeyapps/powersync-service:latest}
+    container_name: refuge_ps_serverpod_powersync
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command:
+      - start
+      - -r
+      - unified
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      PS_DATA_SOURCE_URI: ${PS_DATA_SOURCE_URI:?set PS_DATA_SOURCE_URI}
+      PS_STORAGE_SOURCE_URI: ${PS_STORAGE_SOURCE_URI:?set PS_STORAGE_SOURCE_URI}
+      PS_PORT: "8080"
+      PS_JWK_K: ${PS_JWK_K:?set PS_JWK_K}
+    ports:
+      - "127.0.0.1:${PS_HOST_PORT:-8085}:8080"
+    volumes:
+      - ../infra/powersync/service.yaml:/config/service.yaml:ro
+      - ../infra/powersync/sync-config.yaml:/config/sync-config.yaml:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/probes/liveness').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+    networks:
+      - serverpod_net
+
+  serverpod_db:
+    image: ${SERVERPOD_DB_IMAGE:-postgres:16}
+    container_name: refuge_ps_serverpod_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SERVERPOD_DATABASE_USER:-postgres}
+      POSTGRES_DB: ${SERVERPOD_DATABASE_NAME:-refuge_ps}
+      POSTGRES_PASSWORD: ${SERVERPOD_DATABASE_PASSWORD:?set SERVERPOD_DATABASE_PASSWORD}
+    volumes:
+      - serverpod_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${SERVERPOD_DATABASE_USER:-postgres} -d ${SERVERPOD_DATABASE_NAME:-refuge_ps}
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - serverpod_net
+
+  serverpod:
+    build:
+      context: .
+      dockerfile: refuge_ps_server/Dockerfile
+    container_name: refuge_ps_serverpod_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      serverpod_db:
+        condition: service_healthy
+    environment:
+      runmode: ${SERVERPOD_RUNMODE:-production}
+      PS_JWK_K: ${PS_JWK_K:?set PS_JWK_K}
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:?set FIREBASE_PROJECT_ID}
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
+      DATABASE_SSLMODE: ${DATABASE_SSLMODE:-disable}
+      SERVERPOD_APPLY_MIGRATIONS: "true"
+      SERVERPOD_DATABASE_HOST: serverpod_db
+      SERVERPOD_DATABASE_PORT: "5432"
+      SERVERPOD_DATABASE_NAME: ${SERVERPOD_DATABASE_NAME:-refuge_ps}
+      SERVERPOD_DATABASE_USER: ${SERVERPOD_DATABASE_USER:-postgres}
+      SERVERPOD_DATABASE_REQUIRE_SSL: "false"
+      SERVERPOD_DATABASE_PASSWORD: ${SERVERPOD_DATABASE_PASSWORD:?set SERVERPOD_DATABASE_PASSWORD}
+      SERVERPOD_PASSWORD_database: ${SERVERPOD_DATABASE_PASSWORD:?set SERVERPOD_DATABASE_PASSWORD}
+    ports:
+      - "127.0.0.1:${SERVERPOD_API_PORT:-8180}:8080"
+      - "127.0.0.1:${SERVERPOD_INSIGHTS_PORT:-8181}:8081"
+      - "127.0.0.1:${SERVERPOD_WEB_PORT:-8182}:8082"
+    networks:
+      - serverpod_net
+
+networks:
+  serverpod_net:
+    name: refuge_ps_serverpod_net
+    driver: bridge
+
+volumes:
+  pgdata:
+    name: refuge_ps_serverpod_pgdata
+  serverpod_pgdata:
+    name: refuge_ps_serverpod_internal_pgdata

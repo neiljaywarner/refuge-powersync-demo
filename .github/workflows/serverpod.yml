@@ -41,3 +41,5 @@ jobs:
         run: |
           dart pub get
           dart test
+      - name: Validate preprod compose
+        run: docker compose -f serverpod/compose.yaml --env-file serverpod/.env.example config --quiet
