@@ -7,3 +7,4 @@ environment:
 workspace:
   - refuge_ps_client
   - refuge_ps_server
+  - contract_test

@@ -41,3 +41,9 @@ jobs:
         run: |
           dart pub get
           dart test
+      - name: Shared contract
+        run: |
+          if [ -d server ]; then
+            (cd server && dart pub get)
+          fi
+          (cd serverpod/contract_test && dart test)
