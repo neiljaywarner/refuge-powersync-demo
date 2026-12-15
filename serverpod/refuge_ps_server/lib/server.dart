@@ -4,9 +4,11 @@ import 'package:serverpod_cloud_storage/serverpod_cloud_storage.dart';
 
 import 'src/auth/firebase_id_token.dart';
 import 'src/cache_busting.dart';
+import 'src/crud/crud_gateway.dart';
 import 'src/crud/powersync_bearer.dart';
 import 'src/generated/serverpod.dart';
 import 'src/web/routes/crud_route.dart';
+import 'src/web/routes/health_route.dart';
 import 'src/web/routes/root.dart';
 import 'src/web/routes/token_route.dart';
 
@@ -23,18 +25,16 @@ void run(List<String> args) async {
 
   // Initialize Serverpod. The generated Serverpod class is already connected
   // with your project's generated code.
-  final pod = Serverpod(args);
+  final pod = Serverpod(
+    args,
+    authenticationHandler: routeHandledAuthentication,
+  );
 
   // Setup a default page at the web root.
   // These are used by the default page.
+  registerRefugeRoutes(pod, jwtKeyB64Url: jwtKey);
   pod.webServer.addRoute(RootRoute(), '/');
   pod.webServer.addRoute(RootRoute(), '/index.html');
-  // Exchanges a Firebase ID token for a PowerSync JWT. Do not log the body.
-  registerPowerSyncTokenRoute(pod);
-  pod.webServer.addRoute(
-    CrudRoute(jwtKeyB64Url: jwtKey),
-    '/batch',
-  );
 
   // Serve all files in the web/static relative directory under /web.
   // These are used by the default web page.
@@ -60,6 +60,47 @@ void run(List<String> args) async {
 
   // Start the server.
   await pod.start();
+}
+
+/// Leaves Serverpod RPC sessions unauthenticated so HTTP routes (`POST /batch`,
+/// `POST /api/auth/token`) perform their own bearer/ID-token verification
+/// without triggering Serverpod's throwing `defaultAuthenticationHandler`.
+Future<AuthenticationInfo?> routeHandledAuthentication(
+  Session session,
+  String key,
+) async => null;
+
+/// Binds `GET /healthz`, `POST /api/auth/token`, and `POST /batch` on [pod].
+///
+/// Tests inject [database], [loadCertificates], and [clock] so the shared
+/// contract suite exercises the production routes without live Google calls.
+void registerRefugeRoutes(
+  Serverpod pod, {
+  String? projectId,
+  String? jwtKeyB64Url,
+  CrudSql? database,
+  CrudDatabaseTarget? databaseTarget,
+  Future<SecureTokenCertificates> Function()? loadCertificates,
+  DateTime Function()? clock,
+}) {
+  final settings = _resolvedMintSettings(projectId, jwtKeyB64Url);
+  pod.webServer.addRoute(HealthRoute(), '/healthz');
+  registerPowerSyncTokenRoute(
+    pod,
+    projectId: settings.projectId,
+    jwtKeyB64Url: settings.jwtKeyB64Url,
+    loadCertificates: loadCertificates,
+    clock: clock,
+  );
+  pod.webServer.addRoute(
+    CrudRoute(
+      jwtKeyB64Url: settings.jwtKeyB64Url,
+      database: database,
+      databaseTarget: databaseTarget,
+      clock: clock,
+    ),
+    '/batch',
+  );
 }
 
 /// Binds `POST /api/auth/token`.
