@@ -25,7 +25,10 @@ void run(List<String> args) async {
 
   // Initialize Serverpod. The generated Serverpod class is already connected
   // with your project's generated code.
-  final pod = Serverpod(args);
+  final pod = Serverpod(
+    args,
+    authenticationHandler: routeHandledAuthentication,
+  );
 
   // Setup a default page at the web root.
   // These are used by the default page.
@@ -58,6 +61,14 @@ void run(List<String> args) async {
   // Start the server.
   await pod.start();
 }
+
+/// Leaves Serverpod RPC sessions unauthenticated so HTTP routes (`POST /batch`,
+/// `POST /api/auth/token`) perform their own bearer/ID-token verification
+/// without triggering Serverpod's throwing `defaultAuthenticationHandler`.
+Future<AuthenticationInfo?> routeHandledAuthentication(
+  Session session,
+  String key,
+) async => null;
 
 /// Binds `GET /healthz`, `POST /api/auth/token`, and `POST /batch` on [pod].
 ///

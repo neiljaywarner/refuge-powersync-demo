@@ -134,6 +134,7 @@ Future<ServerpodContractHarness> startServerpodContractHarness({
   final pod = app.Serverpod(
     [],
     config: ServerpodConfig(apiServer: endpoint, webServer: endpoint),
+    authenticationHandler: server_app.routeHandledAuthentication,
   );
   server_app.registerRefugeRoutes(
     pod,
