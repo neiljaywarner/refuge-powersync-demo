@@ -1,13 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:basic_utils/basic_utils.dart';
 import 'package:crypto/crypto.dart';
+import 'package:refuge_ps_server/server.dart' as server_app;
 import 'package:refuge_ps_server/src/auth/firebase_id_token.dart';
 import 'package:refuge_ps_server/src/crud/crud_gateway.dart';
 import 'package:refuge_ps_server/src/crud/powersync_bearer.dart';
+import 'package:refuge_ps_server/src/generated/serverpod.dart' as app;
 import 'package:refuge_ps_server/src/web/routes/token_route.dart';
+import 'package:serverpod/serverpod.dart' show ServerConfig, ServerpodConfig;
 
 /// How a backend receives CRUD writes during dual-run parity testing (#28).
 enum BackendWriteMode {
@@ -98,9 +102,21 @@ final class TestFirebaseKeypair {
   }
 }
 
-/// Starts a loopback Serverpod HTTP harness serving `GET /healthz`,
-/// `POST /api/auth/token`, and `POST /batch` against [crudSql].
-Future<HttpServer> startServerpodContractHarness({
+/// Running real Serverpod web server wired with production routes for testing.
+final class ServerpodContractHarness {
+  ServerpodContractHarness._(this._pod, this.base);
+
+  final app.Serverpod _pod;
+
+  /// Base HTTP URI exposed by the Serverpod web server.
+  final Uri base;
+
+  /// Stops the underlying Serverpod instance cleanly.
+  Future<void> close() => _pod.shutdown(exitProcess: false);
+}
+
+/// Starts a real loopback [app.Serverpod] wired via [server_app.registerRefugeRoutes].
+Future<ServerpodContractHarness> startServerpodContractHarness({
   required CrudSql crudSql,
   required String jwtKeyB64Url,
   required TestFirebaseKeypair keypair,
@@ -109,53 +125,32 @@ Future<HttpServer> startServerpodContractHarness({
   DateTime Function()? clock,
 }) async {
   final currentClock = clock ?? () => DateTime.now().toUtc();
-  final exchange = PowerSyncTokenExchange(
+  final endpoint = ServerConfig(
+    port: 0,
+    publicScheme: 'http',
+    publicHost: 'localhost',
+    publicPort: 0,
+  );
+  final pod = app.Serverpod(
+    [],
+    config: ServerpodConfig(apiServer: endpoint, webServer: endpoint),
+  );
+  server_app.registerRefugeRoutes(
+    pod,
     projectId: projectId,
     jwtKeyB64Url: jwtKeyB64Url,
+    database: crudSql,
     loadCertificates: () async => keypair.certificates(
       kid: kid,
       expiresAt: currentClock().add(const .new(hours: 1)),
     ),
     clock: currentClock,
   );
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-  server.listen((request) async {
-    try {
-      final path = request.uri.path;
-      if (request.method == 'GET' && path == '/healthz') {
-        await _writeJson(request.response, 200, const {'status': 'ok'});
-        return;
-      }
-      if (request.method == 'POST' && path == '/api/auth/token') {
-        final raw = await utf8.decoder.bind(request).join();
-        final result = await exchange.exchange(raw);
-        await _writeJson(request.response, result.status, result.body);
-        return;
-      }
-      if (request.method == 'POST' && path == '/batch') {
-        final result = await receiveBatch(
-          database: crudSql,
-          authorization: request.headers.value(HttpHeaders.authorizationHeader),
-          readBody: () => readCrudBody(request),
-          jwtKeyB64Url: jwtKeyB64Url,
-          clock: currentClock,
-        );
-        final challenge = result.status == 401 ? 'Bearer' : null;
-        if (challenge != null) {
-          request.response.headers.set(
-            HttpHeaders.wwwAuthenticateHeader,
-            challenge,
-          );
-        }
-        await _writeJson(request.response, result.status, result.body);
-        return;
-      }
-      await _writeJson(request.response, 404, const {'error': 'not found'});
-    } on Object catch (error) {
-      await _writeJson(request.response, 500, {'error': '$error'});
-    }
-  });
-  return server;
+  await pod.start();
+  return ServerpodContractHarness._(
+    pod,
+    Uri.parse('http://127.0.0.1:${pod.webServer.port!}/'),
+  );
 }
 
 /// Exchanges a Firebase ID token at `POST /api/auth/token` for a PowerSync JWT.
@@ -177,17 +172,6 @@ Future<String> mintServerpodToken(Uri base, String firebaseIdToken) async {
   } finally {
     client.close(force: true);
   }
-}
-
-Future<void> _writeJson(
-  HttpResponse response,
-  int status,
-  Map<String, Object?> body,
-) async {
-  response.statusCode = status;
-  response.headers.contentType = ContentType.json;
-  response.write(jsonEncode(body));
-  await response.close();
 }
 
 /// Shared contract assertions run identically against both backends.
@@ -478,16 +462,15 @@ Future<void> expectBackendContract(
       ),
     };
     final oversizedMethod = writeMode == .batch ? 'POST' : 'PUT';
-    final oversized = await _requestRaw(
-      client,
-      oversizedMethod,
+    final oversizedStatus = await _sendOversizedStatus(
       oversizedUri,
+      method: oversizedMethod,
       token: ownerToken,
       rawBody: oversizedPayload,
     );
-    if (oversized.status != 413) {
+    if (oversizedStatus != 413) {
       throw ContractFailure(
-        'oversized body expected 413, got ${oversized.status} ${oversized.body}',
+        'oversized body expected 413, got $oversizedStatus',
       );
     }
   } finally {
@@ -575,13 +558,37 @@ Future<void> expectServerpodContractExtras(
       ),
       clock: () => current,
     );
-    final demoToken = demoKeypair.signIdToken(subject: owner, now: current);
-    final wrongProjectResult = await prodExchange.exchange(
-      jsonEncode({'firebaseIdToken': demoToken}),
+    final validProdToken = prodKeypair.signIdToken(
+      subject: owner,
+      projectId: 'prod-project',
+      kid: 'prod-key',
+      now: current,
     );
-    if (wrongProjectResult.status != 401) {
+    final validProdResult = await prodExchange.exchange(
+      jsonEncode({'firebaseIdToken': validProdToken}),
+    );
+    if (validProdResult.status != 200 ||
+        validProdResult.body['token'] is! String) {
       throw ContractFailure(
-        'prod issuer expected 401 for demo token, got ${wrongProjectResult.status}',
+        'prod issuer positive control expected 200, got '
+        '${validProdResult.status} ${validProdResult.body}',
+      );
+    }
+
+    final wrongProjectToken = prodKeypair.signIdToken(
+      subject: owner,
+      projectId: 'demo-project',
+      kid: 'prod-key',
+      now: current,
+    );
+    final wrongProjectResult = await prodExchange.exchange(
+      jsonEncode({'firebaseIdToken': wrongProjectToken}),
+    );
+    if (wrongProjectResult.status != 401 ||
+        wrongProjectResult.body['error'] != 'badAudience') {
+      throw ContractFailure(
+        'prod issuer expected 401 badAudience for demo aud/iss, got '
+        '${wrongProjectResult.status} ${wrongProjectResult.body}',
       );
     }
 
@@ -594,9 +601,11 @@ Future<void> expectServerpodContractExtras(
     final untrustedKeyResult = await prodExchange.exchange(
       jsonEncode({'firebaseIdToken': forgedProdToken}),
     );
-    if (untrustedKeyResult.status != 401) {
+    if (untrustedKeyResult.status != 401 ||
+        untrustedKeyResult.body['error'] != 'badSignature') {
       throw ContractFailure(
-        'prod cert expected 401 for untrusted RSA key, got ${untrustedKeyResult.status}',
+        'prod cert expected 401 badSignature for untrusted RSA key, got '
+        '${untrustedKeyResult.status} ${untrustedKeyResult.body}',
       );
     }
   } finally {
@@ -630,6 +639,10 @@ void _assertPowerSyncTokenClaims(
   final parts = token.split('.');
   if (parts.length != 3) {
     throw const ContractFailure('token must have 3 JWT segments');
+  }
+  final header = _decodeJsonMap(parts[0]);
+  if (header['alg'] != 'HS256' || header['kid'] != 'demo') {
+    throw ContractFailure('expected HS256 kid=demo header, got $header');
   }
   final payload = _decodeJsonMap(parts[1]);
   final aud = payload['aud'];
@@ -757,8 +770,10 @@ Future<({int status, Map<String, Object?> body})> _requestRaw(
     request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
   }
   if (rawBody != null) {
+    final bytes = utf8.encode(rawBody);
     request.headers.contentType = ContentType.json;
-    request.write(rawBody);
+    request.contentLength = bytes.length;
+    request.add(bytes);
   }
   final response = await request.close();
   final raw = await utf8.decoder.bind(response).join();
@@ -783,6 +798,68 @@ Future<({int status, Map<String, Object?> body})> _requestRaw(
   );
 }
 
+Future<int> _sendOversizedStatus(
+  Uri url, {
+  required String method,
+  required String token,
+  required String rawBody,
+}) async {
+  final socket = await Socket.connect(url.host, url.port);
+  socket.done.ignore();
+  final status = Completer<int>();
+  final buffer = StringBuffer();
+  final subscription = socket.listen(
+    (chunk) {
+      buffer.write(utf8.decode(chunk, allowMalformed: true));
+      final text = buffer.toString();
+      final lineEnd = text.indexOf('\r\n');
+      if (lineEnd < 0 || status.isCompleted) return;
+      final parts = text.substring(0, lineEnd).split(' ');
+      final code = parts.length >= 2 ? int.tryParse(parts[1]) : null;
+      if (code == null) {
+        status.completeError(
+          ContractFailure('$method $url invalid status line: $text'),
+        );
+      } else {
+        status.complete(code);
+      }
+    },
+    onError: (Object error, StackTrace stack) {
+      if (!status.isCompleted) status.completeError(error, stack);
+    },
+    onDone: () {
+      if (!status.isCompleted) {
+        status.completeError(
+          ContractFailure('$method $url closed without HTTP response'),
+        );
+      }
+    },
+    cancelOnError: true,
+  );
+  try {
+    final bytes = utf8.encode(rawBody);
+    final header =
+        '$method ${url.path} HTTP/1.1\r\n'
+        'Host: ${url.host}:${url.port}\r\n'
+        'Authorization: Bearer $token\r\n'
+        'Content-Type: application/json\r\n'
+        'Content-Length: ${bytes.length}\r\n'
+        'Connection: close\r\n'
+        '\r\n';
+    try {
+      socket.add(utf8.encode(header));
+      socket.add(bytes);
+      await socket.flush();
+    } on SocketException {
+      // Early 413 servers may close the socket before unread body bytes flush.
+    }
+    return await status.future.timeout(const .new(seconds: 5));
+  } finally {
+    await subscription.cancel();
+    socket.destroy();
+  }
+}
+
 String _signCustomAudienceJwt({
   required String subject,
   required String audience,
@@ -804,9 +881,18 @@ String _signCustomAudienceJwt({
 }
 
 String _tamperSignature(String token) {
-  final last = token.codeUnitAt(token.length - 1);
-  final replacement = last == 0x41 ? 'B' : 'A';
-  return '${token.substring(0, token.length - 1)}$replacement';
+  final parts = token.split('.');
+  if (parts.length != 3) {
+    throw const ContractFailure('token must have 3 JWT segments');
+  }
+  final sig = Uint8List.fromList(
+    base64Url.decode(base64Url.normalize(parts[2])),
+  );
+  if (sig.isEmpty) {
+    throw const ContractFailure('token signature is empty');
+  }
+  sig[0] ^= 0xff;
+  return '${parts[0]}.${parts[1]}.${_b64(sig)}';
 }
 
 Map<String, Object?> _decodeJsonMap(String b64Part) {

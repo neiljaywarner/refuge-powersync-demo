@@ -16,7 +16,7 @@ Future<void> main() async {
   final dbHost = env['DATABASE_HOST'] ?? '127.0.0.1';
   final dbPort = int.parse(env['DATABASE_PORT'] ?? '5432');
   final pgUser = env['POSTGRES_USER'] ?? 'postgres';
-  final pgPassword = env['POSTGRES_PASSWORD'] ?? 'demo-only';
+  final pgPassword = _requireEnv(env, 'POSTGRES_PASSWORD');
   final psPort = int.parse(_requireEnv(env, 'PS_HOST_PORT'));
 
   // Intentionally pass DATABASE_NAME=refuge_ps to verify Serverpod ignores it
@@ -32,13 +32,13 @@ Future<void> main() async {
   }
   final crudSql = await connectCrudDatabase(crudTarget);
   final keypair = TestFirebaseKeypair.generate();
-  final server = await startServerpodContractHarness(
+  final harness = await startServerpodContractHarness(
     crudSql: crudSql,
     jwtKeyB64Url: jwtKey,
     keypair: keypair,
   );
   try {
-    final base = Uri.parse('http://127.0.0.1:${server.port}/');
+    final base = harness.base;
     Future<String> tokenFor(String subject) =>
         mintServerpodToken(base, keypair.signIdToken(subject: subject));
 
@@ -160,7 +160,8 @@ Future<void> main() async {
       'serverpod-powersync-roundtrip: contract green, refuge_powersync=1 refuge_ps=0, synced to Alex, private message hidden',
     );
   } finally {
-    await server.close(force: true);
+    await harness.close();
+    await closeCrudDatabases();
   }
 }
 

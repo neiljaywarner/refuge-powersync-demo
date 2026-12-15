@@ -212,6 +212,15 @@ String _text(String? value, String fallback) =>
 
 final _publicationPools = <String, PostgresCrudSql>{};
 
+/// Closes all cached publication database pools.
+Future<void> closeCrudDatabases() async {
+  final pools = _publicationPools.values.toList();
+  _publicationPools.clear();
+  for (final pool in pools) {
+    await pool.close();
+  }
+}
+
 /// Opens one pool per distinct [target] and reuses it for later calls.
 ///
 /// Host, port, database, user, password, and TLS mode are all part of the
@@ -269,6 +278,9 @@ final class PostgresCrudSql implements CrudSql {
   @override
   Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
       _pool.runTx((session) => action(_PostgresTx(session)));
+
+  /// Closes the underlying connection pool.
+  Future<void> close() => _pool.close();
 }
 
 /// Statements bound to one pooled transaction.

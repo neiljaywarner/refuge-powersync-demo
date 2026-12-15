@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart' as pg;
 import 'package:refuge_ps_contract_test/contract.dart';
 import 'package:refuge_ps_server/src/crud/crud_gateway.dart';
@@ -11,23 +13,36 @@ import 'package:serverpod_embedded_postgres/serverpod_embedded_postgres.dart';
 import 'package:test/test.dart';
 
 const _jwkKey = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyEhISE';
+const _testPassword = 'test-only';
 final _fixedNow = DateTime.utc(2026, 12, 14, 12);
 
 void main() {
-  late Directory pgDataDir;
-  late EmbeddedPostgresHarness pgCluster;
+  Directory? pgDataDir;
+  EmbeddedPostgresHarness? pgCluster;
   late int pgPort;
 
   setUpAll(() async {
-    pgDataDir = await Directory.systemTemp.createTemp('contract-pg-');
-    pgCluster = await EmbeddedPostgresHarness.start(pgDataDir);
-    pgPort = pgCluster.port;
+    final dir = await Directory.systemTemp.createTemp('contract-pg-');
+    pgDataDir = dir;
+    try {
+      final cluster = await EmbeddedPostgresHarness.start(dir);
+      pgCluster = cluster;
+      pgPort = cluster.port;
+    } catch (_) {
+      pgDataDir = null;
+      if (dir.existsSync()) {
+        await dir.delete(recursive: true);
+      }
+      rethrow;
+    }
   });
 
   tearDownAll(() async {
-    await pgCluster.stop();
-    if (pgDataDir.existsSync()) {
-      await pgDataDir.delete(recursive: true);
+    await closeCrudDatabases();
+    await pgCluster?.stop();
+    final dir = pgDataDir;
+    if (dir != null && dir.existsSync()) {
+      await dir.delete(recursive: true);
     }
   });
 
@@ -44,20 +59,20 @@ void main() {
         'DATABASE_HOST': '127.0.0.1',
         'DATABASE_PORT': '$pgPort',
         'DATABASE_NAME': 'refuge_ps',
-        'CRUD_ALLOW_DEMO_PASSWORD': 'true',
+        'DATABASE_PASSWORD': _testPassword,
       });
       expect(target.database, 'refuge_powersync');
       final crudSql = await connectCrudDatabase(target);
 
-      final server = await startServerpodContractHarness(
+      final harness = await startServerpodContractHarness(
         crudSql: crudSql,
         jwtKeyB64Url: _jwkKey,
         keypair: keypair,
         clock: () => _fixedNow,
       );
-      addTearDown(() => server.close(force: true));
+      addTearDown(harness.close);
 
-      final base = Uri.parse('http://127.0.0.1:${server.port}/');
+      final base = harness.base;
       Future<String> tokenFor(String subject) => mintServerpodToken(
         base,
         keypair.signIdToken(subject: subject, now: _fixedNow),
@@ -112,14 +127,14 @@ void main() {
       }
 
       expect(
-        await pgCluster.countReflection(
+        await pgCluster!.countReflection(
           database: 'refuge_powersync',
           id: 'contract-db-proof-row',
         ),
         1,
       );
       expect(
-        await pgCluster.countReflection(
+        await pgCluster!.countReflection(
           database: 'refuge_ps',
           id: 'contract-db-proof-row',
         ),
@@ -148,7 +163,7 @@ void main() {
           'PS_JWK_K': _jwkKey,
           'DATABASE_HOST': '127.0.0.1',
           'DATABASE_PORT': '$pgPort',
-          'DATABASE_PASSWORD': 'demo-only',
+          'DATABASE_PASSWORD': _testPassword,
           'GATEWAY_PORT': '$gatewayPort',
         },
       );
@@ -188,7 +203,7 @@ final class EmbeddedPostgresHarness {
       EmbeddedPostgresOptions(
         dataDir: dataDir,
         databaseName: 'refuge_ps',
-        transport: const TcpTransport(port: 0, password: 'test-only'),
+        transport: const TcpTransport(port: 0, password: _testPassword),
       ),
     );
     final tcp = instance.tcpEndpoint;
@@ -235,7 +250,7 @@ Future<pg.Connection> _openPostgres({
     port: port,
     database: database,
     username: 'postgres',
-    password: 'test-only',
+    password: _testPassword,
   ),
   settings: const pg.ConnectionSettings(sslMode: pg.SslMode.disable),
 );
@@ -262,6 +277,12 @@ Future<void> _bootstrapDatabases(int port) async {
   final rootConn = await _openPostgres(port: port, database: 'postgres');
   try {
     await _execStatements(rootConn, clusterSql);
+    await rootConn.execute(
+      "ALTER ROLE refuge_app WITH PASSWORD '$_testPassword'",
+    );
+    await rootConn.execute(
+      "ALTER ROLE powersync_role WITH PASSWORD '$_testPassword'",
+    );
   } finally {
     await rootConn.close();
   }
@@ -285,9 +306,32 @@ CREATE TABLE IF NOT EXISTS public.sanctuary_reflections (
   final appConn = await _openPostgres(port: port, database: 'refuge_powersync');
   try {
     await _execStatements(appConn, refugePowerSyncSql);
+    await appConn.execute(
+      pg.Sql.named('UPDATE public.app_users SET password_hash = @hash'),
+      parameters: {'hash': _pbkdf2Sha256Hash(_testPassword, 'contract-salt')},
+    );
   } finally {
     await appConn.close();
   }
+}
+
+String _pbkdf2Sha256Hash(String password, String saltText) {
+  final salt = utf8.encode(saltText);
+  final hmac = Hmac(sha256, utf8.encode(password));
+  final firstBlock = Uint8List(salt.length + 4)
+    ..setAll(0, salt)
+    ..[salt.length + 3] = 1;
+  var u = Uint8List.fromList(hmac.convert(firstBlock).bytes);
+  final t = Uint8List.fromList(u);
+  for (var i = 1; i < 1000; i++) {
+    u = Uint8List.fromList(hmac.convert(u).bytes);
+    for (var j = 0; j < t.length; j++) {
+      t[j] ^= u[j];
+    }
+  }
+  final b64Salt = base64Url.encode(salt).replaceAll('=', '');
+  final hexDigest = t.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return 'pbkdf2-sha256\$1000\$$b64Salt\$$hexDigest';
 }
 
 Future<void> _execStatements(pg.Connection conn, String sql) async {
@@ -350,7 +394,7 @@ Future<String> _loginGateway(Uri base, String handle) async {
   try {
     final req = await client.postUrl(base.resolve('api/auth/login'));
     req.headers.contentType = ContentType.json;
-    req.write(jsonEncode({'handle': handle, 'password': 'demo-only'}));
+    req.write(jsonEncode({'handle': handle, 'password': _testPassword}));
     final res = await req.close();
     final raw = await utf8.decoder.bind(res).join();
     if (res.statusCode != 200) {
