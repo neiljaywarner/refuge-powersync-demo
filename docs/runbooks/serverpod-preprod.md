@@ -42,26 +42,36 @@ Ensure:
   `powersync` publication via `infra/postgres/01-init.sql`.
 - **Rotate initializer passwords before starting `powersync` or `serverpod`:**
   `infra/postgres/01-init.sql` creates `powersync_role` and `refuge_app` with a
-  local demo placeholder password. On any fresh preprod volume, boot `postgres`
-  first and rotate both roles to the generated passwords configured in
-  `serverpod/.env` (`PS_DATA_SOURCE_URI` / `PS_STORAGE_SOURCE_URI` and
-  `DATABASE_PASSWORD`):
+  local demo placeholder password. On any fresh preprod volume, boot `postgres`,
+  wait until initialization finishes and TCP queries against `refuge_powersync`
+  succeed (`-h 127.0.0.1`, not the temporary initdb Unix socket), then rotate
+  both roles to the passwords configured in `serverpod/.env`:
 
 ```sh
 docker compose -f serverpod/compose.yaml --env-file serverpod/.env up -d postgres
-docker compose -f serverpod/compose.yaml --env-file serverpod/.env exec -T postgres \
-  psql -U postgres -d refuge_powersync -v ON_ERROR_STOP=1 \
+until docker compose -f serverpod/compose.yaml --env-file serverpod/.env exec -T \
+  -e PGPASSWORD="<postgres-password>" postgres \
+  psql -h 127.0.0.1 -U postgres -d refuge_powersync -tAc 'SELECT 1' >/dev/null 2>&1; do
+  sleep 1
+done
+docker compose -f serverpod/compose.yaml --env-file serverpod/.env exec -T \
+  -e PGPASSWORD="<postgres-password>" postgres \
+  psql -h 127.0.0.1 -U postgres -d refuge_powersync -v ON_ERROR_STOP=1 \
   -c "ALTER ROLE powersync_role WITH PASSWORD '<powersync-role-password>';" \
   -c "ALTER ROLE refuge_app WITH PASSWORD '<refuge-app-password>';"
 ```
 
 - An **existing database** that lacks `crud_upload_receipts` or sanctuary tables
-  must be prepared once by a privileged role in a single transaction:
+  must be prepared once by a privileged role in a single transaction. If
+  `refuge_app` or `powersync_role` owns schema `public` (or `crud_upload_receipts`)
+  and `refuge_admin` does not yet exist, create `refuge_admin` first (see
+  [`serverpod/refuge_ps_server/README.md`](../../serverpod/refuge_ps_server/README.md)):
 
 ```sh
 psql -v ON_ERROR_STOP=1 --single-transaction \
   -h 127.0.0.1 -p "${POSTGRES_PORT:-55433}" \
   -d refuge_powersync -U postgres \
+  -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'refuge_admin') THEN CREATE ROLE refuge_admin NOLOGIN; END IF; END \$\$;" \
   -f serverpod/refuge_ps_server/sql/sanctuary_crud.sql
 ```
 
