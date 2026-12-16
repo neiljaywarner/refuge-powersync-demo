@@ -170,4 +170,24 @@ void main() {
     expect(source, isNot(contains('BorderRadius')));
     expect(source, isNot(contains('fontSize')));
   });
+
+  testWidgets('M5 Maestro semantics identifiers render cleanly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app(FeatureConfig.communityOnly));
+    for (final id in const [
+      'sync_status_chip',
+      'persona_maya',
+      'persona_alex',
+      'persona_jordan',
+      'add_reply_button',
+    ]) {
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.identifier == id,
+        ),
+        findsOneWidget,
+      );
+    }
+  });
 }

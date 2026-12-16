@@ -55,11 +55,14 @@ class RefugeDemoScreen extends HookConsumerWidget {
           Padding(
             padding: metrics.chipPadding,
             child: Center(
-              child: LiveSyncStatusChip(
-                state: session.effectiveSyncState,
-                pendingCount: session.effectivePendingCount,
-                onTap: () =>
-                    sessionNotifier.setOffline(value: !session.offline),
+              child: Semantics(
+                identifier: 'sync_status_chip',
+                child: LiveSyncStatusChip(
+                  state: session.effectiveSyncState,
+                  pendingCount: session.effectivePendingCount,
+                  onTap: () =>
+                      sessionNotifier.setOffline(value: !session.offline),
+                ),
               ),
             ),
           ),
@@ -75,11 +78,14 @@ class RefugeDemoScreen extends HookConsumerWidget {
               runSpacing: metrics.gap,
               children: [
                 for (final person in demoPeople)
-                  TextButton(
-                    onPressed: () => sessionNotifier.selectPersona(person.id),
-                    child: Text(
-                      person.label,
-                      style: theme.textTheme.labelLarge,
+                  Semantics(
+                    identifier: 'persona_${person.id}',
+                    child: TextButton(
+                      onPressed: () => sessionNotifier.selectPersona(person.id),
+                      child: Text(
+                        person.label,
+                        style: theme.textTheme.labelLarge,
+                      ),
                     ),
                   ),
                 Semantics(
@@ -214,9 +220,15 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 ),
               ),
               if (config.showsComments)
-                TextButton(
-                  onPressed: sessionNotifier.addReply,
-                  child: Text('Add a reply', style: theme.textTheme.labelLarge),
+                Semantics(
+                  identifier: 'add_reply_button',
+                  child: TextButton(
+                    onPressed: sessionNotifier.addReply,
+                    child: Text(
+                      'Add a reply',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                  ),
                 ),
             ],
             metrics.gapBox,
