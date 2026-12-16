@@ -1,0 +1,54 @@
+appId: com.example.refuge_powersync_demo
+# M5 offline sync roundtrip (issue #5):
+# Hold offline queue, write duplicate deterministic reflection + nested reply,
+# inspect local crud rows, release queue, and verify second persona sees the note.
+name: Offline sync roundtrip (M5)
+tags:
+  - m5
+  - offline
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: belong_bottom_nav
+    timeout: 60000
+- assertVisible: ".*Live · Synced.*"
+- assertVisible: ".*Writing as Maya.*"
+- tapOn:
+    id: sync_status_chip
+- assertVisible: ".*Offline Queue.*"
+- tapOn:
+    id: reflection_composer
+- assertVisible: ".*A quiet note.*"
+- assertVisible: ".*by Maya.*"
+- assertVisible: ".*Offline · 1 queued.*"
+- scrollUntilVisible:
+    element:
+      id: add_reply_button
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: add_reply_button
+- assertVisible: ".*A nested reply.*"
+- assertVisible: ".*Offline · 2 queued.*"
+- scrollUntilVisible:
+    element: ".*PUT sanctuary_comments.*"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: ".*PUT sanctuary_reflections.*"
+- assertVisible: ".*PUT sanctuary_comments.*"
+- tapOn:
+    id: sync_status_chip
+- assertVisible: ".*Live · Synced.*"
+- scrollUntilVisible:
+    element:
+      id: persona_alex
+    direction: UP
+    timeout: 15000
+- tapOn:
+    id: persona_alex
+- assertVisible: ".*Writing as Alex.*"
+- assertVisible: ".*A quiet note.*"
+- assertVisible: ".*by Maya.*"
+- takeScreenshot: offline_sync_roundtrip_end
