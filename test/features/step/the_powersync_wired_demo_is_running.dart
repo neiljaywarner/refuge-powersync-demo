@@ -62,6 +62,9 @@ class FakeSanctuarySyncStore implements SanctuarySyncStore {
   }
 
   @override
+  Stream<List<SpaceSummary>> watchSpaces() => Stream.value(const []);
+
+  @override
   Stream<List<ReflectionNote>> watchReflections() => _reflections.stream;
 
   @override
