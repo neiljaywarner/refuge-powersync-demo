@@ -228,17 +228,17 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
         continue;
       }
 
-      final planned = _planTransactionWrites(tx.crud);
-      if (planned.isEmpty) {
-        await tx.complete();
-        continue;
-      }
-
       final txKey = tx.transactionId != null
           ? 'tx:${tx.transactionId}'
           : 'op:${tx.crud.first.clientId}';
       final replayKey = '$clientId:$txKey';
       final uploadId = _boundedUploadId(clientId, txKey);
+
+      final planned = _planTransactionWrites(tx.crud, uploadId: uploadId);
+      if (planned.isEmpty) {
+        await tx.complete();
+        continue;
+      }
 
       await _uploadPlannedTransaction(
         replayKey: replayKey,
@@ -249,19 +249,53 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
     }
   }
 
-  List<GatewayWrite> _planTransactionWrites(List<ps.CrudEntry> crud) {
+  List<GatewayWrite> _planTransactionWrites(
+    List<ps.CrudEntry> crud, {
+    required String uploadId,
+  }) {
     final planned = <GatewayWrite>[];
+    var currentChunk = <GatewayWrite>[];
+    var chunkIndex = 0;
+
     for (final entry in crud) {
       try {
-        planned.add(
-          planGatewayWrite(
+        final write = planGatewayWrite(
+          op: entry.op.toJson(),
+          table: entry.table,
+          id: entry.id,
+          opData: entry.opData,
+          config: config,
+        );
+        // Validate serialized batch size with the same chunk index and upload ID
+        // used at upload time so an oversized single op dead-letters instead of
+        // throwing ArgumentError later and jamming ps_crud.
+        final candidate = [...currentChunk, write];
+        final committed = List<Map<String, Object?>>.filled(
+          chunkIndex,
+          const {},
+        );
+        try {
+          final batches = planGatewayBatches(
+            candidate,
+            uploadId: uploadId,
+            committed: committed,
+          );
+          if (batches.length - chunkIndex > 1) {
+            chunkIndex += 1;
+            currentChunk = [write];
+          } else {
+            currentChunk.add(write);
+          }
+          planned.add(write);
+        } on ArgumentError catch (error) {
+          _emitDeadLetter(
             op: entry.op.toJson(),
             table: entry.table,
             id: entry.id,
-            opData: entry.opData,
-            config: config,
-          ),
-        );
+            status: 413,
+            message: '$error',
+          );
+        }
       } on Object catch (error) {
         _emitDeadLetter(
           op: entry.op.toJson(),
