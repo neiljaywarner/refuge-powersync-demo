@@ -545,7 +545,7 @@ void main() {
 
           await connector.uploadData(db);
           expect((await db.getUploadQueueStats()).count, 0);
-          expect(postedIds, ['r-small-ok']);
+          expect(postedIds, ['space-2', 'space-1', 'r-small-ok']);
           expect(deadLetters.entries, hasLength(1));
           expect(deadLetters.entries.single.status, 413);
           expect(deadLetters.entries.single.id, 'r-oversized');
