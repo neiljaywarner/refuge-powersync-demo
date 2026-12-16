@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_ui/refuge_ui.dart';
 
 import '../data/deterministic_id.dart';
 import '../data/gateway_write.dart';
+import '../data/powersync_store.dart';
+import '../data/refuge_powersync_connector.dart';
 import '../features/feature_config.dart';
 
 /// A fictional demo person. Handles stay inside the local gateway seed.
@@ -132,6 +137,9 @@ class DemoSession {
     required this.comments,
     required this.messages,
     required this.crud,
+    this.liveSyncState,
+    this.livePendingCount = 0,
+    this.deadLetters = const [],
   });
 
   /// Empty session for Maya, online.
@@ -162,9 +170,26 @@ class DemoSession {
   /// Planned gateway writes.
   final List<CrudEntry> crud;
 
+  /// Live connectivity state emitted by [SanctuarySyncStore], when attached.
+  final SyncHealthState? liveSyncState;
+
+  /// Live `ps_crud` pending count from [SanctuarySyncStore], when attached.
+  final int livePendingCount;
+
+  /// Permanent client errors dead-lettered and cleared from `ps_crud`.
+  final List<DeadLetterWrite> deadLetters;
+
   /// Active person.
   DemoPerson get persona =>
       demoPeople.firstWhere((person) => person.id == personaId);
+
+  /// Effective connectivity pill state combining manual offline toggle and live sync.
+  SyncHealthState get effectiveSyncState =>
+      offline ? .offline : (liveSyncState ?? .live);
+
+  /// Effective queued operation count shown on the sync chip.
+  int get effectivePendingCount =>
+      liveSyncState != null ? livePendingCount : (offline ? crud.length : 0);
 
   /// Copies the session, replacing the fields that changed.
   DemoSession copyWith({
@@ -174,6 +199,10 @@ class DemoSession {
     List<CommentNote>? comments,
     List<DirectNote>? messages,
     List<CrudEntry>? crud,
+    SyncHealthState? liveSyncState,
+    bool clearLiveSyncState = false,
+    int? livePendingCount,
+    List<DeadLetterWrite>? deadLetters,
   }) {
     return DemoSession(
       personaId: personaId ?? this.personaId,
@@ -182,6 +211,11 @@ class DemoSession {
       comments: comments ?? this.comments,
       messages: messages ?? this.messages,
       crud: crud ?? this.crud,
+      liveSyncState: clearLiveSyncState
+          ? null
+          : (liveSyncState ?? this.liveSyncState),
+      livePendingCount: livePendingCount ?? this.livePendingCount,
+      deadLetters: deadLetters ?? this.deadLetters,
     );
   }
 }
@@ -193,7 +227,43 @@ final demoClockProvider = Provider<DateTime?>((ref) => null);
 /// Mutates [DemoSession] and records gateway writes for enabled tables only.
 class DemoSessionNotifier extends Notifier<DemoSession> {
   @override
-  DemoSession build() => DemoSession.initial;
+  DemoSession build() {
+    final store = ref.watch(sanctuarySyncStoreProvider);
+    if (store != null) _bindStore(store);
+    return DemoSession.initial.copyWith(
+      deadLetters: store?.currentDeadLetters ?? const [],
+    );
+  }
+
+  void _bindStore(SanctuarySyncStore store) {
+    var disposed = false;
+    final subscriptions = <StreamSubscription<Object?>>[
+      store.watchReflections().listen((items) {
+        if (!disposed) state = state.copyWith(reflections: items);
+      }),
+      store.watchComments().listen((items) {
+        if (!disposed) state = state.copyWith(comments: items);
+      }),
+      store.watchMessages().listen((items) {
+        if (!disposed) state = state.copyWith(messages: items);
+      }),
+      store.watchHealth().listen((health) {
+        if (!disposed) state = state.copyWith(liveSyncState: health);
+      }),
+      store.watchPendingCount().listen((count) {
+        if (!disposed) state = state.copyWith(livePendingCount: count);
+      }),
+      store.watchDeadLetters().listen((entries) {
+        if (!disposed) state = state.copyWith(deadLetters: entries);
+      }),
+    ];
+    ref.onDispose(() {
+      disposed = true;
+      for (final sub in subscriptions) {
+        unawaited(sub.cancel());
+      }
+    });
+  }
 
   DateTime _nowUtc() => ref.read(demoClockProvider) ?? DateTime.now().toUtc();
 
@@ -204,7 +274,15 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
 
   /// Opens or closes the offline queue.
   void setOffline({required bool value}) {
-    state = state.copyWith(offline: value);
+    final store = ref.read(sanctuarySyncStoreProvider);
+    state = state.copyWith(
+      offline: value,
+      liveSyncState: store == null ? null : (value ? .offline : .syncing),
+      clearLiveSyncState: store == null,
+    );
+    if (store != null) {
+      unawaited(value ? store.disconnect() : store.connect());
+    }
   }
 
   /// Posts the same note twice. The second call replaces the first.
@@ -247,6 +325,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
           if (existing.id != id) existing,
         note,
       ],
+      persist: (store) => store.upsertReflection(note, createdAt: _nowUtc()),
     );
   }
 
@@ -296,6 +375,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
           if (existing.id != id) existing,
         note,
       ],
+      persist: (store) => store.upsertComment(note, createdAt: _nowUtc()),
     );
   }
 
@@ -336,6 +416,11 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
           if (existing.id != id) existing,
         note,
       ],
+      persist: (store) => store.upsertMessage(
+        note,
+        senderName: author.label,
+        createdAt: _nowUtc(),
+      ),
     );
   }
 
@@ -347,6 +432,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     List<ReflectionNote>? reflections,
     List<CommentNote>? comments,
     List<DirectNote>? messages,
+    Future<void> Function(SanctuarySyncStore store)? persist,
   }) {
     final write = planGatewayWrite(
       op: 'PUT',
@@ -365,6 +451,10 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
         CrudEntry(op: write.method, table: table, id: id),
       ],
     );
+    final store = ref.read(sanctuarySyncStoreProvider);
+    if (store != null && persist != null) {
+      unawaited(persist(store));
+    }
   }
 }
 
