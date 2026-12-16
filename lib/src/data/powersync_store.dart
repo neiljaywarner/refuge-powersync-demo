@@ -9,8 +9,38 @@ import '../ui/demo_session.dart';
 import 'powersync_schema.dart';
 import 'refuge_powersync_connector.dart';
 
+/// Read-only view of one fellowship space synced from `sanctuary_spaces`.
+final class SpaceSummary {
+  /// Creates a space summary.
+  const SpaceSummary({
+    required this.id,
+    required this.slug,
+    required this.title,
+    required this.description,
+    required this.sortOrder,
+  });
+
+  /// Row id.
+  final String id;
+
+  /// URL-friendly space slug.
+  final String slug;
+
+  /// Display title.
+  final String title;
+
+  /// Short description.
+  final String description;
+
+  /// Ascending display order.
+  final int sortOrder;
+}
+
 /// Reactive SQLite-backed store bridging `PowerSyncDatabase` and UI state.
 abstract interface class SanctuarySyncStore {
+  /// Reactive list of fellowship spaces ordered by `sort_order`.
+  Stream<List<SpaceSummary>> watchSpaces();
+
   /// Reactive list of reflections in chronological order.
   Stream<List<ReflectionNote>> watchReflections();
 
@@ -109,8 +139,10 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   Stream<List<DeadLetterWrite>> watchDeadLetters() => deadLetters.stream;
 
   @override
-  Stream<SyncHealthState> watchHealth() =>
-      database.statusStream.map(syncHealthFromStatus).distinct();
+  Stream<SyncHealthState> watchHealth() => (() async* {
+    yield syncHealthFromStatus(database.currentStatus);
+    yield* database.statusStream.map(syncHealthFromStatus);
+  })().distinct();
 
   /// Maps PowerSync SDK [ps.SyncStatus] onto shared [SyncHealthState] UI chrome.
   static SyncHealthState syncHealthFromStatus(ps.SyncStatus status) =>
@@ -139,6 +171,32 @@ class LivePowerSyncStore implements SanctuarySyncStore {
         triggerOnTables: const ['ps_crud'],
       )
       .map((rows) => rows.isEmpty ? 0 : (rows.first['count'] as int?) ?? 0);
+
+  @override
+  Stream<List<SpaceSummary>> watchSpaces() {
+    const table = 'sanctuary_spaces';
+    if (!config.syncTables.contains(table)) {
+      return Stream.value(const []);
+    }
+    return database
+        .watch(
+          'SELECT id, slug, title, description, sort_order '
+          'FROM $table ORDER BY sort_order ASC, id ASC',
+          triggerOnTables: const [table],
+        )
+        .map(
+          (rows) => [
+            for (final row in rows)
+              SpaceSummary(
+                id: row['id'] as String,
+                slug: row['slug'] as String,
+                title: row['title'] as String,
+                description: (row['description'] as String?) ?? '',
+                sortOrder: (row['sort_order'] as int?) ?? 0,
+              ),
+          ],
+        );
+  }
 
   @override
   Stream<List<ReflectionNote>> watchReflections() {
