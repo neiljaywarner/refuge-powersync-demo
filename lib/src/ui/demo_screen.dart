@@ -56,10 +56,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
             padding: metrics.chipPadding,
             child: Center(
               child: LiveSyncStatusChip(
-                state: session.offline
-                    ? SyncHealthState.offline
-                    : SyncHealthState.live,
-                pendingCount: session.offline ? session.crud.length : 0,
+                state: session.effectiveSyncState,
+                pendingCount: session.effectivePendingCount,
                 onTap: () =>
                     sessionNotifier.setOffline(value: !session.offline),
               ),
@@ -225,6 +223,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
             Text('Sync inspector', style: theme.textTheme.titleSmall),
             for (final entry in session.crud)
               Text(entry.line, style: theme.textTheme.bodySmall),
+            for (final dead in session.deadLetters)
+              Text(dead.line, style: theme.textTheme.bodySmall),
           ],
         ),
       ),

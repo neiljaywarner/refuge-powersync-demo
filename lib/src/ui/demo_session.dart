@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_ui/refuge_ui.dart';
 
 import '../data/deterministic_id.dart';
 import '../data/gateway_write.dart';
+import '../data/powersync_store.dart';
+import '../data/refuge_powersync_connector.dart';
 import '../features/feature_config.dart';
 
 /// A fictional demo person. Handles stay inside the local gateway seed.
@@ -132,6 +137,9 @@ class DemoSession {
     required this.comments,
     required this.messages,
     required this.crud,
+    this.liveSyncState,
+    this.livePendingCount = 0,
+    this.deadLetters = const [],
   });
 
   /// Empty session for Maya, online.
@@ -162,9 +170,26 @@ class DemoSession {
   /// Planned gateway writes.
   final List<CrudEntry> crud;
 
+  /// Live connectivity state emitted by [SanctuarySyncStore], when attached.
+  final SyncHealthState? liveSyncState;
+
+  /// Live `ps_crud` pending count from [SanctuarySyncStore], when attached.
+  final int livePendingCount;
+
+  /// Permanent client errors dead-lettered and cleared from `ps_crud`.
+  final List<DeadLetterWrite> deadLetters;
+
   /// Active person.
   DemoPerson get persona =>
       demoPeople.firstWhere((person) => person.id == personaId);
+
+  /// Effective connectivity pill state combining manual offline toggle and live sync.
+  SyncHealthState get effectiveSyncState =>
+      offline ? .offline : (liveSyncState ?? .live);
+
+  /// Effective queued operation count shown on the sync chip.
+  int get effectivePendingCount =>
+      liveSyncState != null ? livePendingCount : (offline ? crud.length : 0);
 
   /// Copies the session, replacing the fields that changed.
   DemoSession copyWith({
@@ -174,6 +199,10 @@ class DemoSession {
     List<CommentNote>? comments,
     List<DirectNote>? messages,
     List<CrudEntry>? crud,
+    SyncHealthState? liveSyncState,
+    bool clearLiveSyncState = false,
+    int? livePendingCount,
+    List<DeadLetterWrite>? deadLetters,
   }) {
     return DemoSession(
       personaId: personaId ?? this.personaId,
@@ -182,6 +211,11 @@ class DemoSession {
       comments: comments ?? this.comments,
       messages: messages ?? this.messages,
       crud: crud ?? this.crud,
+      liveSyncState: clearLiveSyncState
+          ? null
+          : (liveSyncState ?? this.liveSyncState),
+      livePendingCount: livePendingCount ?? this.livePendingCount,
+      deadLetters: deadLetters ?? this.deadLetters,
     );
   }
 }
@@ -192,8 +226,94 @@ final demoClockProvider = Provider<DateTime?>((ref) => null);
 
 /// Mutates [DemoSession] and records gateway writes for enabled tables only.
 class DemoSessionNotifier extends Notifier<DemoSession> {
+  Future<void> _pendingWrites = Future<void>.value();
+  final Set<String> _inFlightIds = {};
+  var _disposed = false;
+
+  /// Awaits queued asynchronous [SanctuarySyncStore] persistence writes.
+  Future<void> flush() => _pendingWrites;
+
   @override
-  DemoSession build() => DemoSession.initial;
+  DemoSession build() {
+    _pendingWrites = Future<void>.value();
+    _inFlightIds.clear();
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    final store = ref.watch(sanctuarySyncStoreProvider);
+    if (store != null) _bindStore(store);
+    return DemoSession.initial.copyWith(
+      deadLetters: store?.currentDeadLetters ?? const [],
+    );
+  }
+
+  void _bindStore(SanctuarySyncStore store) {
+    void recordError(Object error) {
+      if (_disposed) return;
+      state = state.copyWith(
+        deadLetters: [
+          ...state.deadLetters,
+          DeadLetterWrite(
+            op: 'STORE',
+            table: 'sqlite',
+            id: 'stream',
+            status: 500,
+            message: '$error',
+            recordedAt: _nowUtc(),
+          ),
+        ],
+      );
+    }
+
+    final subscriptions = <StreamSubscription<Object?>>[
+      store.watchReflections().listen((items) {
+        if (_disposed) return;
+        final merged = [
+          ...items,
+          for (final opt in state.reflections)
+            if (_inFlightIds.contains(opt.id) &&
+                items.every((item) => item.id != opt.id))
+              opt,
+        ];
+        state = state.copyWith(reflections: merged);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
+      store.watchComments().listen((items) {
+        if (_disposed) return;
+        final merged = [
+          ...items,
+          for (final opt in state.comments)
+            if (_inFlightIds.contains(opt.id) &&
+                items.every((item) => item.id != opt.id))
+              opt,
+        ];
+        state = state.copyWith(comments: merged);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
+      store.watchMessages().listen((items) {
+        if (_disposed) return;
+        final merged = [
+          ...items,
+          for (final opt in state.messages)
+            if (_inFlightIds.contains(opt.id) &&
+                items.every((item) => item.id != opt.id))
+              opt,
+        ];
+        state = state.copyWith(messages: merged);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
+      store.watchHealth().listen((health) {
+        if (!_disposed) state = state.copyWith(liveSyncState: health);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
+      store.watchPendingCount().listen((count) {
+        if (!_disposed) state = state.copyWith(livePendingCount: count);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
+      store.watchDeadLetters().listen((entries) {
+        if (!_disposed) state = state.copyWith(deadLetters: entries);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
+    ];
+    ref.onDispose(() {
+      for (final sub in subscriptions) {
+        unawaited(sub.cancel());
+      }
+    });
+  }
 
   DateTime _nowUtc() => ref.read(demoClockProvider) ?? DateTime.now().toUtc();
 
@@ -204,7 +324,40 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
 
   /// Opens or closes the offline queue.
   void setOffline({required bool value}) {
-    state = state.copyWith(offline: value);
+    final store = ref.read(sanctuarySyncStoreProvider);
+    state = state.copyWith(
+      offline: value,
+      liveSyncState: store == null ? null : (value ? .offline : .syncing),
+      clearLiveSyncState: store == null,
+    );
+    if (store != null) {
+      unawaited(_toggleConnection(store, offline: value));
+    }
+  }
+
+  Future<void> _toggleConnection(
+    SanctuarySyncStore store, {
+    required bool offline,
+  }) async {
+    try {
+      await (offline ? store.disconnect() : store.connect());
+    } on Object catch (error) {
+      if (_disposed) return;
+      state = state.copyWith(
+        liveSyncState: .offline,
+        deadLetters: [
+          ...state.deadLetters,
+          DeadLetterWrite(
+            op: offline ? 'DISCONNECT' : 'CONNECT',
+            table: 'powersync',
+            id: 'connection',
+            status: 500,
+            message: '$error',
+            recordedAt: _nowUtc(),
+          ),
+        ],
+      );
+    }
   }
 
   /// Posts the same note twice. The second call replaces the first.
@@ -247,6 +400,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
           if (existing.id != id) existing,
         note,
       ],
+      persist: (store) => store.upsertReflection(note, createdAt: _nowUtc()),
     );
   }
 
@@ -296,6 +450,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
           if (existing.id != id) existing,
         note,
       ],
+      persist: (store) => store.upsertComment(note, createdAt: _nowUtc()),
     );
   }
 
@@ -336,6 +491,11 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
           if (existing.id != id) existing,
         note,
       ],
+      persist: (store) => store.upsertMessage(
+        note,
+        senderName: author.label,
+        createdAt: _nowUtc(),
+      ),
     );
   }
 
@@ -347,6 +507,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     List<ReflectionNote>? reflections,
     List<CommentNote>? comments,
     List<DirectNote>? messages,
+    Future<void> Function(SanctuarySyncStore store)? persist,
   }) {
     final write = planGatewayWrite(
       op: 'PUT',
@@ -365,6 +526,42 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
         CrudEntry(op: write.method, table: table, id: id),
       ],
     );
+    final store = ref.read(sanctuarySyncStoreProvider);
+    if (store != null && persist != null) {
+      final previous = _pendingWrites;
+      _inFlightIds.add(id);
+      Future<void> run() async {
+        try {
+          await previous;
+        } on Object {
+          // Keep later persistence writes ordered even if an earlier write threw.
+        }
+        try {
+          await persist(store);
+        } on Object catch (error) {
+          if (_disposed) return;
+          state = state.copyWith(
+            deadLetters: [
+              ...state.deadLetters,
+              DeadLetterWrite(
+                op: write.method,
+                table: table,
+                id: id,
+                status: 500,
+                message: '$error',
+                recordedAt: _nowUtc(),
+              ),
+            ],
+          );
+        } finally {
+          _inFlightIds.remove(id);
+        }
+      }
+
+      final next = run();
+      _pendingWrites = next;
+      unawaited(next);
+    }
   }
 }
 
