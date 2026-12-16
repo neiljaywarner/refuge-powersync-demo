@@ -227,6 +227,8 @@ final demoClockProvider = Provider<DateTime?>((ref) => null);
 /// Mutates [DemoSession] and records gateway writes for enabled tables only.
 class DemoSessionNotifier extends Notifier<DemoSession> {
   Future<void> _pendingWrites = Future<void>.value();
+  final Set<String> _inFlightIds = {};
+  var _disposed = false;
 
   /// Awaits queued asynchronous [SanctuarySyncStore] persistence writes.
   Future<void> flush() => _pendingWrites;
@@ -234,6 +236,9 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
   @override
   DemoSession build() {
     _pendingWrites = Future<void>.value();
+    _inFlightIds.clear();
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
     final store = ref.watch(sanctuarySyncStoreProvider);
     if (store != null) _bindStore(store);
     return DemoSession.initial.copyWith(
@@ -242,29 +247,68 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
   }
 
   void _bindStore(SanctuarySyncStore store) {
-    var disposed = false;
+    void recordError(Object error) {
+      if (_disposed) return;
+      state = state.copyWith(
+        deadLetters: [
+          ...state.deadLetters,
+          DeadLetterWrite(
+            op: 'STORE',
+            table: 'sqlite',
+            id: 'stream',
+            status: 500,
+            message: '$error',
+            recordedAt: _nowUtc(),
+          ),
+        ],
+      );
+    }
+
     final subscriptions = <StreamSubscription<Object?>>[
       store.watchReflections().listen((items) {
-        if (!disposed) state = state.copyWith(reflections: items);
-      }),
+        if (_disposed) return;
+        final merged = [
+          ...items,
+          for (final opt in state.reflections)
+            if (_inFlightIds.contains(opt.id) &&
+                items.every((item) => item.id != opt.id))
+              opt,
+        ];
+        state = state.copyWith(reflections: merged);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
       store.watchComments().listen((items) {
-        if (!disposed) state = state.copyWith(comments: items);
-      }),
+        if (_disposed) return;
+        final merged = [
+          ...items,
+          for (final opt in state.comments)
+            if (_inFlightIds.contains(opt.id) &&
+                items.every((item) => item.id != opt.id))
+              opt,
+        ];
+        state = state.copyWith(comments: merged);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
       store.watchMessages().listen((items) {
-        if (!disposed) state = state.copyWith(messages: items);
-      }),
+        if (_disposed) return;
+        final merged = [
+          ...items,
+          for (final opt in state.messages)
+            if (_inFlightIds.contains(opt.id) &&
+                items.every((item) => item.id != opt.id))
+              opt,
+        ];
+        state = state.copyWith(messages: merged);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
       store.watchHealth().listen((health) {
-        if (!disposed) state = state.copyWith(liveSyncState: health);
-      }),
+        if (!_disposed) state = state.copyWith(liveSyncState: health);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
       store.watchPendingCount().listen((count) {
-        if (!disposed) state = state.copyWith(livePendingCount: count);
-      }),
+        if (!_disposed) state = state.copyWith(livePendingCount: count);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
       store.watchDeadLetters().listen((entries) {
-        if (!disposed) state = state.copyWith(deadLetters: entries);
-      }),
+        if (!_disposed) state = state.copyWith(deadLetters: entries);
+      }, onError: (Object error, StackTrace _) => recordError(error)),
     ];
     ref.onDispose(() {
-      disposed = true;
       for (final sub in subscriptions) {
         unawaited(sub.cancel());
       }
@@ -287,7 +331,32 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       clearLiveSyncState: store == null,
     );
     if (store != null) {
-      unawaited(value ? store.disconnect() : store.connect());
+      unawaited(_toggleConnection(store, offline: value));
+    }
+  }
+
+  Future<void> _toggleConnection(
+    SanctuarySyncStore store, {
+    required bool offline,
+  }) async {
+    try {
+      await (offline ? store.disconnect() : store.connect());
+    } on Object catch (error) {
+      if (_disposed) return;
+      state = state.copyWith(
+        liveSyncState: .offline,
+        deadLetters: [
+          ...state.deadLetters,
+          DeadLetterWrite(
+            op: offline ? 'DISCONNECT' : 'CONNECT',
+            table: 'powersync',
+            id: 'connection',
+            status: 500,
+            message: '$error',
+            recordedAt: _nowUtc(),
+          ),
+        ],
+      );
     }
   }
 
@@ -460,13 +529,33 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     final store = ref.read(sanctuarySyncStoreProvider);
     if (store != null && persist != null) {
       final previous = _pendingWrites;
+      _inFlightIds.add(id);
       Future<void> run() async {
         try {
           await previous;
         } on Object {
           // Keep later persistence writes ordered even if an earlier write threw.
         }
-        await persist(store);
+        try {
+          await persist(store);
+        } on Object catch (error) {
+          if (_disposed) return;
+          state = state.copyWith(
+            deadLetters: [
+              ...state.deadLetters,
+              DeadLetterWrite(
+                op: write.method,
+                table: table,
+                id: id,
+                status: 500,
+                message: '$error',
+                recordedAt: _nowUtc(),
+              ),
+            ],
+          );
+        } finally {
+          _inFlightIds.remove(id);
+        }
       }
 
       final next = run();
