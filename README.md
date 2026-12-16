@@ -17,8 +17,13 @@ for how the repositories relate.
 ## Architecture
 
 Self-hosted Postgres 16 (`wal_level=logical`) and PowerSync Open Edition
-with `storage: type: postgresql`. A pure-Dart process does PBKDF2 auth and
-`ON CONFLICT` CRUD. There is no Supabase and no MongoDB.
+with `storage: type: postgresql`. A **Serverpod** backend (`serverpod/`, ADR
+`0006`) handles `POST /api/auth/token` (Firebase ID token -> HS256 PowerSync
+JWT), transactional `POST /batch` writes against `refuge_powersync`, and
+`GET /healthz`; the temporary M2 `server/` prototype remains only for shared
+dual-backend parity checks until `#30`. On the client, `RefugePowerSyncConnector`
+wires `package:powersync` SQLite streams, idempotent retries, and dead-letter
+handling (`#125`). There is no Supabase and no MongoDB.
 
 `refuge_core` and `refuge_ui` are consumed from Forgejo:
 
@@ -44,22 +49,25 @@ dart tool/ci_guard.dart
 dart format --output=none --set-exit-if-changed .
 dart analyze --fatal-infos
 flutter test
+cd serverpod/refuge_ps_server && SERVERPOD_PASSWORD_database=test-only dart test
 ```
 
-Docker proofs:
+Docker proofs (Postgres 16 + PowerSync OE + Serverpod 2-client replication):
 
 ```sh
 dart tool/verify_powersync.dart
 ```
 
-`[REQUIRES VPS SSH]` Live routing on `bemademo.refugesite.com` is not part of
-this repository's CI. `[REQUIRES LOCAL MAC]` Maestro on an emulator is the M5
-flow and is not claimed passed unless that command was run.
+- `[REQUIRES LOCAL MAC]` Maestro Android flows (`bottom_nav_parity.yaml`, `offline_sync_roundtrip.yaml`, and real OS network-cut `offline_sync_network_cut.yaml` on `emulator-5558`) plus Chrome smoke verification landed and passed on a local Mac in `#127` (`Part of #5`).
+- `[REQUIRES LOCAL DOCKER]` Cross-device `emulator-5558 -> Chrome` sync against a local compose stack is not claimed locally without Docker; server-side 2-client sync is proven in CI `powersync-roundtrip`.
+- `[REQUIRES VPS SSH]` Live VPS routing (`bemademo.refugesite.com`, `belong-dev` host) is not deployed or modified by this repository's CI.
 
 ## Layout
 
 - `docs/adr/` decisions 0001–0008 (including `0006` Serverpod migration, `0007` typed feature config, and `0008` theme tokens)
+- `docs/serverpod-backend-tldr.md` Serverpod auth/batch/health architecture summary
+- `docs/runbooks/serverpod-preprod.md` Serverpod preprod compose (`refuge_ps_serverpod`) & credential rotation runbook
 - `docs/wiki/Home.md` index
 - `GLOSSARY.md` terms
-- `status.md` current grade and the next three mini-milestones
+- `status.md` merged proofs, deployed vs pending matrix, and the next three mini-milestones
 - `AGENTS.md` instructions for agents working in this repo
