@@ -462,5 +462,97 @@ void main() {
         }
       },
     );
+
+    test(
+      'watchHealth seeds initial offline status, watchSpaces streams ordered rows, and >64 KiB write dead-letters without jamming ps_crud',
+      () async {
+        final db = await openTempDb('oversized_and_spaces');
+        final deadLetters = DeadLetterLog();
+        final postedIds = <String>[];
+
+        final client = MockClient((request) async {
+          if (request.url.path == '/api/auth/token') {
+            return http.Response(
+              jsonEncode({'token': _fakeJwt(sub: 'maya')}),
+              200,
+            );
+          }
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          final crud = (body['crud'] as List).cast<Map<String, Object?>>();
+          postedIds.addAll([for (final op in crud) op['id'] as String]);
+          return http.Response(jsonEncode({'applied': crud.length}), 200);
+        });
+
+        final connector = RefugePowerSyncConnector(
+          gatewayBaseUrl: 'http://127.0.0.1:8182',
+          powerSyncUrl: 'http://127.0.0.1:8085',
+          config: FeatureConfig.communityOnly,
+          getFirebaseIdToken: () async => 'firebase-maya',
+          httpClient: client,
+          onDeadLetter: deadLetters.record,
+        );
+        final store = LivePowerSyncStore(
+          database: db,
+          connector: connector,
+          config: FeatureConfig.communityOnly,
+          deadLetters: deadLetters,
+        );
+
+        try {
+          expect(await store.watchHealth().first, SyncHealthState.offline);
+
+          await db.execute(
+            'INSERT OR REPLACE INTO sanctuary_spaces '
+            '(id, slug, title, description, sort_order, created_at) '
+            'VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)',
+            [
+              'space-2',
+              'prayers',
+              'Prayers',
+              'Second room',
+              2,
+              '2026-12-15T04:00:00Z',
+              'space-1',
+              'notes',
+              'Notes',
+              'First room',
+              1,
+              '2026-12-15T04:00:00Z',
+            ],
+          );
+          final spaces = await store.watchSpaces().first;
+          expect(spaces.map((s) => s.slug), ['notes', 'prayers']);
+
+          // Enqueue an oversized single write (> 64 KiB) followed by a normal write.
+          await store.upsertReflection(
+            ReflectionNote(
+              id: 'r-oversized',
+              authorId: 'maya',
+              authorName: 'Maya',
+              spaceId: 'space-notes',
+              body: 'A' * 70000,
+            ),
+          );
+          await store.upsertReflection(
+            const ReflectionNote(
+              id: 'r-small-ok',
+              authorId: 'maya',
+              authorName: 'Maya',
+              spaceId: 'space-notes',
+              body: 'Small follow-up note',
+            ),
+          );
+
+          await connector.uploadData(db);
+          expect((await db.getUploadQueueStats()).count, 0);
+          expect(postedIds, ['r-small-ok']);
+          expect(deadLetters.entries, hasLength(1));
+          expect(deadLetters.entries.single.status, 413);
+          expect(deadLetters.entries.single.id, 'r-oversized');
+        } finally {
+          await store.close();
+        }
+      },
+    );
   });
 }
