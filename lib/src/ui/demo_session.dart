@@ -226,8 +226,14 @@ final demoClockProvider = Provider<DateTime?>((ref) => null);
 
 /// Mutates [DemoSession] and records gateway writes for enabled tables only.
 class DemoSessionNotifier extends Notifier<DemoSession> {
+  Future<void> _pendingWrites = Future<void>.value();
+
+  /// Awaits queued asynchronous [SanctuarySyncStore] persistence writes.
+  Future<void> flush() => _pendingWrites;
+
   @override
   DemoSession build() {
+    _pendingWrites = Future<void>.value();
     final store = ref.watch(sanctuarySyncStoreProvider);
     if (store != null) _bindStore(store);
     return DemoSession.initial.copyWith(
@@ -453,7 +459,19 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     );
     final store = ref.read(sanctuarySyncStoreProvider);
     if (store != null && persist != null) {
-      unawaited(persist(store));
+      final previous = _pendingWrites;
+      Future<void> run() async {
+        try {
+          await previous;
+        } on Object {
+          // Keep later persistence writes ordered even if an earlier write threw.
+        }
+        await persist(store);
+      }
+
+      final next = run();
+      _pendingWrites = next;
+      unawaited(next);
     }
   }
 }
