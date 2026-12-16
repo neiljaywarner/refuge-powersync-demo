@@ -47,3 +47,5 @@ jobs:
             (cd server && dart pub get)
           fi
           (cd serverpod/contract_test && dart test)
+      - name: Validate preprod compose
+        run: docker compose -f serverpod/compose.yaml --env-file serverpod/.env.example config --quiet
