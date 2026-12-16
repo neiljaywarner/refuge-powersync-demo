@@ -409,15 +409,20 @@ void main() {
           ],
         );
 
+        Future<void> waitUntil(bool Function() predicate) async {
+          final deadline = DateTime.now().add(const Duration(seconds: 2));
+          while (DateTime.now().isBefore(deadline) && !predicate()) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        }
+
         try {
           container.read(demoSessionProvider);
           container.read(demoSessionProvider.notifier).repeatReflection();
-
-          final deadline = DateTime.now().add(const Duration(seconds: 1));
-          while (DateTime.now().isBefore(deadline) &&
-              container.read(demoSessionProvider).reflections.isEmpty) {
-            await Future<void>.delayed(const Duration(milliseconds: 20));
-          }
+          await container.read(demoSessionProvider.notifier).flush();
+          await waitUntil(
+            () => container.read(demoSessionProvider).reflections.length == 1,
+          );
 
           // Double tap with identical deterministic ID coalesces to 1 SQLite row.
           final countRow = await db.get(
@@ -444,11 +449,9 @@ void main() {
             ],
           );
 
-          final syncDeadline = DateTime.now().add(const Duration(seconds: 1));
-          while (DateTime.now().isBefore(syncDeadline) &&
-              container.read(demoSessionProvider).reflections.length < 2) {
-            await Future<void>.delayed(const Duration(milliseconds: 20));
-          }
+          await waitUntil(
+            () => container.read(demoSessionProvider).reflections.length >= 2,
+          );
           expect(
             container.read(demoSessionProvider).reflections.map((r) => r.body),
             ['A quiet note', 'Synced from client 2'],
