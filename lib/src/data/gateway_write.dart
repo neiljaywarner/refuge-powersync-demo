@@ -315,9 +315,8 @@ List<List<GatewayWrite>> _chunkWrites(
 
 /// Posts each chunk with [GatewayWrite.httpMethod] and [GatewayWrite.path].
 ///
-/// This repo has no PowerSync `uploadData` connector. The demo session only
-/// records [GatewayWrite.method] locally, and `tool/verify_powersync.dart`
-/// still calls per-row `/api/crud/{table}/{id}`. A connector should pass
+/// The PowerSync `uploadData` connector batches writes here; `tool/verify_powersync.dart`
+/// also exercises `/api/crud/{table}/{id}` against Serverpod. A connector should pass
 /// [uploadId] and reuse it when the response is lost. A PowerSync transaction
 /// id is a local counter. It repeats on another device and after a database
 /// reset, so use an id that includes the local database identity, or store a

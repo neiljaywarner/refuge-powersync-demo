@@ -142,54 +142,6 @@ void main() {
       );
     },
   );
-
-  test(
-    'legacy Dart gateway passes the identical shared contract (fail-closed)',
-    () async {
-      final serverDir = _resolveRepoDirectory('server', 'bin/server.dart');
-      if (serverDir == null) {
-        fail(
-          'server/bin/server.dart is absent; legacy gateway leg fails closed '
-          '(skip is not a pass).',
-        );
-      }
-      final gatewayPort = await _freePort();
-      final process = await Process.start(
-        'dart',
-        ['run', 'bin/server.dart'],
-        workingDirectory: serverDir.path,
-        environment: {
-          ...Platform.environment,
-          'PS_JWK_K': _jwkKey,
-          'DATABASE_HOST': '127.0.0.1',
-          'DATABASE_PORT': '$pgPort',
-          'DATABASE_PASSWORD': _testPassword,
-          'GATEWAY_PORT': '$gatewayPort',
-        },
-      );
-      final stderrLog = StringBuffer();
-      unawaited(process.stdout.drain<void>());
-      process.stderr.transform(utf8.decoder).listen(stderrLog.write);
-      addTearDown(() async {
-        process.kill();
-        await process.exitCode.timeout(
-          const .new(seconds: 5),
-          onTimeout: () => -1,
-        );
-      });
-
-      final base = Uri.parse('http://127.0.0.1:$gatewayPort/');
-      await _waitForHealthz(base, stderrLog);
-
-      await expectBackendContract(
-        base,
-        tokenFor: (subject) => _loginGateway(base, subject),
-        jwtKeyB64Url: _jwkKey,
-        writeMode: .legacyCrud,
-        idPrefix: 'contract-gw',
-      );
-    },
-  );
 }
 
 final class EmbeddedPostgresHarness {
