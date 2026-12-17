@@ -8,6 +8,7 @@ import '../data/gateway_write.dart';
 import '../data/powersync_store.dart';
 import '../data/refuge_powersync_connector.dart';
 import '../features/feature_config.dart';
+import '../tenant/tenant_pack.dart';
 
 /// A fictional demo person. Handles stay inside the local gateway seed.
 class DemoPerson {
@@ -241,6 +242,9 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     ref.onDispose(() => _disposed = true);
     final store = ref.watch(sanctuarySyncStoreProvider);
     if (store != null) _bindStore(store);
+    if (store == null && ref.watch(applyTenantSeedProvider)) {
+      return ref.watch(bundledTenantPackProvider).seededSession();
+    }
     return DemoSession.initial.copyWith(
       deadLetters: store?.currentDeadLetters ?? const [],
     );

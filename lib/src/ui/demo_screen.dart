@@ -8,6 +8,7 @@ import 'package:refuge_ui/refuge_ui.dart';
 import '../features/feature_config.dart';
 import '../features/module_rail.dart';
 import '../features/navigation/belong_bottom_nav.dart';
+import '../tenant/tenant_pack.dart';
 import 'demo_session.dart';
 import 'refuge_theme.dart';
 
@@ -20,6 +21,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(featureConfigProvider);
     final tenant = ref.watch(tenantPackProvider);
+    final bundled = ref.watch(bundledTenantPackProvider);
     final signedIn = ref.watch(demoSignedInProvider);
     final session = ref.watch(demoSessionProvider);
     final mode = ref.watch(sensoryModeProvider);
@@ -51,6 +53,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
               tooltip: signedIn ? 'Profile' : 'Sign in to open profile',
               icon: const Icon(Icons.person_outline),
             ),
+          ),
+          Padding(
+            padding: metrics.chipPadding,
+            child: const Center(child: BuildFlavorChip()),
           ),
           Padding(
             padding: metrics.chipPadding,
@@ -100,6 +106,13 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 ),
               ],
             ),
+            Text(bundled.welcomeTitle, style: theme.textTheme.titleMedium),
+            Text(
+              bundled.copy['welcomeBody'] ?? '',
+              style: theme.textTheme.bodyMedium,
+            ),
+            metrics.gapBox,
+            const WeeklyStudyCard(),
             metrics.gapBox,
             if (!signedIn)
               EmptyStateCard(
@@ -173,10 +186,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
             ],
             if (signedIn && config.community) ...[
               metrics.gapBox,
-              const SanctuarySpaceHeader(
-                title: 'Notes',
-                subtitle:
-                    'Reflections stay on this device until the gateway accepts them.',
+              SanctuarySpaceHeader(
+                title: bundled.copy['spaceHeaderTitle'] ?? 'Notes',
+                subtitle: bundled.copy['spaceHeaderSubtitle'] ?? '',
               ),
               metrics.gapBox,
               if (session.reflections.isEmpty)

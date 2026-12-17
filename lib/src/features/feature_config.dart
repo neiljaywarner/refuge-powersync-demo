@@ -1,6 +1,11 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_testing/refuge_testing.dart';
 
+import '../tenant/tenant_pack.dart';
+
+export '../tenant/tenant_pack.dart'
+    show bundledTenantPackProvider, featureConfigProvider;
+
 /// Which demo modules are switched on.
 ///
 /// A module that is off is absent from navigation and from the sync table
@@ -50,6 +55,31 @@ class FeatureConfig {
   /// Nested comments. Ignored when [community] is off.
   final bool comments;
 
+  /// Maps tenant template `features` onto the PowerSync demo schema toggles.
+  factory FeatureConfig.fromTenantTemplate(
+    Map<String, Object?> json, {
+    FeatureConfig fallback = communityOnly,
+  }) {
+    bool flag(String key, {required bool defaultValue}) {
+      final value = json[key];
+      return value is bool ? value : defaultValue;
+    }
+
+    final community = flag('community', defaultValue: fallback.community);
+    return FeatureConfig(
+      courses: flag('courses', defaultValue: fallback.courses),
+      community: community,
+      directMessages: flag(
+        'directMessages',
+        defaultValue: fallback.directMessages,
+      ),
+      comments: flag(
+        'comments',
+        defaultValue: community ? fallback.comments : false,
+      ),
+    );
+  }
+
   /// Loads flags from a JSON object. Missing keys use the community-only defaults.
   factory FeatureConfig.fromJson(Map<String, Object?> json) {
     bool flag(String key, {required bool fallback}) {
@@ -96,13 +126,15 @@ class FeatureConfig {
   ];
 }
 
-/// Active module configuration. Override it in tests and in app startup.
-final featureConfigProvider = Provider<FeatureConfig>(
-  (ref) => FeatureConfig.communityOnly,
-);
-
-/// Active tenant template pack. Override in tests and for white-label flows.
-final tenantPackProvider = Provider<TenantPack>((ref) => TenantPack.belong);
+/// Maestro-facing tenant snapshot derived from the bundled catalog entry.
+final tenantPackProvider = Provider<TenantPack>((ref) {
+  final bundled = ref.watch(bundledTenantPackProvider);
+  return TenantPack(
+    slug: bundled.slug,
+    displayName: bundled.displayName,
+    feedTitle: bundled.feedTitle,
+  );
+});
 
 /// When true, the demo skips an unsigned sign-in wall (Maestro precondition).
 final demoSignedInProvider = Provider<bool>((ref) => true);
