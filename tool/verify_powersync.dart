@@ -90,8 +90,8 @@ Future<void> main() async {
     }
     gateway = await Process.start(
       'dart',
-      ['run', 'bin/server.dart'],
-      workingDirectory: 'server',
+      ['run', 'bin/main.dart'],
+      workingDirectory: 'serverpod/refuge_ps_server',
       environment: {
         ...Platform.environment,
         'PS_JWK_K': key,
