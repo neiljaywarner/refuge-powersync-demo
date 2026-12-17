@@ -223,8 +223,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       const EmptyStateCard(
                         icon: Icons.notes_outlined,
                         title: 'No notes yet',
-                        message:
-                            'Send a note to see the double tap land once.',
+                        message: 'Send a note to see the double tap land once.',
                       )
                     else
                       for (final note in session.reflections) ...[

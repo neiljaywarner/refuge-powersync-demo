@@ -17,7 +17,6 @@ void main() {
   setUp(() {
     testPersistence = MemberProfilePersistence.memory();
     testMemberProfileStoragePath = null;
-    resetMemberProfileDeviceStore();
   });
 
   List<Override> profileOverrides(FeatureConfig config) => [

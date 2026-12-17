@@ -12,6 +12,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../../data/gateway_write.dart';
+import '../../sensory/sensory_preferences.dart';
 import '../../ui/demo_session.dart';
 import '../../ui/refuge_theme.dart';
 import '../feature_config.dart';
@@ -569,15 +570,23 @@ class MemberProfileButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final row = ref.watch(memberProfilesProvider).byId[memberId];
     final label = row?.displayName ?? memberId;
+    final compact = ref.watch(fontScaleProvider) == FontScale.largest;
+    final avatar = MemberInitialsAvatar(displayName: label, radius: 16);
     return Semantics(
       identifier: MemberSemantics.profileAvatarButton,
       button: true,
       label: 'Open profile',
-      child: TextButton.icon(
-        onPressed: () => showMemberProfileSheet(context, memberId),
-        icon: MemberInitialsAvatar(displayName: label, radius: 16),
-        label: Text(label),
-      ),
+      child: compact
+          ? IconButton(
+              onPressed: () => showMemberProfileSheet(context, memberId),
+              tooltip: 'Open profile ($label)',
+              icon: avatar,
+            )
+          : TextButton.icon(
+              onPressed: () => showMemberProfileSheet(context, memberId),
+              icon: avatar,
+              label: Text(label),
+            ),
     );
   }
 }
