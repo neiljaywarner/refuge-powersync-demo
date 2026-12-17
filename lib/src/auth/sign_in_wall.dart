@@ -1,0 +1,126 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_powersync_demo/src/auth/auth_error.dart';
+import 'package:refuge_powersync_demo/src/auth/auth_session.dart';
+
+/// Tenant-branded sign-in wall with email/password sign-in and guest skip.
+class SignInWall extends HookConsumerWidget {
+  const SignInWall({
+    super.key,
+    required this.tenantName,
+    required this.onSessionChanged,
+    this.errorCopy = const AuthErrorCopy.tenantDefault(),
+  });
+
+  final String tenantName;
+  final ValueChanged<AuthSession> onSessionChanged;
+  final AuthErrorCopy errorCopy;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final emailController = useTextEditingController();
+    final passwordController = useTextEditingController();
+    final isSubmitting = useState(false);
+    final errorMessage = useState<String?>(null);
+    final gateway = ref.watch(authGatewayProvider);
+
+    Future<void> submitSignIn() async {
+      if (isSubmitting.value) return;
+      isSubmitting.value = true;
+      errorMessage.value = null;
+      try {
+        final session = await gateway.signInWithEmail(
+          emailController.text.trim(),
+          passwordController.text,
+        );
+        onSessionChanged(session);
+      } on AuthException catch (e) {
+        errorMessage.value = errorCopy.messageForException(e);
+      } catch (_) {
+        errorMessage.value = errorCopy.messageFor(.unknown);
+      } finally {
+        isSubmitting.value = false;
+      }
+    }
+
+    Future<void> continueAsGuest() async {
+      if (isSubmitting.value) return;
+      isSubmitting.value = true;
+      errorMessage.value = null;
+      try {
+        final session = await gateway.continueAsGuest();
+        onSessionChanged(session);
+      } finally {
+        isSubmitting.value = false;
+      }
+    }
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const .all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            mainAxisSize: .min,
+            crossAxisAlignment: .stretch,
+            children: [
+              Text(
+                'Welcome to $tenantName',
+                style: Theme.of(context).textTheme.headlineSmall,
+                textAlign: .center,
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('sign_in_email_field'),
+                controller: emailController,
+                keyboardType: .emailAddress,
+                autofillHints: const [AutofillHints.email],
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('sign_in_password_field'),
+                controller: passwordController,
+                obscureText: true,
+                autofillHints: const [AutofillHints.password],
+                decoration: const InputDecoration(
+                  labelText: 'Password',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (errorMessage.value != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  errorMessage.value!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('sign_in_submit_button'),
+                onPressed: isSubmitting.value ? null : submitSignIn,
+                child: isSubmitting.value
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Sign in'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key('guest_skip_button'),
+                onPressed: isSubmitting.value ? null : continueAsGuest,
+                child: const Text('Continue as guest'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
