@@ -122,7 +122,9 @@ class _NoticeTile extends StatelessWidget {
           notice.title,
           style: notice.isRead
               ? theme.textTheme.titleSmall
-              : theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              : theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
         ),
         subtitle: Text(notice.body, style: theme.textTheme.bodyMedium),
         trailing: notice.isRead
@@ -166,12 +168,13 @@ class NotificationPreferencesSheet extends ConsumerWidget {
               subtitle: const Text('Quietly notify when a member messages you'),
               value: prefs.dmAlertsEnabled,
               onChanged: (enabled) {
-                ref.read(notificationPreferencesProvider.notifier).state =
-                    NotificationPreferences(
-                      dmAlertsEnabled: enabled,
-                      quietHoursStartHour: prefs.quietHoursStartHour,
-                      quietHoursEndHour: prefs.quietHoursEndHour,
-                    );
+                ref
+                    .read(notificationPreferencesProvider.notifier)
+                    .state = NotificationPreferences(
+                  dmAlertsEnabled: enabled,
+                  quietHoursStartHour: prefs.quietHoursStartHour,
+                  quietHoursEndHour: prefs.quietHoursEndHour,
+                );
               },
             ),
             ListTile(
