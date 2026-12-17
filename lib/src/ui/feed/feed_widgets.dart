@@ -201,7 +201,9 @@ class ReflectionFeedCard extends ConsumerWidget {
             Text(note.body, style: theme.textTheme.bodyLarge),
             const SizedBox(height: 4),
             Text(
-              '${relativeTimestamp(note.createdAt, now)} · by ${note.authorName}',
+              note.createdAt != null
+                  ? '${relativeTimestamp(note.createdAt!, now)} · by ${note.authorName}'
+                  : 'by ${note.authorName}',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 8),

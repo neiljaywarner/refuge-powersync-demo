@@ -141,7 +141,7 @@ void main() {
     await tapVisible(tester, find.text('Add a reply'));
     await tester.pump();
     expect(find.text('PUT sanctuary_comments'), findsOneWidget);
-    expect(find.text('A nested reply'), findsNothing);
+    expect(find.text('A nested reply'), findsOneWidget);
   });
 
   testWidgets('send a message shows the note', (tester) async {

@@ -47,7 +47,7 @@ void main() {
         FeedSort.newest,
         careCounts: const {},
         savedIds: const {},
-        createdAt: (n) => n.createdAt,
+        createdAt: (n) => n.createdAt!,
         id: (n) => n.id,
       );
       expect(sorted.map((n) => n.body), ['Alpha', 'Beta']);
@@ -59,7 +59,7 @@ void main() {
         FeedSort.oldest,
         careCounts: const {},
         savedIds: const {},
-        createdAt: (n) => n.createdAt,
+        createdAt: (n) => n.createdAt!,
         id: (n) => n.id,
       );
       expect(sorted.map((n) => n.body), ['Beta', 'Alpha']);
@@ -71,7 +71,7 @@ void main() {
         FeedSort.mostCare,
         careCounts: const {'b': 2, 'a': 1},
         savedIds: const {},
-        createdAt: (n) => n.createdAt,
+        createdAt: (n) => n.createdAt!,
         id: (n) => n.id,
       );
       expect(sorted.first.body, 'Beta');

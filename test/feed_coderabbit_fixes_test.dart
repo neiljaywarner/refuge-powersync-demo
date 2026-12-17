@@ -183,7 +183,7 @@ void main() {
         FeedSort.newest,
         careCounts: const {},
         savedIds: const {},
-        createdAt: (n) => n.createdAt,
+        createdAt: (n) => n.createdAt!,
         id: (n) => n.id,
       );
       expect(sorted.map((n) => n.id), ['first', 'second']);
