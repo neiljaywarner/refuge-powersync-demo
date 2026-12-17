@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'src/bootstrap/web_automation_semantics.dart';
+import 'src/data/powersync_store.dart';
+import 'src/data/refuge_powersync_connector.dart';
 import 'src/features/feature_config.dart';
 import 'src/sensory/sensory_preferences.dart';
 import 'src/tenant/tenant_pack.dart';
@@ -118,5 +120,26 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 
 void main() {
   enableWebSemanticsForAutomation();
-  runApp(const ProviderScope(child: RefugeBootstrapApp()));
+  final endpoints = RefugeEndpointConfig.fromEnvironment();
+  final store = endpoints == null
+      ? null
+      : LivePowerSyncStore.open(
+          path: 'refuge_powersync.db',
+          endpoints: endpoints,
+          config: const FeatureConfig(
+            courses: true,
+            community: true,
+            directMessages: true,
+            comments: true,
+          ),
+          getFirebaseIdToken: () async => null,
+        );
+  runApp(
+    ProviderScope(
+      overrides: [
+        if (store != null) sanctuarySyncStoreProvider.overrideWithValue(store),
+      ],
+      child: const RefugeBootstrapApp(),
+    ),
+  );
 }
