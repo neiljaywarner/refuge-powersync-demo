@@ -9,6 +9,7 @@ import '../features/feature_config.dart';
 import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
 import '../features/navigation/belong_bottom_nav.dart';
+import '../features/notifications/notifications_panel.dart';
 import '../sensory/large_text_home.dart';
 import '../sensory/sensory_preferences.dart';
 import '../sensory/sensory_settings_drawer.dart';
@@ -38,7 +39,6 @@ class RefugeDemoScreen extends HookConsumerWidget {
         : SensoryMode.contrast;
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
     final tab = ref.watch(belongTabProvider);
-    final unread = ref.watch(unreadNotificationCountProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -148,13 +148,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 const CalmMediaPost(),
                 if (tab == BelongTab.notifications) ...[
                   metrics.gapBox,
-                  EmptyStateCard(
-                    icon: Icons.notifications_none_rounded,
-                    title: unread == 0
-                        ? 'No notifications yet'
-                        : '$unread unread',
-                    message: 'This demo keeps the count on the device.',
-                  ),
+                  const NotificationsPanel(),
                 ],
                 if (tab == BelongTab.messages &&
                     config.messagesEnabled &&

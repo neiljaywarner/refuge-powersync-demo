@@ -1,0 +1,24 @@
+appId: com.example.refuge_powersync_demo
+# Issue #98: Full notifications journey (unread badge, preferences sheet, mark all read)
+name: Full notifications journey
+tags:
+  - notifications
+  - issue-98
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: belong_bottom_nav
+    timeout: 60000
+- tapOn: "Notifications"
+- assertVisible: ".*Notifications \\(2 unread\\).*"
+- assertVisible: ".*New reply on your reflection.*"
+- assertVisible: ".*Direct message from Jordan.*"
+- tapOn: "Notification preferences"
+- assertVisible: ".*Notification preferences.*"
+- tapOn: "Direct message alerts"
+- tapOn: "Done"
+- tapOn: "Mark all read"
+- assertVisible: "Notifications"
+- takeScreenshot: full_notifications_journey_end
