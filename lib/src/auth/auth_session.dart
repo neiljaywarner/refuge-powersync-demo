@@ -63,7 +63,7 @@ class FakeAuthGateway implements AuthGateway {
 
   @override
   Future<AuthSession> registerWithEmail(String email, String password) async {
-    if (password.length < 6) {
+    if (password.length < 8) {
       throw const AuthException(.weakPassword);
     }
     return AuthSession(

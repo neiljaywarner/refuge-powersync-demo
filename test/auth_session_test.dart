@@ -28,6 +28,20 @@ void main() {
       );
     });
 
+    test('registerWithEmail rejects passwords under 8 characters', () async {
+      final gateway = FakeAuthGateway();
+      expect(
+        () => gateway.registerWithEmail('new@example.com', '1234567'),
+        throwsA(
+          isA<AuthException>().having(
+            (e) => e.code,
+            'code',
+            AuthErrorCode.weakPassword,
+          ),
+        ),
+      );
+    });
+
     test('registerWithEmail returns unverified first-visit session', () async {
       final gateway = FakeAuthGateway();
       final session = await gateway.registerWithEmail(
