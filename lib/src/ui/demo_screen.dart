@@ -14,6 +14,7 @@ import '../sensory/sensory_preferences.dart';
 import '../sensory/sensory_settings_drawer.dart';
 import '../tenant/tenant_pack.dart';
 import 'demo_session.dart';
+import 'feed/feed_widgets.dart';
 import 'refuge_theme.dart';
 
 /// refuge_ui demo home. Paint comes from the active theme.
@@ -208,25 +209,21 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     subtitle: bundled.copy['spaceHeaderSubtitle'] ?? '',
                   ),
                   metrics.gapBox,
-                  if (session.reflections.isEmpty)
+                  const FeedComposer(),
+                  metrics.gapBox,
+                  const FeedSortRow(),
+                  metrics.gapBox,
+                  const ToneFilterRow(),
+                  metrics.gapBox,
+                  if (session.visibleReflections.isEmpty)
                     const EmptyStateCard(
                       icon: Icons.notes_outlined,
                       title: 'No notes yet',
                       message: 'Send a note to see the double tap land once.',
                     )
                   else
-                    for (final note in session.reflections) ...[
-                      ListTile(
-                        contentPadding: metrics.chipPadding,
-                        title: Text(
-                          note.body,
-                          style: theme.textTheme.bodyLarge,
-                        ),
-                        subtitle: Text(
-                          'by ${note.authorName}',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
+                    for (final note in session.visibleReflections) ...[
+                      ReflectionFeedCard(note: note),
                       if (config.showsComments)
                         for (final comment in session.comments.where(
                           (c) => c.reflectionId == note.id,
@@ -238,6 +235,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                               style: theme.textTheme.bodyMedium,
                             ),
                           ),
+                      metrics.gapBox,
                     ],
                   Semantics(
                     identifier: RefugeSemantics.reflectionComposer,
