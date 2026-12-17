@@ -5,8 +5,71 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'src/bootstrap/web_automation_semantics.dart';
+import 'src/features/feature_config.dart';
+import 'src/tenant/tenant_pack.dart';
 import 'src/ui/demo_screen.dart';
 import 'src/ui/refuge_theme.dart';
+
+/// Boots the bundled tenant pack, then hands off to [RefugePowerSyncDemoApp].
+class RefugeBootstrapApp extends ConsumerStatefulWidget {
+  /// Creates the bootstrap shell.
+  const RefugeBootstrapApp({super.key});
+
+  @override
+  ConsumerState<RefugeBootstrapApp> createState() => _RefugeBootstrapAppState();
+}
+
+class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
+  var _ready = false;
+  Object? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadTenant());
+  }
+
+  Future<void> _loadTenant() async {
+    setState(() => _loadError = null);
+    try {
+      final pack = await BundledTenantPack.loadBundled(kDefaultTenantSlug);
+      if (!mounted) return;
+      ref.read(bundledTenantPackProvider.notifier).show(pack);
+      setState(() => _ready = true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loadError = error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loadError != null) {
+      return MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: .min,
+              children: [
+                Text('Failed to load tenant pack: $_loadError'),
+                ElevatedButton(
+                  onPressed: _loadTenant,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (!_ready) {
+      return const MaterialApp(
+        home: Scaffold(body: Center(child: CircularProgressIndicator())),
+      );
+    }
+    return const RefugePowerSyncDemoApp();
+  }
+}
 
 /// Public MIT demo shell.
 ///
@@ -18,9 +81,10 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tenant = ref.watch(tenantPackProvider);
     final mode = ref.watch(sensoryModeProvider);
     return MaterialApp(
-      title: 'Text & Context Study Group',
+      title: tenant.displayName,
       theme: refugeTheme(mode),
       home: const RefugeDemoScreen(),
     );
@@ -29,5 +93,5 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
 
 void main() {
   enableWebSemanticsForAutomation();
-  runApp(const ProviderScope(child: RefugePowerSyncDemoApp()));
+  runApp(const ProviderScope(child: RefugeBootstrapApp()));
 }

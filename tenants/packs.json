@@ -1,0 +1,150 @@
+{
+  "belong": {
+    "schemaVersion": 1,
+    "tenant": {
+      "slug": "belong",
+      "displayName": "Harbor Circle",
+      "wordmarkUrl": null,
+      "locale": "en-US",
+      "colors": {
+        "primary": "#0F766E",
+        "surface": "#F8FAFC"
+      }
+    },
+    "features": {
+      "community": true,
+      "directMessages": true,
+      "calls": false,
+      "clubs": false,
+      "courses": false
+    },
+    "roles": {
+      "admin": "Organizer",
+      "moderator": "Host",
+      "member": "Neighbor"
+    },
+    "categories": [{ "key": "community", "name": "Community", "position": 0 }],
+    "spaces": [
+      {
+        "key": "welcome",
+        "name": "Welcome Porch",
+        "emoji": "🏡",
+        "description": "Calm introductions and gentle check-ins.",
+        "kind": "feed",
+        "category": "community",
+        "visibility": "members",
+        "whoCanPost": "members",
+        "pinned": true,
+        "position": 0
+      },
+      {
+        "key": "reflections",
+        "name": "Reflections",
+        "emoji": "📝",
+        "description": "Shared notes with room to pause between replies.",
+        "kind": "discussion",
+        "category": "community",
+        "visibility": "members",
+        "whoCanPost": "members",
+        "pinned": false,
+        "position": 1
+      }
+    ],
+    "seedPack": "harbor-belong-v1",
+    "copy": {
+      "welcomeTitle": "Welcome to Harbor Circle",
+      "welcomeBody": "A calm corner for neighbors who prefer paced conversation.",
+      "profileTagline": "Neighbor on Harbor Circle",
+      "passwordResetSubject": "Reset your Harbor Circle password",
+      "spaceHeaderTitle": "Reflections",
+      "spaceHeaderSubtitle": "Notes stay on this device until the gateway accepts them.",
+      "reflectionSeedBody": "A note from the Welcome Porch seed pack.",
+      "emailGreeting": "Hello from Harbor Circle"
+    },
+    "modules": { "weeklyStudyCard": false },
+    "seed": {
+      "reflections": [
+        {
+          "id": "belong-seed-1",
+          "authorName": "Jordan",
+          "body": "A note from the Welcome Porch seed pack."
+        }
+      ]
+    }
+  },
+  "bema": {
+    "schemaVersion": 1,
+    "tenant": {
+      "slug": "bema",
+      "displayName": "Text & Context Study Group",
+      "wordmarkUrl": null,
+      "locale": "en-US",
+      "colors": {
+        "primary": "#B91C1C",
+        "surface": "#111827"
+      }
+    },
+    "features": {
+      "community": true,
+      "directMessages": false,
+      "calls": false,
+      "clubs": false,
+      "courses": true
+    },
+    "roles": {
+      "admin": "Coordinator",
+      "moderator": "Guide",
+      "member": "Participant"
+    },
+    "categories": [{ "key": "learning", "name": "Learning", "position": 0 }],
+    "spaces": [
+      {
+        "key": "weekly-discussion",
+        "name": "Weekly Discussion",
+        "emoji": "📖",
+        "description": "Reading prompts and quiet follow-up questions.",
+        "kind": "discussion",
+        "category": "learning",
+        "visibility": "members",
+        "whoCanPost": "members",
+        "pinned": true,
+        "position": 0
+      },
+      {
+        "key": "resources",
+        "name": "Resources",
+        "emoji": "📚",
+        "description": "Handouts and reference lists for each session.",
+        "kind": "feed",
+        "category": "learning",
+        "visibility": "members",
+        "whoCanPost": "admins",
+        "pinned": false,
+        "position": 1
+      }
+    ],
+    "seedPack": "study-bema-v1",
+    "copy": {
+      "welcomeTitle": "Welcome to Text & Context",
+      "welcomeBody": "Weekly reading notes and discussion prompts for the group.",
+      "profileTagline": "Participant in the study group",
+      "passwordResetSubject": "Reset your study group password",
+      "spaceHeaderTitle": "Weekly Discussion",
+      "spaceHeaderSubtitle": "Session prompts stay on this device until sync lands.",
+      "reflectionSeedBody": "Summary questions for this week's reading.",
+      "weeklyStudyTitle": "Weekly Study Gathering",
+      "weeklyStudyPrompt": "Discussion opens with the printed prompts in your packet.",
+      "emailGreeting": "Hello from the study group"
+    },
+    "modules": { "weeklyStudyCard": true },
+    "seed": {
+      "reflections": [
+        {
+          "id": "bema-seed-1",
+          "authorName": "Casey",
+          "body": "Summary questions for this week's reading."
+        }
+      ]
+    }
+  }
+}

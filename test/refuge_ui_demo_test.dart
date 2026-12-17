@@ -8,17 +8,32 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 import 'package:refuge_powersync_demo/main.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
+import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
 import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
 import 'package:refuge_powersync_demo/src/ui/refuge_theme.dart';
 import 'package:refuge_ui/refuge_ui.dart';
+
+class _PinnedBundledTenantPack extends ActiveBundledTenantPack {
+  _PinnedBundledTenantPack(this.pack);
+
+  final BundledTenantPack pack;
+
+  @override
+  BundledTenantPack build() => pack;
+}
 
 void main() {
   final clock = DateTime.utc(2026, 12, 6, 20, 31);
 
   Widget app(FeatureConfig config) {
+    final bundled = BundledTenantPack.minimal(config);
     return ProviderScope(
       overrides: [
+        bundledTenantPackProvider.overrideWith(
+          () => _PinnedBundledTenantPack(bundled),
+        ),
         featureConfigProvider.overrideWithValue(config),
+        demoSignedInProvider.overrideWithValue(true),
         demoClockProvider.overrideWithValue(clock),
       ],
       child: const RefugePowerSyncDemoApp(),
@@ -79,7 +94,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
-    await tester.tap(find.text('Send the same note twice'));
+    final composer = find.text('Send the same note twice');
+    await tester.ensureVisible(composer);
+    await tester.tap(composer);
     await tester.pump();
     expect(find.text('A quiet note'), findsOneWidget);
     expect(find.text('by Maya'), findsOneWidget);
@@ -91,7 +108,9 @@ void main() {
     await tester.tap(find.text('Alex'));
     await tester.pump();
     expect(find.text('Writing as Alex'), findsOneWidget);
-    await tester.tap(find.text('Send the same note twice'));
+    final composer = find.text('Send the same note twice');
+    await tester.ensureVisible(composer);
+    await tester.tap(composer);
     await tester.pump();
     expect(find.text('by Alex'), findsOneWidget);
   });
@@ -114,8 +133,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
-    await tester.tap(find.text('Send the same note twice'));
+    final composer = find.text('Send the same note twice');
+    await tester.ensureVisible(composer);
+    await tester.tap(composer);
     await tester.pump();
+    await tester.ensureVisible(find.text('Add a reply'));
     await tester.tap(find.text('Add a reply'));
     await tester.pump();
     expect(find.text('A nested reply'), findsOneWidget);
