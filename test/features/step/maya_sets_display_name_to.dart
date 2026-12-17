@@ -11,4 +11,5 @@ Future<void> mayaSetsDisplayNameTo(WidgetTester tester, String name) async {
     matching: find.byKey(const Key(MemberSemantics.profileDisplayNameField)),
   );
   await tester.enterText(field, name);
+  await tester.pump();
 }

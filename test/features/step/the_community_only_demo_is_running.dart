@@ -16,6 +16,8 @@ String? _bddProfileStoragePath;
 Future<void> theCommunityOnlyDemoIsRunning(WidgetTester tester) async {
   _bddProfileStoragePath ??=
       '${Directory.systemTemp.createTempSync('bdd_member_profiles_').path}/member_profiles.json';
+  final storageFile = File(_bddProfileStoragePath!);
+  if (storageFile.existsSync()) storageFile.deleteSync();
   testMemberProfileStoragePath = _bddProfileStoragePath;
   resetMemberProfileDeviceStore();
   await tester.pumpWidget(
