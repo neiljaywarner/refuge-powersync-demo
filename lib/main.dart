@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'src/auth/firebase_persona_mapping.dart';
 import 'src/bootstrap/web_automation_semantics.dart';
 import 'src/data/powersync_store.dart';
 import 'src/data/refuge_powersync_connector.dart';
@@ -132,7 +133,7 @@ void main() {
             directMessages: true,
             comments: true,
           ),
-          getFirebaseIdToken: () async => null,
+          getFirebaseIdToken: currentFirebaseIdToken,
         );
   runApp(
     ProviderScope(
