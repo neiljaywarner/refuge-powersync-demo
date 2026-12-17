@@ -1,6 +1,6 @@
 # refuge-powersync-demo Status & Handoff Hub
 
-> **Updated:** `Tue Dec 15, 2026 10:49 PM CT` · **Overall Grade:** `B` *(moves to `B+` upon merging `#94`; `A-` after Wave 1 + `#30`)* · **main HEAD:** `37416c32` · **Related Tracking:** `#71`, `#79`
+> **Updated:** `Wed Dec 16, 2026 11:25 PM CT` · **Preprod:** `refuge_ps_serverpod_api` live (`:8182/healthz -> 200`, `POST /api/auth/token -> 400`), Caddy `belong-preprod.refugesite.com/ps-api/*` & `/sync/*` wired · **Merged:** `#147` · **Open:** `#149`, `#150` · **Related Tracking:** `#71`, `#79`
 
 ---
 
