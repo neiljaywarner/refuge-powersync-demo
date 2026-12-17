@@ -1,12 +1,12 @@
-import 'package:refuge_ps_server/src/cache_busting.dart';
-import 'package:refuge_ps_server/src/web/widgets/built_with_serverpod_page.dart';
 import 'package:serverpod/serverpod.dart';
 
-class RootRoute extends WidgetRoute {
-  RootRoute() : super(cacheBustingConfig: cacheBustingConfig);
-
+class RootRoute extends Route {
   @override
-  Future<TemplateWidget> build(Session session, Request request) async {
-    return BuiltWithServerpodPageWidget();
-  }
+  Future<Result> handleCall(Session session, Request request) async =>
+      Response.ok(
+        body: Body.fromString(
+          'refuge_ps_server',
+          mimeType: MimeType.plainText,
+        ),
+      );
 }
