@@ -66,21 +66,6 @@ class SensorySettingsDrawer extends ConsumerWidget {
                     ref.read(followSystemTextScalerProvider.notifier).state =
                         value,
               ),
-              const Divider(),
-              ListTile(title: Text('Font scale (${scale.name})')),
-              for (final pick in FontScale.values)
-                ListTile(
-                  title: Text(pick.name),
-                  trailing: scale == pick ? const Icon(Icons.check) : null,
-                  onTap: () => persistSensoryFontScale(context, pick),
-                ),
-              SwitchListTile(
-                title: const Text('Use system text size'),
-                value: followSystem,
-                onChanged: (value) =>
-                    ref.read(followSystemTextScalerProvider.notifier).state =
-                        value,
-              ),
               SwitchListTile(
                 title: const Text('Calm soundscapes (preview)'),
                 subtitle: const Text(

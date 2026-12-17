@@ -29,7 +29,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
     final session = ref.watch(demoSessionProvider);
     final fontScale = ref.watch(fontScaleProvider);
     final mode = ref.watch(sensoryModeProvider);
-    final next = SensoryMode.values[(mode.index + 1) % SensoryMode.values.length];
+    final next =
+        SensoryMode.values[(mode.index + 1) % SensoryMode.values.length];
     final theme = Theme.of(context);
     final metrics = RefugeMetrics.of(context);
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
@@ -106,8 +107,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       button: true,
                       label: 'Sensory theme',
                       child: TextButton(
-                        onPressed: () =>
-                            ref.read(sensoryModeProvider.notifier).state = next,
+                        onPressed: () => persistSensoryMode(context, next),
                         child: Text(
                           next.label,
                           style: theme.textTheme.labelLarge,
