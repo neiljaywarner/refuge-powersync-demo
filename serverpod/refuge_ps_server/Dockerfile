@@ -19,8 +19,7 @@ RUN dart pub get
 
 # Compile the server executable.
 WORKDIR /app/refuge_ps_server
-RUN dart build cli --target bin/main.dart --output build
-RUN mv build/bundle/bin/main build/bundle/bin/server
+RUN dart compile exe bin/main.dart -o build/server
 
 # Add a fallback for the copy of possibly missing directories.
 RUN mkdir -p config web migrations
@@ -38,8 +37,8 @@ ENV role=monolith
 # Copy runtime dependencies
 COPY --from=build /runtime/ /
 
-# Copy compiled server executable and native libraries
-COPY --from=build /app/refuge_ps_server/build/bundle/ ./
+# Copy compiled server executable
+COPY --from=build /app/refuge_ps_server/build/server ./bin/server
 
 # Copy configuration files and resources
 COPY --from=build /app/refuge_ps_server/config/ config/
