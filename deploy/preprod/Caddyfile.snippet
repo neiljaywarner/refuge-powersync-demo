@@ -27,5 +27,11 @@
 
 bemademo.refugesite.com {
 	encode zstd gzip
+	# Required HTTP response headers for PowerSync Web SQLite WASM (SharedArrayBuffer).
+	# These are server response headers, not HTML <meta> tags in web/index.html.
+	header {
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+	}
 	import refuge_ps_live_routes
 }
