@@ -41,7 +41,7 @@ services:
       - live
 
   powersync:
-    image: ${POWERSYNC_IMAGE:-journeyapps/powersync-service:latest}
+    image: ${POWERSYNC_IMAGE:-journeyapps/powersync-service:1.31.1}
     container_name: refuge_ps_live_powersync
     restart: unless-stopped
     depends_on:
