@@ -277,7 +277,7 @@ class ActiveBundledTenantPack extends Notifier<BundledTenantPack> {
   /// Replaces the pack shown in the shell.
   void show(BundledTenantPack pack) {
     state = pack;
-    if (!pack.features.messagesEnabled &&
+    if (!pack.featureConfig.messagesEnabled &&
         ref.read(belongTabProvider) == BelongTab.messages) {
       ref.read(belongTabProvider.notifier).select(BelongTab.home);
     }
