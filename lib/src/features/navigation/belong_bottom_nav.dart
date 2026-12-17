@@ -45,7 +45,7 @@ final belongTabProvider = StateProvider<BelongTab>((ref) => BelongTab.home);
 final unreadNotificationCountProvider = Provider<int>(
   (ref) => unreadNoticeCount(
     ref.watch(notificationsProvider),
-    tenantId: ref.watch(bundledTenantPackProvider).id,
+    tenantId: ref.watch(bundledTenantPackProvider).slug,
   ),
 );
 

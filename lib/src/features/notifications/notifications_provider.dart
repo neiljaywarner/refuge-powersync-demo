@@ -67,11 +67,16 @@ final notificationsProvider =
     StateNotifierProvider<NotificationsNotifier, List<NotificationNotice>>((
       ref,
     ) {
-      final tenantId = ref.watch(bundledTenantPackProvider).id;
+      final tenantId = ref.watch(bundledTenantPackProvider).slug;
       return NotificationsNotifier(defaultDemoNotices(tenantId));
     });
 
 /// Provides the member's [NotificationPreferences].
 final notificationPreferencesProvider = StateProvider<NotificationPreferences>(
   (ref) => const NotificationPreferences(),
+);
+
+/// Holds the most recently opened [DeepLinkTarget] from a notification tap.
+final selectedDeepLinkTargetProvider = StateProvider<DeepLinkTarget?>(
+  (ref) => null,
 );

@@ -22,7 +22,7 @@ class NotificationsPanel extends ConsumerWidget {
     final config = ref.watch(featureConfigProvider);
     final notices = ref
         .watch(notificationsProvider)
-        .where((n) => n.tenantId == tenant.id)
+        .where((n) => n.tenantId == tenant.slug)
         .toList();
     final unread = ref.watch(unreadNotificationCountProvider);
 
@@ -42,7 +42,7 @@ class NotificationsPanel extends ConsumerWidget {
                 key: const Key('mark_all_read_button'),
                 onPressed: () => ref
                     .read(notificationsProvider.notifier)
-                    .markAllRead(tenant.id),
+                    .markAllRead(tenant.slug),
                 child: const Text('Mark all read'),
               ),
             IconButton(
@@ -86,6 +86,7 @@ class NotificationsPanel extends ConsumerWidget {
   }) {
     ref.read(notificationsProvider.notifier).markRead(notice.id);
     final target = parseDeepLinkTarget(notice.targetRoute);
+    ref.read(selectedDeepLinkTargetProvider.notifier).state = target;
     final nextTab = switch (target) {
       ThreadDeepLink() => BelongTab.home,
       DirectMessageDeepLink() =>
