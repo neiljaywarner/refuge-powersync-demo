@@ -1,10 +1,12 @@
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
+import '../auth/auth_gateway.dart';
 import '../features/feature_config.dart';
 import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
@@ -39,6 +41,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
     final tab = ref.watch(belongTabProvider);
     final unread = ref.watch(unreadNotificationCountProvider);
+    final emailController = useTextEditingController();
+    final passwordController = useTextEditingController();
+    final authError = useState<String?>(null);
+    final signingIn = useState(false);
 
     return Scaffold(
       appBar: AppBar(
@@ -125,11 +131,71 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 const WeeklyStudyCard(),
                 metrics.gapBox,
                 if (!signedIn)
-                  EmptyStateCard(
-                    icon: Icons.login_rounded,
-                    title: 'Sign in required',
-                    message:
-                        'Maestro signed-in fixtures use demoSignedInProvider.',
+                  Card(
+                    child: Padding(
+                      padding: metrics.pagePadding,
+                      child: Column(
+                        crossAxisAlignment: .stretch,
+                        children: [
+                          Text(
+                            'Sign in required',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          metrics.gapBox,
+                          TextField(
+                            controller: emailController,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Email',
+                            ),
+                          ),
+                          metrics.gapBox,
+                          TextField(
+                            controller: passwordController,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Password',
+                            ),
+                          ),
+                          if (authError.value != null) ...[
+                            metrics.gapBox,
+                            Text(
+                              authError.value!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ],
+                          metrics.gapBox,
+                          FilledButton(
+                            onPressed: signingIn.value
+                                ? null
+                                : () async {
+                                    signingIn.value = true;
+                                    authError.value = null;
+                                    try {
+                                      final uid = await ref
+                                          .read(authGatewayProvider)
+                                          .signInWithEmailAndPassword(
+                                            email: emailController.text,
+                                            password: passwordController.text,
+                                          );
+                                      sessionNotifier.selectPersona(
+                                        personaIdForFirebaseUid(uid),
+                                      );
+                                    } on FormatException catch (e) {
+                                      authError.value = e.message;
+                                    } finally {
+                                      signingIn.value = false;
+                                    }
+                                  },
+                            child: Text(
+                              signingIn.value ? 'Signing in...' : 'Sign in',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   )
                 else ...[
                   if (tab == BelongTab.home)
