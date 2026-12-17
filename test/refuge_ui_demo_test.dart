@@ -130,6 +130,8 @@ void main() {
     expect(find.text('Add a reply'), findsNothing);
   });
 
+  // "Add a reply" is the sync demo shortcut: it calls [DemoSessionNotifier.addReply]
+  // immediately (not the thread composer) and queues one PUT sanctuary_comments row.
   testWidgets('a reply shows under the note and in the inspector', (
     tester,
   ) async {
@@ -139,6 +141,7 @@ void main() {
     await tapVisible(tester, find.text('Add a reply'));
     await tester.pump();
     expect(find.text('PUT sanctuary_comments'), findsOneWidget);
+    expect(find.text('A nested reply'), findsNothing);
   });
 
   testWidgets('send a message shows the note', (tester) async {

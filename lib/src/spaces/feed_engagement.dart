@@ -77,27 +77,39 @@ List<T> sortReflections<T>(
   required DateTime Function(T item) createdAt,
   required String Function(T item) id,
 }) {
-  final copy = [...items];
+  final tagged = <(T item, int index)>[
+    for (var i = 0; i < items.length; i++) (items[i], i),
+  ];
   int care(String rowId) => careCounts[rowId] ?? 0;
+  int tieBreak((T, int) a, (T, int) b) => a.$2.compareTo(b.$2);
+  int byNewest((T, int) a, (T, int) b) {
+    final byTime = createdAt(b.$1).compareTo(createdAt(a.$1));
+    return byTime != 0 ? byTime : tieBreak(a, b);
+  }
+
   switch (sort) {
     case FeedSort.newest:
-      copy.sort((a, b) => createdAt(b).compareTo(createdAt(a)));
+      tagged.sort(byNewest);
     case FeedSort.oldest:
-      copy.sort((a, b) => createdAt(a).compareTo(createdAt(b)));
+      tagged.sort((a, b) {
+        final byTime = createdAt(a.$1).compareTo(createdAt(b.$1));
+        return byTime != 0 ? byTime : tieBreak(a, b);
+      });
     case FeedSort.mostCare:
-      copy.sort((a, b) {
-        final byCare = care(id(b)).compareTo(care(id(a)));
-        return byCare != 0 ? byCare : createdAt(b).compareTo(createdAt(a));
+      tagged.sort((a, b) {
+        final byCare = care(id(b.$1)).compareTo(care(id(a.$1)));
+        if (byCare != 0) return byCare;
+        return byNewest(a, b);
       });
     case FeedSort.savedFirst:
-      copy.sort((a, b) {
-        final aSaved = savedIds.contains(id(a));
-        final bSaved = savedIds.contains(id(b));
+      tagged.sort((a, b) {
+        final aSaved = savedIds.contains(id(a.$1));
+        final bSaved = savedIds.contains(id(b.$1));
         if (aSaved != bSaved) return aSaved ? -1 : 1;
-        return createdAt(b).compareTo(createdAt(a));
+        return byNewest(a, b);
       });
   }
-  return copy;
+  return [for (final row in tagged) row.$1];
 }
 
 /// Toggles one care reaction per [userId] on [reflectionId].

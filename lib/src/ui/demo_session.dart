@@ -170,7 +170,7 @@ class DemoSession {
     this.toneFilter = ToneFilter.all,
     this.careCounts = const {},
     this.careByUser = const {},
-    this.savedIds = const {},
+    this.savedIdsByPersona = const {},
     this.composerSendInFlight = false,
     this.threadSendInFlight = false,
     this.openThreadReflectionId,
@@ -189,7 +189,7 @@ class DemoSession {
     toneFilter: ToneFilter.all,
     careCounts: const {},
     careByUser: const {},
-    savedIds: const {},
+    savedIdsByPersona: const {},
     composerSendInFlight: false,
     threadSendInFlight: false,
     openThreadReflectionId: null,
@@ -235,8 +235,11 @@ class DemoSession {
   /// One reaction per user id -> reflection id.
   final Map<String, String> careByUser;
 
-  /// Saved reflection ids for this persona.
-  final Set<String> savedIds;
+  /// Saved reflection ids keyed by persona id.
+  final Map<String, Set<String>> savedIdsByPersona;
+
+  /// Saved reflection ids for the active persona.
+  Set<String> get savedIds => savedIdsByPersona[personaId] ?? const {};
 
   /// Composer send guard.
   final bool composerSendInFlight;
@@ -294,7 +297,7 @@ class DemoSession {
     ToneFilter? toneFilter,
     Map<String, int>? careCounts,
     Map<String, String>? careByUser,
-    Set<String>? savedIds,
+    Map<String, Set<String>>? savedIdsByPersona,
     bool? composerSendInFlight,
     bool? threadSendInFlight,
     String? openThreadReflectionId,
@@ -317,7 +320,7 @@ class DemoSession {
       toneFilter: toneFilter ?? this.toneFilter,
       careCounts: careCounts ?? this.careCounts,
       careByUser: careByUser ?? this.careByUser,
-      savedIds: savedIds ?? this.savedIds,
+      savedIdsByPersona: savedIdsByPersona ?? this.savedIdsByPersona,
       composerSendInFlight: composerSendInFlight ?? this.composerSendInFlight,
       threadSendInFlight: threadSendInFlight ?? this.threadSendInFlight,
       openThreadReflectionId: clearThread
@@ -498,13 +501,18 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
   }
 
   void toggleSaved(String reflectionId) {
-    final next = Set<String>.from(state.savedIds);
+    final personaId = state.personaId;
+    final byPersona = state.savedIdsByPersona.map(
+      (key, value) => MapEntry(key, Set<String>.from(value)),
+    );
+    final next = Set<String>.from(byPersona[personaId] ?? {});
     if (next.contains(reflectionId)) {
       next.remove(reflectionId);
     } else {
       next.add(reflectionId);
     }
-    state = state.copyWith(savedIds: next);
+    byPersona[personaId] = next;
+    state = state.copyWith(savedIdsByPersona: byPersona);
   }
 
   void openThread(String reflectionId) {
@@ -527,28 +535,29 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
   /// Inserts one reflection with send guard and optional latency.
   Future<void> postReflectionAsync(String body) async {
     if (state.composerSendInFlight) return;
+    final author = state.persona;
     state = state.copyWith(composerSendInFlight: true);
     await _delay();
-    _commitReflection(body);
+    _commitReflection(body, author: author);
     state = state.copyWith(composerSendInFlight: false);
   }
 
-  void _commitReflection(String body) {
+  void _commitReflection(String body, {DemoPerson? author}) {
     const table = 'sanctuary_reflections';
     final config = ref.read(featureConfigProvider);
     if (!config.syncTables.contains(table)) return;
-    final author = state.persona;
+    final who = author ?? state.persona;
     final at = _nowUtc();
     final id = deterministicId(
-      authorId: author.id,
+      authorId: who.id,
       parentOrSpaceId: 'space-notes',
       body: body,
       at: at,
     );
     final note = ReflectionNote(
       id: id,
-      authorId: author.id,
-      authorName: author.label,
+      authorId: who.id,
+      authorName: who.label,
       spaceId: 'space-notes',
       body: body.trim(),
       createdAt: at,
@@ -659,7 +668,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     if (reflection == null) return null;
     String? parent;
     for (final comment in state.comments.reversed) {
-      if (comment.reflectionId == reflectionId) {
+      if (comment.reflectionId == reflectionId && !comment.pending) {
         parent = comment.id;
         break;
       }

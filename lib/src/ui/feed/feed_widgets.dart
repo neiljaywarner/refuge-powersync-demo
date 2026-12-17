@@ -3,9 +3,14 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../features/feature_config.dart';
 import '../../spaces/feed_engagement.dart';
 import '../demo_session.dart';
 import '../refuge_theme.dart';
+
+void _clearDraftIfUnchanged(TextEditingController controller, String draft) {
+  if (controller.text.trim() == draft) controller.clear();
+}
 
 /// Send button that blocks duplicate taps while [inFlight] is true.
 class AsyncSingleSendButton extends StatelessWidget {
@@ -75,7 +80,7 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
     final session = ref.read(demoSessionProvider);
     if (session.composerSendInFlight) return;
     await ref.read(demoSessionProvider.notifier).postReflectionAsync(body);
-    if (mounted) _controller.clear();
+    if (mounted) _clearDraftIfUnchanged(_controller, body);
   }
 
   @override
@@ -182,6 +187,10 @@ class ReflectionFeedCard extends ConsumerWidget {
     final careCount = session.careCounts[note.id] ?? 0;
     final saved = session.savedIds.contains(note.id);
     final isAuthor = note.authorId == session.personaId;
+    final config = ref.watch(featureConfigProvider);
+    final commentsEnabled =
+        config.showsComments &&
+        config.syncTables.contains('sanctuary_comments');
     return Card(
       key: Key('reflection_card_${note.id}'),
       child: Padding(
@@ -208,10 +217,12 @@ class ReflectionFeedCard extends ConsumerWidget {
                   onPressed: () => notifier.toggleSaved(note.id),
                   child: Text(saved ? 'Saved' : 'Save'),
                 ),
-                TextButton(
-                  onPressed: () => openReflectionThread(context, ref, note.id),
-                  child: const Text('Thread'),
-                ),
+                if (commentsEnabled)
+                  TextButton(
+                    onPressed: () =>
+                        openReflectionThread(context, ref, note.id),
+                    child: const Text('Thread'),
+                  ),
                 if (isAuthor)
                   TextButton(
                     onPressed: () => notifier.deleteReflection(note.id),
@@ -232,6 +243,11 @@ void openReflectionThread(
   WidgetRef ref,
   String reflectionId,
 ) {
+  final config = ref.read(featureConfigProvider);
+  if (!config.showsComments ||
+      !config.syncTables.contains('sanctuary_comments')) {
+    return;
+  }
   ref.read(demoSessionProvider.notifier).openThread(reflectionId);
   showModalBottomSheet<void>(
     context: context,
@@ -270,7 +286,7 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
     await ref
         .read(demoSessionProvider.notifier)
         .postCommentAsync(reflectionId: widget.reflectionId, body: body);
-    if (mounted) _controller.clear();
+    if (mounted) _clearDraftIfUnchanged(_controller, body);
   }
 
   @override
@@ -280,53 +296,61 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
         .where((c) => c.reflectionId == widget.reflectionId)
         .toList();
     final inFlight = session.threadSendInFlight;
+    final metrics = RefugeMetrics.of(context);
+    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.8;
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.viewInsetsOf(context).bottom,
-        left: 16,
-        right: 16,
-        top: 16,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Thread', style: Theme.of(context).textTheme.titleMedium),
-              IconButton(
-                key: const Key('thread_sheet_close'),
-                onPressed: () {
-                  ref.read(demoSessionProvider.notifier).closeThread();
-                  Navigator.of(context).pop();
+      padding: metrics.pagePadding.copyWith(bottom: insetBottom),
+      child: SizedBox(
+        height: maxHeight,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Thread', style: Theme.of(context).textTheme.titleMedium),
+                IconButton(
+                  key: const Key('thread_sheet_close'),
+                  onPressed: () {
+                    ref.read(demoSessionProvider.notifier).closeThread();
+                    Navigator.of(context).pop();
+                  },
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            Expanded(
+              child: ListView.builder(
+                itemCount: comments.length,
+                itemBuilder: (context, index) {
+                  final comment = comments[index];
+                  return ListTile(
+                    title: Text(comment.body),
+                    subtitle: comment.pending
+                        ? const Text('Will send when online')
+                        : null,
+                  );
                 },
-                icon: const Icon(Icons.close),
               ),
-            ],
-          ),
-          for (final comment in comments)
-            ListTile(
-              title: Text(comment.body),
-              subtitle: comment.pending
-                  ? const Text('Will send when online')
-                  : null,
             ),
-          TextField(
-            key: const Key('thread_composer_field'),
-            controller: _controller,
-            decoration: const InputDecoration(hintText: 'Reply…'),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: AsyncSingleSendButton(
-              key: const Key('thread_composer_send'),
-              inFlight: inFlight,
-              onPressed: _send,
-              semanticLabel: 'Send reply',
+            metrics.gapBox,
+            TextField(
+              key: const Key('thread_composer_field'),
+              controller: _controller,
+              decoration: const InputDecoration(hintText: 'Reply…'),
             ),
-          ),
-        ],
+            Align(
+              alignment: Alignment.centerRight,
+              child: AsyncSingleSendButton(
+                key: const Key('thread_composer_send'),
+                inFlight: inFlight,
+                onPressed: _send,
+                semanticLabel: 'Send reply',
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
