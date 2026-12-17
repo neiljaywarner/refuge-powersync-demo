@@ -6,6 +6,7 @@ import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../features/feature_config.dart';
+import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
 import '../features/navigation/belong_bottom_nav.dart';
 import '../sensory/large_text_home.dart';
@@ -42,22 +43,19 @@ class RefugeDemoScreen extends HookConsumerWidget {
       appBar: AppBar(
         title: Text(tenant.displayName, style: theme.textTheme.titleLarge),
         actions: [
-          Semantics(
-            identifier: RefugeSemantics.profileAvatarButton,
-            button: signedIn,
-            label: signedIn ? 'Profile' : 'Profile (sign in required)',
-            child: IconButton(
-              onPressed: signedIn
-                  ? () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Profile sheet lands in a later slice.'),
-                      ),
-                    )
-                  : null,
-              tooltip: signedIn ? 'Profile' : 'Sign in to open profile',
-              icon: const Icon(Icons.person_outline),
-            ),
-          ),
+          if (config.community && fontScale != FontScale.largest)
+            signedIn
+                ? MemberProfileButton(memberId: session.personaId)
+                : Semantics(
+                    identifier: RefugeSemantics.profileAvatarButton,
+                    button: false,
+                    label: 'Profile (sign in required)',
+                    child: const IconButton(
+                      onPressed: null,
+                      tooltip: 'Sign in to open profile',
+                      icon: Icon(Icons.person_outline),
+                    ),
+                  ),
           if (fontScale != FontScale.largest)
             Padding(
               padding: metrics.chipPadding,
@@ -180,15 +178,18 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 ],
                 if (tab == BelongTab.search) ...[
                   metrics.gapBox,
-                  const EmptyStateCard(
-                    icon: Icons.search_rounded,
-                    title: 'Search',
-                    message: 'Community search lands in a later slice.',
-                  ),
+                  if (config.community && signedIn)
+                    MemberDirectoryPanel(viewerId: session.personaId)
+                  else
+                    const EmptyStateCard(
+                      icon: Icons.search_rounded,
+                      title: 'Search',
+                      message: 'Community search lands in a later slice.',
+                    ),
                 ],
                 metrics.gapBox,
                 Text(
-                  'Writing as ${session.persona.label}',
+                  'Writing as ${ref.watch(memberProfilesProvider).byId[session.personaId]?.displayName ?? session.persona.label}',
                   style: theme.textTheme.titleSmall,
                 ),
                 if (config.courses) ...[

@@ -503,6 +503,20 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     );
   }
 
+  void recordCrud({
+    required String op,
+    required String table,
+    required String id,
+  }) {
+    state = state.copyWith(
+      crud: [
+        for (final entry in state.crud)
+          if (entry.id != id) entry,
+        CrudEntry(op: op.toUpperCase(), table: table, id: id),
+      ],
+    );
+  }
+
   void _put({
     required FeatureConfig config,
     required String table,
