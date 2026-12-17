@@ -1,6 +1,6 @@
 # refuge-powersync-demo Status & Handoff Hub
 
-> **Updated:** `Tue Dec 15, 2026 10:49 PM CT` · **Overall Grade:** `B` *(moves to `B+` upon merging `#94`; `A-` after Wave 1 + `#30`)* · **main HEAD:** `37416c32` · **Related Tracking:** `#71`, `#79`
+> **Updated:** `Wed Dec 16, 2026 10:57 PM CT` · **Overall Grade:** `A-` *(Wave 1 + `#30` merged on `main`)* · **main HEAD:** `1ceeec0` · **Related Tracking:** `#133`, `#71`, `#79`
 
 ---
 
@@ -8,13 +8,15 @@
 
 | Slot | Branch / Issue | Active Step | ETA | Waiting On |
 | :--- | :--- | :--- | :---: | :--- |
-| **WIP-1** | `docs/94-refresh-status-wiki-roundtrip-proof` (`#94`) | Updating `status.md`, `docs/wiki/Home.md`, and `README.md` off `main` (`37416c32`) | `5m` | CI `4/4` green |
-| **Queued-1** | Wave 1 (`#112` -> `#109` -> `#111` -> `#110`) | Sequential rebase preserving `#3` PowerSync wiring & `#5` Maestro semantics hooks | Wave 1 | `#94` merge |
-| **Queued-2** | `#30` (Retire `server/`) + `#118` + Demo Panels (`#82`/`#83`/`#88`) | Delete legacy M2 `server/` after Wave 1 so Serverpod is the sole backend, then Belong v2 UI slices | Next | Wave 1 drain |
+| **WIP-1** | `chore/remove-serverpod-scaffold-templates` (`PR #138`, `#133`) | Removed leftover Serverpod `greetings/` & `built_with_serverpod.html` templates; `contract_test` (`1/1`) & `dart analyze` green | `Done` | CI & merge |
+| **WIP-2 (Now)** | `docs/update-status-and-readme` (`#133`) | Updating `status.md` & `README.md` to reflect `main` (`1ceeec0`) and `PR #138` | `Now` | PR & merge |
+| **Next-1** | `#96` + `#126` | Integrate Firebase Auth UID mapping (`#96`) & Flutter Web PowerSync WASM assets (`#126`) | `Next` | `#138` merge |
+| **Next-2** | Cross-device E2E (`[REQUIRES LOCAL DOCKER]`, `[REQUIRES LOCAL MAC]`) | Run emulator-5558 <-> Chrome live PowerSync roundtrip | `Next` | `#96` + `#126` |
+| **Next-3** | Preprod deploy (`[REQUIRES VPS SSH]`) | Deploy unified Serverpod preprod stack (`serverpod/compose.yaml`) | `Next` | Owner SSH |
 
 ---
 
-## 1. TL;DR & Merged Main Stack (`37416c32`)
+## 1. TL;DR & Merged Main Stack (`1ceeec0`)
 
 The end-to-end architecture roundtrip (`Flutter PowerSyncDatabase -> Serverpod POST /api/auth/token -> Serverpod POST /batch -> Postgres 16 -> PowerSync OE -> second client`) is **merged and verified in CI on `main`**:
 
