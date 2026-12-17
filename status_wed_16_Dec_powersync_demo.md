@@ -1,7 +1,7 @@
 # Refuge PowerSync Demo — Status Hub (Wed 16 Dec 2026)
 
 ## 0. LIVE WIP TL;DR (Current In-Flight Tasks — Never Wonder)
-- **Active Branch / Worktree:** `feat/retire-legacy-server-30` in `/Users/neil/dev/refuge-powersync-demo-issue30`
+- **Active Branch / Worktree:** `feat/retire-legacy-server-30` in `<workspace>-issue30`
 - **In-Flight:** Retiring legacy `server/` gateway (`Closes #30`), unifying preprod around `serverpod/compose.yaml`, pinning `journeyapps/powersync-service:1.10.0`, and updating GitHub issue #133.
 - **Queued Next:** Commit & push `feat/retire-legacy-server-30`, open PR (`Closes #30`), update issue #133 with PR link & status.
 
