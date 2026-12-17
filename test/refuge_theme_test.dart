@@ -2,6 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:refuge_powersync_demo/src/sensory/sensory_preferences.dart';
 import 'package:refuge_powersync_demo/src/ui/refuge_theme.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
@@ -24,6 +25,52 @@ void main() {
     expect(mid.pad, 12);
     expect(mid.gap, 10);
     expect(mid.radius, 8);
+  });
+
+  test('tenant light primary uses dark onPrimary ink', () {
+    const lightPrimary = Color(0xFFF1F8E9);
+    final theme = refugeTheme(
+      SensoryMode.sage,
+      tenant: const TenantThemePalette(
+        sagePrimary: lightPrimary,
+        label: 'light_tenant',
+      ),
+    );
+    expect(theme.colorScheme.primary, lightPrimary);
+    expect(theme.colorScheme.onPrimary, contrastingOnPrimary(lightPrimary));
+    expect(
+      ThemeData.estimateBrightnessForColor(theme.colorScheme.onPrimary),
+      isNot(ThemeData.estimateBrightnessForColor(lightPrimary)),
+    );
+  });
+
+  test('tenant palette applies only in sage mode on light themes', () {
+    final cleanBase = refugeTheme(SensoryMode.clean);
+    final cleanTenant = refugeTheme(
+      SensoryMode.clean,
+      tenant: TenantThemePalette.altDemo,
+    );
+    expect(cleanTenant.colorScheme.primary, cleanBase.colorScheme.primary);
+
+    final sageTenant = refugeTheme(
+      SensoryMode.sage,
+      tenant: TenantThemePalette.altDemo,
+    );
+    expect(
+      sageTenant.colorScheme.primary,
+      TenantThemePalette.altDemo.sagePrimary,
+    );
+    expect(
+      sageTenant.colorScheme.primaryContainer,
+      isNot(sageTenant.colorScheme.primary),
+    );
+  });
+
+  test('AppFontTextScaler keeps nonlinear system scaling', () {
+    const system = TextScaler.linear(2);
+    const scaled = AppFontTextScaler(system, 1.25);
+    expect(scaled.scale(16), system.scale(16) * 1.25);
+    expect(scaled.clamp(maxScaleFactor: 2).scale(16), closeTo(32, 0.001));
   });
 
   test('refugeTheme attaches matching RefugeMetrics extension', () {
