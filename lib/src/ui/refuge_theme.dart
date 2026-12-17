@@ -76,10 +76,14 @@ RefugeMetrics metricsForSensoryMode(SensoryMode mode) =>
     mode == SensoryMode.contrast ? RefugeMetrics.contrast : RefugeMetrics.sage;
 
 @visibleForTesting
-Color contrastingOnPrimary(Color primary) =>
-    ThemeData.estimateBrightnessForColor(primary) == Brightness.dark
-    ? const Color(0xFFFFFFFF)
-    : const Color(0xFF000000);
+Color contrastingOnPrimary(Color primary) {
+  final lum = primary.computeLuminance();
+  final whiteContrast = 1.05 / (lum + 0.05);
+  final blackContrast = (lum + 0.05) / 0.05;
+  return whiteContrast > blackContrast
+      ? const Color(0xFFFFFFFF)
+      : const Color(0xFF000000);
+}
 
 ThemeData _applyTenantPalette(
   ThemeData base,

@@ -108,8 +108,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       button: true,
                       label: 'Sensory theme',
                       child: TextButton(
-                        onPressed: () =>
-                            ref.read(sensoryModeProvider.notifier).state = next,
+                        onPressed: () => persistSensoryMode(context, next),
                         child: Text(
                           next.label,
                           style: theme.textTheme.labelLarge,
