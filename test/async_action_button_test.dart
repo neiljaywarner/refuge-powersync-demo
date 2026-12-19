@@ -176,6 +176,21 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('child-only buttons keep the child accessible name', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+
+    await tester.pumpWidget(
+      harness(
+        AsyncActionButton(onPressed: () async {}, child: const Text('Save')),
+      ),
+    );
+
+    expect(find.bySemanticsLabel('Save'), findsOneWidget);
+    handle.dispose();
+  });
+
   testWidgets('outlined and text variants render their labels', (tester) async {
     await tester.pumpWidget(
       harness(
