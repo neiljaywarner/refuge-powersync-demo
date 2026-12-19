@@ -5,11 +5,11 @@ import 'dart:io';
 Future<void> main(List<String> args) async {
   final gatewayBase = _envOrDefault(
     'GATEWAY_BASE_URL',
-    'https://belong-preprod.refugesite.com/ps-api',
+    'https://bemademo.refugesite.com',
   );
   final powerSyncBase = _envOrDefault(
     'POWERSYNC_URL',
-    'https://belong-preprod.refugesite.com',
+    'https://bemademo.refugesite.com',
   );
 
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
