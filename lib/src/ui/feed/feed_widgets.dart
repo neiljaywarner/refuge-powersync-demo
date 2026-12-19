@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../features/feature_config.dart';
+import '../../moderation/moderation.dart';
 import '../../spaces/feed_engagement.dart';
 import '../demo_session.dart';
+import '../moderation/moderation_controls.dart';
 import '../refuge_theme.dart';
 
 void _clearDraftIfUnchanged(TextEditingController controller, String draft) {
@@ -260,7 +262,30 @@ class ReflectionFeedCard extends ConsumerWidget {
                       onPressed: () => notifier.deleteReflection(note.id),
                       child: const Text('Delete'),
                     ),
+                  )
+                else ...[
+                  TextButton(
+                    key: Key('report_reflection_${note.id}'),
+                    onPressed: () => showReportSheet(
+                      context: context,
+                      ref: ref,
+                      kind: ReportedContentKind.reflection,
+                      targetId: note.id,
+                      authorId: note.authorId,
+                    ),
+                    child: const Text('Report'),
                   ),
+                  TextButton(
+                    key: Key('block_author_${note.authorId}'),
+                    onPressed: () => ref
+                        .read(moderationProvider.notifier)
+                        .blockMember(
+                          viewerId: session.personaId,
+                          authorId: note.authorId,
+                        ),
+                    child: Text('Block ${note.authorName}'),
+                  ),
+                ],
               ],
             ),
           ],
@@ -325,8 +350,15 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(demoSessionProvider);
+    final moderation = ref.watch(moderationProvider);
     final comments = session.comments
         .where((c) => c.reflectionId == widget.reflectionId)
+        .where(
+          (c) => !moderation.hidesAuthor(
+            viewerId: session.personaId,
+            authorId: c.authorId,
+          ),
+        )
         .toList();
     final inFlight = session.threadSendInFlight;
     final metrics = RefugeMetrics.of(context);
@@ -359,11 +391,25 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
                 itemCount: comments.length,
                 itemBuilder: (context, index) {
                   final comment = comments[index];
+                  final isAuthor = comment.authorId == session.personaId;
                   return ListTile(
                     title: Text(comment.body),
                     subtitle: comment.pending
                         ? const Text('Will send when online')
-                        : null,
+                        : Text(comment.authorName),
+                    trailing: isAuthor
+                        ? null
+                        : TextButton(
+                            key: Key('report_comment_${comment.id}'),
+                            onPressed: () => showReportSheet(
+                              context: context,
+                              ref: ref,
+                              kind: ReportedContentKind.comment,
+                              targetId: comment.id,
+                              authorId: comment.authorId,
+                            ),
+                            child: const Text('Report'),
+                          ),
                   );
                 },
               ),
