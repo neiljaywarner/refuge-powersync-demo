@@ -145,7 +145,10 @@ class _AboutSensoryControls extends ConsumerWidget {
           label: SensoryMode.sage.label,
           hint: 'Applies the calm sage theme',
           child: TextButton(
-            onPressed: () => persistSensoryMode(context, SensoryMode.sage),
+            onPressed: () {
+              persistSensoryMode(context, SensoryMode.sage);
+              Navigator.of(context).maybePop();
+            },
             child: Text(SensoryMode.sage.label),
           ),
         ),
@@ -156,7 +159,10 @@ class _AboutSensoryControls extends ConsumerWidget {
           label: 'Standard text size',
           hint: 'Restores the standard in-app font scale',
           child: TextButton(
-            onPressed: () => persistSensoryFontScale(context, FontScale.small),
+            onPressed: () {
+              persistSensoryFontScale(context, FontScale.small);
+              Navigator.of(context).maybePop();
+            },
             child: const Text('Standard'),
           ),
         ),
@@ -167,9 +173,9 @@ class _AboutSensoryControls extends ConsumerWidget {
           label: 'Largest text size',
           hint: 'Uses the largest in-app font scale',
           child: TextButton(
-            onPressed: () async {
-              await persistSensoryFontScale(context, FontScale.largest);
-              if (context.mounted) Navigator.of(context).maybePop();
+            onPressed: () {
+              persistSensoryFontScale(context, FontScale.largest);
+              Navigator.of(context).maybePop();
             },
             child: const Text('Largest'),
           ),

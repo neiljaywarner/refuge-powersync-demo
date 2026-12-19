@@ -393,7 +393,14 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     metrics.gapBox,
                     if (config.community) ...[
                       _CommunityPostSearch(
-                        reflections: session.visibleReflections,
+                        reflections: [
+                          for (final note in session.visibleReflections)
+                            if (!moderation.hidesAuthor(
+                              viewerId: session.personaId,
+                              authorId: note.authorId,
+                            ))
+                              note,
+                        ],
                       ),
                       metrics.gapBox,
                       MemberDirectoryPanel(viewerId: session.personaId),
@@ -618,6 +625,7 @@ class _LargeFontChrome extends ConsumerWidget {
           hint: 'Moves to the reflection composer',
           child: TextButton(
             onPressed: () {
+              ref.read(savedForLaterVisibleProvider.notifier).state = false;
               ref.read(belongTabProvider.notifier).state = BelongTab.home;
             },
             child: const Text('Share a thought'),

@@ -54,9 +54,13 @@ class SensorySettingsDrawer extends ConsumerWidget {
                 hint: 'Opens About and comfort settings',
                 child: ListTile(
                   title: const Text('Learn more'),
-                  onTap: () {
-                    Navigator.of(context).maybePop();
-                    showAboutTenantDialogFromDrawer(context);
+                  onTap: () async {
+                    final navigator = Navigator.of(context);
+                    final hostContext = navigator.context;
+                    await navigator.maybePop();
+                    if (hostContext.mounted) {
+                      showAboutTenantDialogFromDrawer(hostContext);
+                    }
                   },
                 ),
               ),

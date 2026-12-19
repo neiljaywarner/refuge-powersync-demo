@@ -143,6 +143,11 @@ void main() {
     await openAccountSettings(tester);
     await tapOn(tester, find.byKey(const Key('account_delete')));
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('delete_my_account_confirm_field')),
+      'DELETE',
+    );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('account_delete_confirm')));
     await tester.pump();
     expect(find.byKey(const Key('account_delete_spinner')), findsOneWidget);
@@ -169,6 +174,11 @@ void main() {
       await openAccountSettings(tester);
       await tapOn(tester, find.byKey(const Key('account_delete')));
       await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('delete_my_account_confirm_field')),
+        'DELETE',
+      );
+      await tester.pump();
       await tester.tap(find.byKey(const Key('account_delete_confirm')));
       await tester.pumpAndSettle();
 

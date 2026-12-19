@@ -321,6 +321,12 @@ class ReflectionFeedCard extends ConsumerWidget {
                     child: TextButton(
                       onPressed: () {
                         final wasSaved = saved;
+                        final tabNotifier = ref.read(
+                          belongTabProvider.notifier,
+                        );
+                        final savedVisible = ref.read(
+                          savedForLaterVisibleProvider.notifier,
+                        );
                         notifier.toggleSaved(note.id);
                         if (!wasSaved && context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -331,11 +337,7 @@ class ReflectionFeedCard extends ConsumerWidget {
                               action: SnackBarAction(
                                 label: 'View Saved',
                                 onPressed: () {
-                                  ref.read(belongTabProvider.notifier).state =
-                                      BelongTab.home;
-                                  final savedVisible = ref.read(
-                                    savedForLaterVisibleProvider.notifier,
-                                  );
+                                  tabNotifier.state = BelongTab.home;
                                   savedVisible.state = true;
                                 },
                               ),
@@ -347,15 +349,16 @@ class ReflectionFeedCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-                Semantics(
-                  button: true,
-                  label: _replyCountLabel(replyCount),
-                  child: TextButton(
-                    onPressed: () =>
-                        openReflectionThread(context, ref, note.id),
-                    child: Text(_replyCountLabel(replyCount)),
+                if (commentsEnabled)
+                  Semantics(
+                    button: true,
+                    label: _replyCountLabel(replyCount),
+                    child: TextButton(
+                      onPressed: () =>
+                          openReflectionThread(context, ref, note.id),
+                      child: Text(_replyCountLabel(replyCount)),
+                    ),
                   ),
-                ),
                 if (commentsEnabled)
                   Semantics(
                     button: true,
@@ -466,9 +469,15 @@ class SavedForLaterPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(demoSessionProvider);
+    final moderation = ref.watch(moderationProvider);
     final saved = [
       for (final note in session.reflections)
-        if (session.savedIds.contains(note.id)) note,
+        if (session.savedIds.contains(note.id) &&
+            !moderation.hidesAuthor(
+              viewerId: session.personaId,
+              authorId: note.authorId,
+            ))
+          note,
     ];
     return Semantics(
       identifier: 'saved_for_later_panel',
@@ -497,41 +506,44 @@ Future<void> _confirmDeleteReflection(
   BuildContext context,
   WidgetRef ref,
   ReflectionNote note,
-) => showDialog<void>(
-  context: context,
-  builder: (dialogContext) => Semantics(
-    identifier: 'delete_own_reflection_dialog',
-    namesRoute: true,
-    label: 'Delete this reflection?',
-    child: AlertDialog(
-      title: const Text('Delete this reflection?'),
-      content: Text(note.body),
-      actions: [
-        Semantics(
-          identifier: 'delete_own_reflection_cancel_button',
-          button: true,
-          label: 'Cancel',
-          child: TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
+) {
+  final sessionNotifier = ref.read(demoSessionProvider.notifier);
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Semantics(
+      identifier: 'delete_own_reflection_dialog',
+      namesRoute: true,
+      label: 'Delete this reflection?',
+      child: AlertDialog(
+        title: const Text('Delete this reflection?'),
+        content: Text(note.body),
+        actions: [
+          Semantics(
+            identifier: 'delete_own_reflection_cancel_button',
+            button: true,
+            label: 'Cancel',
+            child: TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
           ),
-        ),
-        Semantics(
-          identifier: 'delete_own_reflection_confirm_button',
-          button: true,
-          label: 'Delete',
-          child: TextButton(
-            onPressed: () {
-              ref.read(demoSessionProvider.notifier).deleteReflection(note.id);
-              Navigator.of(dialogContext).pop();
-            },
-            child: const Text('Delete'),
+          Semantics(
+            identifier: 'delete_own_reflection_confirm_button',
+            button: true,
+            label: 'Delete',
+            child: TextButton(
+              onPressed: () {
+                sessionNotifier.deleteReflection(note.id);
+                Navigator.of(dialogContext).pop();
+              },
+              child: const Text('Delete'),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
-  ),
-);
+  );
+}
 
 /// Opens the thread sheet for [reflectionId].
 void openReflectionThread(
@@ -539,6 +551,11 @@ void openReflectionThread(
   WidgetRef ref,
   String reflectionId,
 ) {
+  final config = ref.read(featureConfigProvider);
+  if (!config.showsComments ||
+      !config.syncTables.contains('sanctuary_comments')) {
+    return;
+  }
   ref.read(demoSessionProvider.notifier).openThread(reflectionId);
   showModalBottomSheet<void>(
     context: context,

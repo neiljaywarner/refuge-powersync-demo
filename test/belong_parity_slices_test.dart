@@ -136,6 +136,38 @@ void main() {
         find.bySemanticsIdentifier('sensory_font_scale_clarity'),
         findsOneWidget,
       );
+      final sageFinder = find.bySemanticsIdentifier('about_sensory_theme_sage');
+      await tester.ensureVisible(sageFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(sageFinder);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsIdentifier('about_belong_dialog'), findsNothing);
+      await tester.tap(find.bySemanticsIdentifier('about_belong_info_button'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.bySemanticsIdentifier('sensory_font_scale_clarity'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsIdentifier('about_belong_dialog'), findsNothing);
+      expect(
+        find.bySemanticsIdentifier('large_font_open_drawer_button'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.bySemanticsIdentifier('large_font_open_drawer_button'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsIdentifier('banner_learn_more_button'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsIdentifier('about_belong_dialog'), findsOneWidget);
+      await tester.ensureVisible(
+        find.bySemanticsIdentifier('sensory_font_scale_standard'),
+      );
+      await tester.tap(
+        find.bySemanticsIdentifier('sensory_font_scale_standard'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsIdentifier('about_belong_dialog'), findsNothing);
     },
   );
 
@@ -259,6 +291,14 @@ void main() {
     );
     expect(find.textContaining('Type DELETE to confirm'), findsWidgets);
     expect(find.text('Cancel'), findsWidgets);
+    await tester.tap(
+      find.bySemanticsIdentifier('delete_my_account_confirm_button'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsIdentifier('delete_my_account_dialog'),
+      findsOneWidget,
+    );
     await tester.tap(
       find.bySemanticsIdentifier('delete_my_account_cancel_button'),
     );
