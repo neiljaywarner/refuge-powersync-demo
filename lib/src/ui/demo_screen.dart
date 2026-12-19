@@ -70,6 +70,19 @@ class RefugeDemoScreen extends HookConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leading: Builder(
+          builder: (context) => Semantics(
+            identifier: 'sensory_settings_button',
+            button: true,
+            label: 'Sensory settings',
+            excludeSemantics: true,
+            child: IconButton(
+              tooltip: 'Sensory settings',
+              icon: const Icon(Icons.tune),
+              onPressed: () => Scaffold.of(context).openDrawer(),
+            ),
+          ),
+        ),
         title: Text(tenant.displayName, style: theme.textTheme.titleLarge),
         actions: [
           if (fontScale != FontScale.largest)
@@ -98,6 +111,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
               child: Center(
                 child: Semantics(
                   identifier: 'sync_status_chip',
+                  button: true,
+                  label: _syncChipLabel(session),
+                  excludeSemantics: true,
                   child: LiveSyncStatusChip(
                     state: session.effectiveSyncState,
                     pendingCount: session.effectivePendingCount,
@@ -113,6 +129,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
       body: Builder(
         builder: (context) {
           final scrollBody = SingleChildScrollView(
+            key: ValueKey(tab),
             padding: metrics.pagePadding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -147,6 +164,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       button: true,
                       label: 'Sensory theme',
                       hint: 'Switches to the next sensory theme',
+                      excludeSemantics: true,
                       child: TextButton(
                         onPressed: () => persistSensoryMode(context, next),
                         child: Text(
@@ -157,14 +175,6 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     ),
                   ],
                 ),
-                Text(bundled.welcomeTitle, style: theme.textTheme.titleMedium),
-                Text(
-                  bundled.copy['welcomeBody'] ?? '',
-                  style: theme.textTheme.bodyMedium,
-                ),
-                metrics.gapBox,
-                const WeeklyStudyCard(),
-                metrics.gapBox,
                 if (!signedIn)
                   _SignInWallCard(
                     onSignedIn: (result) {
@@ -176,20 +186,35 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     },
                   )
                 else ...[
-                  if (tab == BelongTab.home) ...[
-                    Semantics(
-                      identifier: RefugeSemantics.feedTab,
-                      header: true,
-                      label: tenant.feedTitle,
-                      child: Text(
-                        tenant.feedTitle,
-                        style: theme.textTheme.titleLarge,
-                      ),
+                  Semantics(
+                    identifier: RefugeSemantics.feedTab,
+                    header: true,
+                    label: tenant.feedTitle,
+                    excludeSemantics: true,
+                    child: Text(
+                      tenant.feedTitle,
+                      style: theme.textTheme.titleLarge,
                     ),
+                  ),
+                  const ModuleRail(),
+                  metrics.gapBox,
+                  if (tab == BelongTab.home) ...[
+                    Text(
+                      bundled.welcomeTitle,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    Text(
+                      bundled.copy['welcomeBody'] ?? '',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    metrics.gapBox,
+                    const WeeklyStudyCard(),
+                    metrics.gapBox,
                     Semantics(
                       identifier: 'vote_feedback_button',
                       button: true,
                       label: 'Vote & Feedback',
+                      excludeSemantics: true,
                       child: TextButton(
                         onPressed: () {
                           final voteSession = VoteFeedbackSession(
@@ -239,130 +264,128 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         ),
                       ),
                     ),
-                  ],
-                  const ModuleRail(),
-                ],
-                metrics.gapBox,
-                const CalmMediaPost(),
-                if (tab == BelongTab.notifications) ...[
-                  metrics.gapBox,
-                  const NotificationsPanel(),
-                ],
-                if (tab == BelongTab.messages &&
-                    config.messagesEnabled &&
-                    signedIn) ...[
-                  metrics.gapBox,
-                  if (session.messages.isEmpty)
-                    EmptyStateCard(
-                      icon: Icons.mail_outline_rounded,
-                      title: 'No messages yet',
-                      message: devChrome
-                          ? 'This demo keeps direct messages on the device.'
-                          : 'Messages with neighbors appear here.',
+                    const CalmMediaPost(),
+                    metrics.gapBox,
+                    Text(
+                      'Writing as ${ref.watch(memberProfilesProvider).byId[session.personaId]?.displayName ?? session.persona.label}',
+                      style: theme.textTheme.titleSmall,
                     ),
-                  if (session.messages.isNotEmpty)
-                    for (final message in session.messages)
-                      Text(message.body, style: theme.textTheme.bodyLarge),
-                  TextButton(
-                    onPressed: sessionNotifier.sendMessage,
-                    child: Text(
-                      'Send a message',
-                      style: theme.textTheme.labelLarge,
-                    ),
-                  ),
-                ],
-                if (tab == BelongTab.search) ...[
-                  metrics.gapBox,
-                  if (config.community && signedIn)
-                    MemberDirectoryPanel(viewerId: session.personaId)
-                  else
-                    const EmptyStateCard(
-                      icon: Icons.search_rounded,
-                      title: 'Search',
-                      message: 'Community search lands in a later slice.',
-                    ),
-                ],
-                metrics.gapBox,
-                Text(
-                  'Writing as ${ref.watch(memberProfilesProvider).byId[session.personaId]?.displayName ?? session.persona.label}',
-                  style: theme.textTheme.titleSmall,
-                ),
-                if (signedIn) ...[metrics.gapBox, const AccountSafetySection()],
-                if (config.courses) ...[metrics.gapBox, const CoursesPanel()],
-                if (signedIn && config.community) ...[
-                  metrics.gapBox,
-                  SanctuarySpaceHeader(
-                    title: bundled.copy['spaceHeaderTitle'] ?? 'Notes',
-                    subtitle: _publicSubtitle(
-                      bundled.copy['spaceHeaderSubtitle'] ?? '',
-                      devChrome: devChrome,
-                    ),
-                  ),
-                  metrics.gapBox,
-                  Semantics(
-                    identifier: 'spaces_tab',
-                    container: true,
-                    label: 'Spaces',
-                    child: const SpacesDirectory(),
-                  ),
-                  metrics.gapBox,
-                  const FeedComposer(),
-                  metrics.gapBox,
-                  const FeedSortRow(),
-                  metrics.gapBox,
-                  const ToneFilterRow(),
-                  metrics.gapBox,
-                  if (feedReflections.isEmpty)
-                    const EmptyStateCard(
-                      icon: Icons.notes_outlined,
-                      title: 'No notes yet',
-                      message: 'Send a note to see the double tap land once.',
-                    )
-                  else
-                    for (final note in feedReflections) ...[
-                      ReflectionFeedCard(note: note),
-                      if (config.showsComments)
-                        for (final comment in session.comments.where(
-                          (c) =>
-                              c.reflectionId == note.id &&
-                              !moderation.hidesAuthor(
-                                viewerId: session.personaId,
-                                authorId: c.authorId,
+                    metrics.gapBox,
+                    const AccountSafetySection(),
+                    if (config.courses) ...[
+                      metrics.gapBox,
+                      const CoursesPanel(),
+                    ],
+                    if (config.community) ...[
+                      metrics.gapBox,
+                      SanctuarySpaceHeader(
+                        title: bundled.copy['spaceHeaderTitle'] ?? 'Notes',
+                        subtitle: _publicSubtitle(
+                          bundled.copy['spaceHeaderSubtitle'] ?? '',
+                          devChrome: devChrome,
+                        ),
+                      ),
+                      metrics.gapBox,
+                      Semantics(
+                        identifier: 'spaces_tab',
+                        container: true,
+                        label: 'Spaces',
+                        excludeSemantics: true,
+                        child: const SpacesDirectory(),
+                      ),
+                      metrics.gapBox,
+                      const FeedComposer(),
+                      metrics.gapBox,
+                      const FeedSortRow(),
+                      metrics.gapBox,
+                      const ToneFilterRow(),
+                      metrics.gapBox,
+                      if (feedReflections.isEmpty)
+                        const EmptyStateCard(
+                          icon: Icons.notes_outlined,
+                          title: 'No notes yet',
+                          message:
+                              'Send a note to see the double tap land once.',
+                        )
+                      else
+                        for (final note in feedReflections) ...[
+                          ReflectionFeedCard(note: note),
+                          if (config.showsComments)
+                            for (final comment in session.comments.where(
+                              (c) =>
+                                  c.reflectionId == note.id &&
+                                  !moderation.hidesAuthor(
+                                    viewerId: session.personaId,
+                                    authorId: c.authorId,
+                                  ),
+                            ))
+                              Padding(
+                                padding: metrics.nestedPadding,
+                                child: Text(
+                                  comment.body,
+                                  style: theme.textTheme.bodyMedium,
+                                ),
                               ),
-                        ))
-                          Padding(
-                            padding: metrics.nestedPadding,
+                          metrics.gapBox,
+                        ],
+                      if (devChrome)
+                        Semantics(
+                          identifier: RefugeSemantics.reflectionComposer,
+                          button: true,
+                          label: 'Reflection composer',
+                          excludeSemantics: true,
+                          child: TextButton(
+                            onPressed: sessionNotifier.repeatReflection,
                             child: Text(
-                              comment.body,
-                              style: theme.textTheme.bodyMedium,
+                              'Send the same note twice',
+                              style: theme.textTheme.labelLarge,
                             ),
                           ),
-                      metrics.gapBox,
+                        ),
+                      if (config.showsComments)
+                        Semantics(
+                          identifier: 'add_reply_button',
+                          child: TextButton(
+                            onPressed: sessionNotifier.addReply,
+                            child: Text(
+                              'Add a reply',
+                              style: theme.textTheme.labelLarge,
+                            ),
+                          ),
+                        ),
                     ],
-                  if (devChrome)
-                    Semantics(
-                      identifier: RefugeSemantics.reflectionComposer,
-                      button: true,
-                      label: 'Reflection composer',
-                      child: TextButton(
-                        onPressed: sessionNotifier.repeatReflection,
-                        child: Text(
-                          'Send the same note twice',
-                          style: theme.textTheme.labelLarge,
-                        ),
+                  ],
+                  if (tab == BelongTab.notifications)
+                    const NotificationsPanel(),
+                  if (tab == BelongTab.messages && config.messagesEnabled) ...[
+                    if (session.messages.isEmpty)
+                      EmptyStateCard(
+                        icon: Icons.mail_outline_rounded,
+                        title: 'No messages yet',
+                        message: devChrome
+                            ? 'This demo keeps direct messages on the device.'
+                            : 'Messages with neighbors appear here.',
+                      ),
+                    if (session.messages.isNotEmpty)
+                      for (final message in session.messages)
+                        Text(message.body, style: theme.textTheme.bodyLarge),
+                    TextButton(
+                      onPressed: sessionNotifier.sendMessage,
+                      child: Text(
+                        'Send a message',
+                        style: theme.textTheme.labelLarge,
                       ),
                     ),
-                  if (config.showsComments)
-                    Semantics(
-                      identifier: 'add_reply_button',
-                      child: TextButton(
-                        onPressed: sessionNotifier.addReply,
-                        child: Text(
-                          'Add a reply',
-                          style: theme.textTheme.labelLarge,
-                        ),
+                  ],
+                  if (tab == BelongTab.search)
+                    if (config.community)
+                      MemberDirectoryPanel(viewerId: session.personaId)
+                    else
+                      const EmptyStateCard(
+                        icon: Icons.search_rounded,
+                        title: 'Search',
+                        message: 'Community search lands in a later slice.',
                       ),
-                    ),
                 ],
                 if (devChrome) ...[
                   metrics.gapBox,
@@ -370,6 +393,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     identifier: 'sync_inspector_button',
                     button: true,
                     label: 'Sync inspector',
+                    excludeSemantics: true,
                     child: TextButton(
                       onPressed: () => _showSyncInspector(context, session),
                       child: Text(
@@ -393,13 +417,25 @@ class RefugeDemoScreen extends HookConsumerWidget {
             ),
           );
           return fontScale == FontScale.largest
-              ? LargeTextHomeLayout(child: scrollBody)
+              ? LargeTextHomeLayout(key: ValueKey(tab), child: scrollBody)
               : scrollBody;
         },
       ),
       bottomNavigationBar: const BelongBottomNav(),
     );
   }
+}
+
+String _syncChipLabel(DemoSession session) {
+  final pending = session.effectivePendingCount;
+  return switch (session.effectiveSyncState) {
+    SyncHealthState.live =>
+      pending > 0 ? 'Live · $pending queued' : 'Live · Synced',
+    SyncHealthState.syncing =>
+      pending > 0 ? 'Syncing ($pending)...' : 'Syncing...',
+    SyncHealthState.offline =>
+      pending > 0 ? 'Offline · $pending queued' : 'Offline Queue',
+  };
 }
 
 String _publicSubtitle(String subtitle, {required bool devChrome}) {

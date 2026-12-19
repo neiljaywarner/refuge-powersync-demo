@@ -357,6 +357,15 @@ void main() {
       expect(decodePreferenceMap(encoded)['font_scale'], 'largest');
     });
 
+    test('manual font scale turns off system text size', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(container.read(followSystemTextScalerProvider), isTrue);
+      await persistSensoryFontScaleForContainer(container, FontScale.large);
+      expect(container.read(fontScaleProvider), FontScale.large);
+      expect(container.read(followSystemTextScalerProvider), isFalse);
+    });
+
     test(
       'clears font-scale failure after mode save persists the pending scale',
       () async {

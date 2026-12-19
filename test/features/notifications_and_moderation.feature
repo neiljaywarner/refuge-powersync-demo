@@ -20,7 +20,7 @@ Feature: Notifications and moderation safe returns
     Given the belong signed in demo is running
     When I open the Notifications tab
     And I tap {'Direct message from Jordan'} text
-    Then I see {'No messages yet'} text
+    Then I see {'Checking in before Sunday gathering.'} text
     When I open the Notifications tab
     Then I see {'Notifications (1 unread)'} text
 

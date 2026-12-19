@@ -168,12 +168,12 @@ void main() {
       await iScrollUntilISeeText(tester, 'Note 20');
       await iSeeText(tester, 'Note 20');
     });
-    testWidgets('''Messages tab shows the empty direct-message state''', (
+    testWidgets('''Messages tab shows the seeded Jordan thread''', (
       tester,
     ) async {
       await theBelongSignedInDemoIsRunning(tester);
       await mayaOpensTheMessagesTab(tester);
-      await iSeeText(tester, 'No messages yet');
+      await iSeeText(tester, 'Checking in before Sunday gathering.');
     });
     testWidgets('''Spaces directory lists sanctuary spaces in sort order''', (
       tester,

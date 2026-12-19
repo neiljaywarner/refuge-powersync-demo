@@ -104,6 +104,8 @@ void main() {
     );
     expect(search.style?.fontWeight, FontWeight.bold);
     expect(home.style?.fontWeight, FontWeight.w600);
+    expect(find.text('Feed'), findsOneWidget);
+    expect(find.byKey(const Key('feed_composer_field')), findsNothing);
   });
 
   testWidgets('the bar stays a short strip and the body keeps height', (

@@ -43,8 +43,8 @@ Feature: Spaces, weekly study, and composer media edges
     And I send the composer and wait
     Then the long reflection appears once
 
-  Scenario: Calm media is shown and composer attach is absent
+  Scenario: Empty calm media stays collapsed and composer attach is absent
     Given the belong signed in demo is running
-    Then I see {'Calm media'} text
+    Then I don't see {'Calm media'} text
     And I don't see {'Attach media'} text
     And the composer has no attach-media control

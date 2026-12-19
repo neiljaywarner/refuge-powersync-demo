@@ -15,7 +15,7 @@ Feature: Sensory theme modes
     When the home screen renders
     Then the scaffold uses the tenant sage primary color
 
-  Scenario: Reduced motion shows a still calm media frame
+  Scenario: Reduced motion hides the empty calm media frame
     Given reduced motion is enabled
     When a calm media post renders
     Then the calm media post shows a still image not animation

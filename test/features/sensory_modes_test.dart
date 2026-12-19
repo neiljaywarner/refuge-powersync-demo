@@ -22,7 +22,7 @@ void main() {
       await theHomeScreenRenders(tester);
       await theScaffoldUsesTheTenantSagePrimaryColor(tester);
     });
-    testWidgets('''Reduced motion shows a still calm media frame''', (
+    testWidgets('''Reduced motion hides the empty calm media frame''', (
       tester,
     ) async {
       await bddSetUp(tester);

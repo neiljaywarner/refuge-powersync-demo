@@ -523,6 +523,7 @@ Future<void> persistSensoryFontScaleForContainer(
       .read(sensoryUserFontScaleMutationGenerationProvider.notifier)
       .update((v) => v + 1);
   container.read(fontScaleProvider.notifier).state = scale;
+  container.read(followSystemTextScalerProvider.notifier).state = false;
   container.read(sensoryFontScaleDirtyProvider.notifier).state = true;
   await _persistSensoryPreferences(container);
 }
@@ -616,10 +617,17 @@ abstract final class SensoryLayoutGuard {
 /// Calm media frame that respects reduced motion with a still image.
 class CalmMediaPost extends StatelessWidget {
   /// Creates a calm media card.
-  const CalmMediaPost({super.key});
+  ///
+  /// [hasAudio] stays false until a real clip is attached, which keeps the
+  /// empty placeholder from filling the viewport.
+  const CalmMediaPost({super.key, this.hasAudio = false});
+
+  /// Whether a real audio clip is attached to this post.
+  final bool hasAudio;
 
   @override
   Widget build(BuildContext context) {
+    if (!hasAudio) return const SizedBox.shrink();
     final disableMotion = MediaQuery.disableAnimationsOf(context);
     return Card(
       child: Padding(
@@ -654,13 +662,11 @@ class _CalmStillFrame extends StatelessWidget {
         aspectRatio: 16 / 9,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: scheme.primaryContainer,
+            color: scheme.surface,
             borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: scheme.onSurface),
           ),
-          child: Icon(
-            Icons.landscape_outlined,
-            color: scheme.onPrimaryContainer,
-          ),
+          child: Icon(Icons.landscape_outlined, color: scheme.onSurface),
         ),
       ),
     );
@@ -681,12 +687,13 @@ class _CalmMotionFrame extends StatelessWidget {
         aspectRatio: 16 / 9,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [scheme.primary, scheme.secondary],
-            ),
+            color: scheme.surface,
             borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: scheme.onSurface),
           ),
-          child: const Center(child: Icon(Icons.play_circle_outline)),
+          child: Center(
+            child: Icon(Icons.play_circle_outline, color: scheme.onSurface),
+          ),
         ),
       ),
     );

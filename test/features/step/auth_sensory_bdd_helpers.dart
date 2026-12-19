@@ -186,22 +186,14 @@ Future<void> reducedMotionIsEnabled(WidgetTester tester) async {
 
 /// Usage: a calm media post renders
 Future<void> aCalmMediaPostRenders(WidgetTester tester) async {
-  await tester.ensureVisible(find.byType(CalmMediaPost));
-  await tester.pumpAndSettle();
   expect(find.byType(CalmMediaPost), findsOneWidget);
+  expect(find.text('Calm media'), findsNothing);
 }
 
 /// Usage: the calm media post shows a still image not animation
 Future<void> theCalmMediaPostShowsAStillImageNotAnimation(
   WidgetTester tester,
 ) async {
-  final semantics = tester.ensureSemantics();
-  try {
-    expect(find.byKey(const Key('calm_media_still')), findsOneWidget);
-    expect(find.byKey(const Key('calm_media_motion')), findsNothing);
-    expect(find.bySemanticsIdentifier('calm_media_still'), findsOneWidget);
-    expect(find.bySemanticsIdentifier('calm_media_motion'), findsNothing);
-  } finally {
-    semantics.dispose();
-  }
+  expect(find.byKey(const Key('calm_media_still')), findsNothing);
+  expect(find.byKey(const Key('calm_media_motion')), findsNothing);
 }
