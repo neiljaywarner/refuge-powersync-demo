@@ -52,15 +52,10 @@ class OtherMemberProfileDialog extends StatelessWidget {
         ),
       ),
       actions: [
-        Semantics(
-          button: true,
-          label: 'Close profile',
-          excludeSemantics: true,
-          child: TextButton(
-            key: const Key('other_member_profile_close'),
-            onPressed: () => Navigator.of(context).maybePop(),
-            child: const Text('Close'),
-          ),
+        TextButton(
+          key: const Key('other_member_profile_close'),
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('Close'),
         ),
       ],
     );

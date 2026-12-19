@@ -1,6 +1,7 @@
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:refuge_powersync_demo/src/profile/profile.dart';
 import 'package:refuge_powersync_demo/src/ui/refuge_theme.dart';
@@ -293,7 +294,73 @@ void main() {
     );
   });
 
-  testWidgets('directory and sheet expose semantics labels', (tester) async {
+  testWidgets('directory search field shows pre-populated query on mount', (
+    tester,
+  ) async {
+    final controller = seeded();
+    addTearDown(controller.dispose);
+    controller.setQuery('tea');
+
+    await tester.pumpWidget(
+      harness(
+        controller: controller,
+        home: MemberDirectoryView(controller: controller),
+      ),
+    );
+
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('member_directory_search')),
+    );
+    expect(field.controller?.text, 'tea');
+    expect(
+      find.byKey(const Key('member_directory_row_jordan')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('member_directory_row_maya')), findsNothing);
+
+    controller.setQuery('');
+    await tester.pump();
+    expect(field.controller?.text, isEmpty);
+    expect(find.byKey(const Key('member_directory_row_maya')), findsOneWidget);
+    expect(find.byKey(const Key('member_directory_row_alex')), findsOneWidget);
+  });
+
+  testWidgets(
+    'changing memberId in place does not save the prior member text',
+    (tester) async {
+      final controller = seeded();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          controller: controller,
+          home: _ProfileMemberHost(controller: controller),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('member_profile_display_name')),
+        'Maya Tampered',
+      );
+      await tapKey(tester, const Key('switch_member_to_alex'));
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const Key('member_profile_display_name')),
+            )
+            .controller
+            ?.text,
+        'Alex',
+      );
+      await tapKey(tester, const Key('member_profile_save'));
+
+      expect(controller.memberById('maya')?.displayName, 'Maya');
+      expect(controller.memberById('alex')?.displayName, 'Alex');
+    },
+  );
+
+  testWidgets('directory and sheet expose semantics actions and values', (
+    tester,
+  ) async {
     final handle = tester.ensureSemantics();
     final controller = seeded();
     addTearDown(controller.dispose);
@@ -318,10 +385,95 @@ void main() {
       ),
     );
 
-    expect(find.bySemanticsLabel('Search members'), findsWidgets);
-    expect(find.bySemanticsLabel('Display name'), findsWidgets);
-    expect(find.bySemanticsLabel('Save profile'), findsWidgets);
-    expect(find.bySemanticsLabel('Open profile for Maya'), findsWidgets);
+    final searchSemantics = tester
+        .getSemantics(
+          find.descendant(
+            of: find.byKey(const Key('member_directory_search')),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .getSemanticsData();
+    expect(searchSemantics.flagsCollection.isTextField, isTrue);
+    expect(searchSemantics.label, contains('Search'));
+
+    await tester.tap(find.byKey(const Key('member_profile_display_name')));
+    await tester.pump();
+
+    final nameFieldSemantics = find.descendant(
+      of: find.byKey(const Key('member_profile_display_name')),
+      matching: find.byType(EditableText),
+    );
+    final nameSemantics = tester
+        .getSemantics(nameFieldSemantics)
+        .getSemanticsData();
+    expect(nameSemantics.flagsCollection.isTextField, isTrue);
+    expect(nameSemantics.value, contains('Maya'));
+    expect(
+      nameSemantics.hasAction(SemanticsAction.tap) ||
+          nameSemantics.hasAction(SemanticsAction.setSelection) ||
+          nameSemantics.hasAction(SemanticsAction.setText),
+      isTrue,
+    );
+
+    final saveSemantics = tester
+        .getSemantics(find.byKey(const Key('member_profile_save')))
+        .getSemanticsData();
+    expect(saveSemantics.hasAction(SemanticsAction.tap), isTrue);
+
+    final listedSemantics = tester
+        .getSemantics(
+          find.descendant(
+            of: find.byKey(const Key('member_profile_listed')),
+            matching: find.byType(Switch),
+          ),
+        )
+        .getSemanticsData();
+    expect(listedSemantics.hasAction(SemanticsAction.tap), isTrue);
+
+    final rowTileSemantics = tester
+        .getSemantics(
+          find.descendant(
+            of: find.byKey(const Key('member_directory_row_maya')),
+            matching: find.byType(ListTile),
+          ),
+        )
+        .getSemanticsData();
+    expect(rowTileSemantics.hasAction(SemanticsAction.tap), isTrue);
+    final rowLabelSemantics = tester
+        .getSemantics(find.byKey(const Key('member_directory_row_maya')))
+        .getSemanticsData();
+    expect(rowLabelSemantics.label, contains('Open profile for Maya'));
+
     handle.dispose();
   });
+}
+
+class _ProfileMemberHost extends StatefulWidget {
+  const _ProfileMemberHost({required this.controller});
+
+  final MemberDirectoryController controller;
+
+  @override
+  State<_ProfileMemberHost> createState() => _ProfileMemberHostState();
+}
+
+class _ProfileMemberHostState extends State<_ProfileMemberHost> {
+  String _memberId = 'maya';
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(
+        child: MemberProfileSheet(
+          controller: widget.controller,
+          memberId: _memberId,
+        ),
+      ),
+      TextButton(
+        key: const Key('switch_member_to_alex'),
+        onPressed: () => setState(() => _memberId = 'alex'),
+        child: const Text('Switch to Alex'),
+      ),
+    ],
+  );
 }

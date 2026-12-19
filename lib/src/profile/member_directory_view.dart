@@ -24,19 +24,7 @@ class MemberDirectoryView extends StatelessWidget {
         return Column(
           crossAxisAlignment: .stretch,
           children: [
-            Semantics(
-              textField: true,
-              label: 'Search members',
-              excludeSemantics: true,
-              child: TextField(
-                key: const Key('member_directory_search'),
-                decoration: const InputDecoration(
-                  hintText: 'Search members',
-                  prefixIcon: Icon(Icons.search),
-                ),
-                onChanged: controller.setQuery,
-              ),
-            ),
+            _DirectorySearchField(controller: controller),
             const SizedBox(height: 12),
             Expanded(
               child: rows.isEmpty
@@ -52,11 +40,9 @@ class MemberDirectoryView extends StatelessWidget {
                       itemBuilder: (context, index) {
                         final member = rows[index];
                         return Semantics(
-                          button: true,
+                          key: Key('member_directory_row_${member.id}'),
                           label: 'Open profile for ${member.displayName}',
-                          excludeSemantics: true,
                           child: ListTile(
-                            key: Key('member_directory_row_${member.id}'),
                             leading: MemberMonogram(
                               displayName: member.displayName,
                               avatarUrl: member.avatarUrl,
@@ -80,4 +66,63 @@ class MemberDirectoryView extends StatelessWidget {
       },
     );
   }
+}
+
+class _DirectorySearchField extends StatefulWidget {
+  const _DirectorySearchField({required this.controller});
+
+  final MemberDirectoryController controller;
+
+  @override
+  State<_DirectorySearchField> createState() => _DirectorySearchFieldState();
+}
+
+class _DirectorySearchFieldState extends State<_DirectorySearchField> {
+  late final TextEditingController _queryController;
+
+  @override
+  void initState() {
+    super.initState();
+    _queryController = TextEditingController(text: widget.controller.query);
+    widget.controller.addListener(_syncFromController);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DirectorySearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_syncFromController);
+      widget.controller.addListener(_syncFromController);
+      _syncFromController();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncFromController);
+    _queryController.dispose();
+    super.dispose();
+  }
+
+  void _syncFromController() {
+    final next = widget.controller.query;
+    if (_queryController.text == next) return;
+    _queryController.value = _queryController.value.copyWith(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+      composing: TextRange.empty,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: const Key('member_directory_search'),
+    controller: _queryController,
+    decoration: const InputDecoration(
+      labelText: 'Search members',
+      hintText: 'Search members',
+      prefixIcon: Icon(Icons.search),
+    ),
+    onChanged: widget.controller.setQuery,
+  );
 }

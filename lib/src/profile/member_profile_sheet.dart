@@ -38,12 +38,30 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
   @override
   void initState() {
     super.initState();
-    final profile = widget.controller.memberById(widget.memberId);
-    _nameController = TextEditingController(text: profile?.displayName ?? '');
-    _bioController = TextEditingController(text: profile?.bio ?? '');
-    _pronounsController = TextEditingController(text: profile?.pronouns ?? '');
-    _taglineController = TextEditingController(text: profile?.tagline ?? '');
+    _nameController = TextEditingController();
+    _bioController = TextEditingController();
+    _pronounsController = TextEditingController();
+    _taglineController = TextEditingController();
+    _resetFieldsFromProfile(widget.controller.memberById(widget.memberId));
+  }
+
+  @override
+  void didUpdateWidget(covariant MemberProfileSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.memberId != widget.memberId ||
+        oldWidget.controller != widget.controller) {
+      _resetFieldsFromProfile(widget.controller.memberById(widget.memberId));
+    }
+  }
+
+  void _resetFieldsFromProfile(MemberProfile? profile) {
+    _nameController.text = profile?.displayName ?? '';
+    _bioController.text = profile?.bio ?? '';
+    _pronounsController.text = profile?.pronouns ?? '';
+    _taglineController.text = profile?.tagline ?? '';
     _listedInDirectory = profile?.listedInDirectory ?? true;
+    _nameError = null;
+    _saving = false;
   }
 
   @override
@@ -107,101 +125,70 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
             const SizedBox(height: 12),
             Text('Your profile', style: theme.textTheme.titleLarge),
             const SizedBox(height: 12),
-            Semantics(
-              textField: true,
-              label: 'Display name',
-              excludeSemantics: true,
-              child: TextField(
-                key: const Key('member_profile_display_name'),
-                controller: _nameController,
-                enabled: !_saving,
-                textInputAction: .next,
-                decoration: InputDecoration(
-                  labelText: 'Display name',
-                  errorText: _nameError,
-                ),
-                onChanged: (_) {
-                  if (_nameError != null) {
-                    setState(() => _nameError = null);
-                  } else {
-                    setState(() {});
-                  }
-                },
-              ),
-            ),
-            const SizedBox(height: 12),
-            Semantics(
-              textField: true,
-              label: 'Short bio',
-              excludeSemantics: true,
-              child: TextField(
-                key: const Key('member_profile_bio'),
-                controller: _bioController,
-                enabled: !_saving,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Short bio'),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Semantics(
-              textField: true,
-              label: 'Pronouns, optional',
-              excludeSemantics: true,
-              child: TextField(
-                key: const Key('member_profile_pronouns'),
-                controller: _pronounsController,
-                enabled: !_saving,
-                decoration: const InputDecoration(
-                  labelText: 'Pronouns (optional)',
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Semantics(
-              textField: true,
-              label: 'Tagline, optional',
-              excludeSemantics: true,
-              child: TextField(
-                key: const Key('member_profile_tagline'),
-                controller: _taglineController,
-                enabled: !_saving,
-                decoration: const InputDecoration(
-                  labelText: 'Tagline (optional)',
-                ),
-              ),
-            ),
-            Semantics(
-              label: 'Listed in member directory',
-              toggled: _listedInDirectory,
-              excludeSemantics: true,
-              child: SwitchListTile(
-                key: const Key('member_profile_listed'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Listed in member directory'),
-                value: _listedInDirectory,
-                onChanged: _saving
-                    ? null
-                    : (value) => setState(() => _listedInDirectory = value),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Semantics(
-              button: true,
-              label: 'Save profile',
+            TextField(
+              key: const Key('member_profile_display_name'),
+              controller: _nameController,
               enabled: !_saving,
-              excludeSemantics: true,
-              child: FilledButton(
-                key: const Key('member_profile_save'),
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Save profile'),
+              textInputAction: .next,
+              decoration: InputDecoration(
+                labelText: 'Display name',
+                errorText: _nameError,
               ),
+              onChanged: (_) {
+                if (_nameError != null) {
+                  setState(() => _nameError = null);
+                } else {
+                  setState(() {});
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('member_profile_bio'),
+              controller: _bioController,
+              enabled: !_saving,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(labelText: 'Short bio'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('member_profile_pronouns'),
+              controller: _pronounsController,
+              enabled: !_saving,
+              decoration: const InputDecoration(
+                labelText: 'Pronouns (optional)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('member_profile_tagline'),
+              controller: _taglineController,
+              enabled: !_saving,
+              decoration: const InputDecoration(
+                labelText: 'Tagline (optional)',
+              ),
+            ),
+            SwitchListTile(
+              key: const Key('member_profile_listed'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Listed in member directory'),
+              value: _listedInDirectory,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _listedInDirectory = value),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              key: const Key('member_profile_save'),
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save profile'),
             ),
           ],
         ),
