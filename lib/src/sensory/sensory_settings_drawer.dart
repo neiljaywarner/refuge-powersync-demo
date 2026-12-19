@@ -55,6 +55,8 @@ class SensorySettingsDrawer extends ConsumerWidget {
                   button: true,
                   label: pick.label,
                   selected: mode == pick,
+                  excludeSemantics: true,
+                  onTap: () => persistSensoryMode(context, pick),
                   child: ListTile(
                     leading: Icon(pick.icon),
                     title: Text(pick.label),
@@ -71,6 +73,8 @@ class SensorySettingsDrawer extends ConsumerWidget {
                   button: true,
                   label: pick.name,
                   selected: scale == pick,
+                  excludeSemantics: true,
+                  onTap: () => persistSensoryFontScale(context, pick),
                   child: ListTile(
                     title: Text(pick.name),
                     selected: scale == pick,

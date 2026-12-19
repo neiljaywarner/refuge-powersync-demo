@@ -569,8 +569,11 @@ class MemberProfileSheet extends HookConsumerWidget {
             Semantics(
               identifier: 'profile_save_button',
               button: true,
+              enabled: !saving,
               label: 'Save Profile',
               hint: 'Saves display name, bio, and fellowship details',
+              excludeSemantics: true,
+              onTap: saving ? null : save,
               child: FilledButton(
                 onPressed: saving ? null : save,
                 child: saving
@@ -579,12 +582,7 @@ class MemberProfileSheet extends HookConsumerWidget {
                         width: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : Semantics(
-                        identifier: MemberSemantics.profileSave,
-                        button: true,
-                        label: 'Save profile',
-                        child: const Text('Save profile'),
-                      ),
+                    : const Text('Save profile'),
               ),
             ),
           ],

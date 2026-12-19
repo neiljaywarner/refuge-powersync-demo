@@ -23,6 +23,7 @@ class AsyncSingleSendButton extends StatelessWidget {
     required this.inFlight,
     required this.onPressed,
     this.semanticLabel = 'Send',
+    this.semanticHint,
     this.semanticsIdentifier,
   });
 
@@ -35,15 +36,22 @@ class AsyncSingleSendButton extends StatelessWidget {
   /// Accessibility label.
   final String semanticLabel;
 
+  /// Optional accessibility hint.
+  final String? semanticHint;
+
   /// Optional black-box `Semantics.identifier` for Maestro and BDD.
   final String? semanticsIdentifier;
 
   @override
   Widget build(BuildContext context) {
-    final button = Semantics(
+    return Semantics(
       identifier: semanticsIdentifier,
       button: true,
+      enabled: !inFlight && onPressed != null,
       label: inFlight ? 'Sending' : semanticLabel,
+      hint: semanticHint,
+      excludeSemantics: true,
+      onTap: inFlight ? null : onPressed,
       child: FilledButton(
         key: const Key('feed_composer_send'),
         onPressed: inFlight ? null : onPressed,
@@ -55,14 +63,6 @@ class AsyncSingleSendButton extends StatelessWidget {
               )
             : const Text('Send'),
       ),
-    );
-    if (semanticsIdentifier != 'feed_composer_send') return button;
-    return Semantics(
-      identifier: 'publish_reflection_button',
-      button: true,
-      label: 'Publish reflection',
-      hint: 'Shares this reflection with the feed',
-      child: button,
     );
   }
 }
@@ -113,24 +113,17 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
       children: [
         Semantics(
           identifier: 'reflection_composer_input',
-          textField: true,
-          label: 'Share an unhurried thought',
           hint: 'Write a reflection for the feed',
-          child: Semantics(
-            identifier: 'feed_composer_field',
-            textField: true,
-            label: 'Share a reflection',
-            child: TextField(
-              key: const Key('feed_composer_field'),
-              controller: _controller,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'Share a reflection…',
-                border: OutlineInputBorder(),
-              ),
-              minLines: 1,
-              maxLines: 4,
+          child: TextField(
+            key: const Key('feed_composer_field'),
+            controller: _controller,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: 'Share a reflection…',
+              border: OutlineInputBorder(),
             ),
+            minLines: 1,
+            maxLines: 4,
           ),
         ),
         if (mentions.isNotEmpty)
@@ -147,7 +140,9 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
           child: AsyncSingleSendButton(
             inFlight: inFlight,
             onPressed: _send,
-            semanticsIdentifier: 'feed_composer_send',
+            semanticLabel: 'Publish reflection',
+            semanticHint: 'Shares this reflection with the feed',
+            semanticsIdentifier: 'publish_reflection_button',
           ),
         ),
       ],
@@ -277,7 +272,7 @@ class ReflectionFeedCard extends ConsumerWidget {
                     identifier: 'delete_own_reflection_button',
                     button: true,
                     label: 'Delete my reflection: ${note.body}',
-                    hint: 'Asks before removing this reflection from the feed',
+                    hint: 'Removes this reflection from the feed',
                     child: Tooltip(
                       message: 'Delete my reflection: ${note.body}',
                       child: TextButton(

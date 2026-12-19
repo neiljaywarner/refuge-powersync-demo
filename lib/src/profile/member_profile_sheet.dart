@@ -197,8 +197,11 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
             Semantics(
               identifier: 'profile_save_button',
               button: true,
+              enabled: !_saving,
               label: 'Save Profile',
               hint: 'Saves display name, bio, and fellowship details',
+              excludeSemantics: true,
+              onTap: _saving ? null : _save,
               child: FilledButton(
                 key: const Key('member_profile_save'),
                 onPressed: _saving ? null : _save,
