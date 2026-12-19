@@ -23,6 +23,12 @@ void main() {
 
       expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
       expect($('Vote & Feedback'), findsOneWidget);
+
+      // Real app.main() hydrates the persisted sensory mode, so pin sage first.
+      await $(find.bySemanticsIdentifier('sensory_theme_toggle_button')).tap();
+      await $.pumpAndSettle();
+      await $(find.bySemanticsIdentifier('sensory_theme_sage')).tap();
+      await $.pumpAndSettle();
       expect(
         find.bySemanticsIdentifier('active_sensory_theme_sage'),
         findsOneWidget,
