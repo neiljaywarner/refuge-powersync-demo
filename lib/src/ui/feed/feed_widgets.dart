@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../features/feature_config.dart';
 import '../../moderation/moderation.dart';
 import '../../spaces/feed_engagement.dart';
+import '../../spaces/spaces_directory.dart';
 import '../demo_session.dart';
 import '../moderation/moderation_controls.dart';
 import '../refuge_theme.dart';
@@ -81,7 +82,10 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
     }
     final session = ref.read(demoSessionProvider);
     if (session.composerSendInFlight) return;
-    await ref.read(demoSessionProvider.notifier).postReflectionAsync(body);
+    final spaceId = ref.read(selectedSpaceIdProvider);
+    await ref
+        .read(demoSessionProvider.notifier)
+        .postReflectionAsync(body, spaceId: spaceId);
     if (mounted) _clearDraftIfUnchanged(_controller, body);
   }
 

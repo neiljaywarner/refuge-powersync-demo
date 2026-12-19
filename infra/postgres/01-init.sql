@@ -94,7 +94,9 @@ CREATE PUBLICATION powersync FOR TABLE
 
 INSERT INTO public.sanctuary_spaces (id, slug, title, description, sort_order)
 VALUES
-  ('space-notes', 'notes', 'Notes', 'A shared reading table', 0)
+  ('space-notes', 'notes', 'Notes', 'A shared reading table', 0),
+  ('space-prayer', 'prayer', 'Prayer', 'Requests and thanks', 1),
+  ('space-study', 'study', 'Study', 'Passages and questions', 2)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.app_users (id, handle, display_name, password_hash, role_label)

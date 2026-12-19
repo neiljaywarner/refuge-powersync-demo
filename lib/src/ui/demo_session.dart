@@ -528,29 +528,30 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
   }
 
   /// Inserts or replaces one reflection synchronously.
-  void postReflection(String body) {
-    _commitReflection(body);
+  void postReflection(String body, {String? spaceId}) {
+    _commitReflection(body, spaceId: spaceId);
   }
 
   /// Inserts one reflection with send guard and optional latency.
-  Future<void> postReflectionAsync(String body) async {
+  Future<void> postReflectionAsync(String body, {String? spaceId}) async {
     if (state.composerSendInFlight) return;
     final author = state.persona;
     state = state.copyWith(composerSendInFlight: true);
     await _delay();
-    _commitReflection(body, author: author);
+    _commitReflection(body, author: author, spaceId: spaceId);
     state = state.copyWith(composerSendInFlight: false);
   }
 
-  void _commitReflection(String body, {DemoPerson? author}) {
+  void _commitReflection(String body, {DemoPerson? author, String? spaceId}) {
     const table = 'sanctuary_reflections';
     final config = ref.read(featureConfigProvider);
     if (!config.syncTables.contains(table)) return;
     final who = author ?? state.persona;
     final at = _nowUtc();
+    final targetSpaceId = spaceId ?? 'space-notes';
     final id = deterministicId(
       authorId: who.id,
-      parentOrSpaceId: 'space-notes',
+      parentOrSpaceId: targetSpaceId,
       body: body,
       at: at,
     );
@@ -558,7 +559,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       id: id,
       authorId: who.id,
       authorName: who.label,
-      spaceId: 'space-notes',
+      spaceId: targetSpaceId,
       body: body.trim(),
       createdAt: at,
     );
