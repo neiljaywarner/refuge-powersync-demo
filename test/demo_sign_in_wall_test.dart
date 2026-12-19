@@ -47,4 +47,51 @@ void main() {
     await tester.pump();
     expect(find.text('Send a message'), findsOneWidget);
   });
+
+  testWidgets('wrong password shows friendly error and stays signed out', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app(signedIn: false));
+    await tester.pumpAndSettle();
+
+    final emailField = find.byKey(const Key('sign_in_email_field'));
+    await tester.ensureVisible(emailField);
+    await tester.enterText(emailField, 'member@example.com');
+    final passwordField = find.byKey(const Key('sign_in_password_field'));
+    await tester.ensureVisible(passwordField);
+    await tester.enterText(passwordField, 'wrong-password');
+    final submitButton = find.byKey(const Key('sign_in_submit_button'));
+    await tester.ensureVisible(submitButton);
+    await tester.tap(submitButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sign in required'), findsOneWidget);
+    expect(
+      find.text('That password did not match. Please try again or reset it.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('valid credentials sign in via AuthGateway and unlock feed', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app(signedIn: false));
+    await tester.pumpAndSettle();
+
+    final emailField = find.byKey(const Key('sign_in_email_field'));
+    await tester.ensureVisible(emailField);
+    await tester.enterText(emailField, 'member@example.com');
+    final passwordField = find.byKey(const Key('sign_in_password_field'));
+    await tester.ensureVisible(passwordField);
+    await tester.enterText(passwordField, 'correct-password');
+    final submitButton = find.byKey(const Key('sign_in_submit_button'));
+    await tester.ensureVisible(submitButton);
+    await tester.tap(submitButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sign in required'), findsNothing);
+    await tester.tap(find.byKey(const Key('bottom_nav_tab_messages')));
+    await tester.pump();
+    expect(find.text('Send a message'), findsOneWidget);
+  });
 }

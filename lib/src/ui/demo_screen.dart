@@ -1,10 +1,14 @@
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
+import '../auth/auth_error.dart';
+import '../auth/auth_session.dart';
+import '../auth/firebase_persona_mapping.dart';
 import '../features/feature_config.dart';
 import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
@@ -28,7 +32,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
     final config = ref.watch(featureConfigProvider);
     final tenant = ref.watch(tenantPackProvider);
     final bundled = ref.watch(bundledTenantPackProvider);
-    final signedIn = ref.watch(demoSignedInProvider);
+    final authSession = useState<AuthSession?>(null);
+    final signedIn =
+        ref.watch(demoSignedInProvider) ||
+        (authSession.value?.isSignedIn ?? false);
     final session = ref.watch(demoSessionProvider);
     final mode = ref.watch(sensoryModeProvider);
     final fontScale = ref.watch(fontScaleProvider);
@@ -125,11 +132,14 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 const WeeklyStudyCard(),
                 metrics.gapBox,
                 if (!signedIn)
-                  EmptyStateCard(
-                    icon: Icons.login_rounded,
-                    title: 'Sign in required',
-                    message:
-                        'Maestro signed-in fixtures use demoSignedInProvider.',
+                  _SignInWallCard(
+                    onSignedIn: (result) {
+                      authSession.value = result;
+                      final uid = result.userId ?? result.email ?? '';
+                      sessionNotifier.selectPersona(
+                        personaIdForFirebaseUid(uid),
+                      );
+                    },
                   )
                 else ...[
                   if (tab == BelongTab.home)
@@ -270,6 +280,100 @@ class RefugeDemoScreen extends HookConsumerWidget {
         },
       ),
       bottomNavigationBar: const BelongBottomNav(),
+    );
+  }
+}
+
+class _SignInWallCard extends HookConsumerWidget {
+  const _SignInWallCard({required this.onSignedIn});
+
+  final ValueChanged<AuthSession> onSignedIn;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final metrics = RefugeMetrics.of(context);
+    final emailController = useTextEditingController();
+    final passwordController = useTextEditingController();
+    final errorMessage = useState<String?>(null);
+    final busy = useState(false);
+
+    Future<void> submit() async {
+      final email = emailController.text.trim();
+      final password = passwordController.text;
+      if (email.isEmpty || !email.contains('@')) {
+        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(
+          .invalidEmail,
+        );
+        return;
+      }
+      if (password.isEmpty) {
+        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(
+          .wrongPassword,
+        );
+        return;
+      }
+      busy.value = true;
+      errorMessage.value = null;
+      try {
+        final session = await ref
+            .read(authGatewayProvider)
+            .signInWithEmail(email, password);
+        if (!context.mounted) return;
+        onSignedIn(session);
+      } on AuthException catch (error) {
+        if (!context.mounted) return;
+        errorMessage.value = const AuthErrorCopy.tenantDefault()
+            .messageForException(error);
+      } catch (_) {
+        if (!context.mounted) return;
+        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(
+          .unknown,
+        );
+      } finally {
+        if (context.mounted) busy.value = false;
+      }
+    }
+
+    return Card(
+      child: Padding(
+        padding: metrics.pagePadding,
+        child: Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            Text('Sign in required', style: theme.textTheme.titleMedium),
+            metrics.gapBox,
+            TextField(
+              key: const Key('sign_in_email_field'),
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email'),
+            ),
+            metrics.gapBox,
+            TextField(
+              key: const Key('sign_in_password_field'),
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+            if (errorMessage.value != null) ...[
+              metrics.gapBox,
+              Text(
+                errorMessage.value!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            metrics.gapBox,
+            FilledButton(
+              key: const Key('sign_in_submit_button'),
+              onPressed: busy.value ? null : submit,
+              child: Text(busy.value ? 'Signing in...' : 'Sign in'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
