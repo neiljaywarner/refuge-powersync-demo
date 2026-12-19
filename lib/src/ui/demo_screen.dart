@@ -9,6 +9,7 @@ import 'package:refuge_ui/refuge_ui.dart';
 import '../auth/auth_error.dart';
 import '../auth/auth_session.dart';
 import '../auth/firebase_persona_mapping.dart';
+import '../courses/courses_panel.dart';
 import '../features/feature_config.dart';
 import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
@@ -197,15 +198,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   'Writing as ${ref.watch(memberProfilesProvider).byId[session.personaId]?.displayName ?? session.persona.label}',
                   style: theme.textTheme.titleSmall,
                 ),
-                if (config.courses) ...[
-                  metrics.gapBox,
-                  const EmptyStateCard(
-                    icon: Icons.menu_book_outlined,
-                    title: 'No courses yet',
-                    message:
-                        'The courses module is on. This demo has no course rows.',
-                  ),
-                ],
+                if (config.courses) ...[metrics.gapBox, const CoursesPanel()],
                 if (signedIn && config.community) ...[
                   metrics.gapBox,
                   SanctuarySpaceHeader(
