@@ -61,19 +61,80 @@ Feature: Belong V2 daily journeys
     Then I see {'Harbor Circle'} text
     And I don't see {'Weekly Study Gathering'} text
 
+Feature: Belong V2 merged member journeys
+  Fast Drift-mocked coverage for features already on main: profile editing,
+  About, moderation pause and the scrollable report sheet, direct-message
+  scrolling, and space-filtered reflection authoring.
+
+  Scenario: Profile editing sheet exposes display name and save
+    Given the belong signed in demo is running
+    When Maya opens her profile sheet
+    Then I see {'Display name'} text
+    And I see {'Save profile'} text
+    And I see {'Listed in member directory'} text
+
+  Scenario: About dialog shows the tenant name and build stamp
+    Given the about dialog is shown
+    Then I see {'Belong'} text
+    And I see {'Build 0.1.0'} text
+    And I see {'Close'} text
+
+  Scenario: Pausing an account shows the paused banner
+    Given the community feed demo is running
+    When I tap {'Pause account'} text
+    Then I see {'Your account is paused. People will not see you in the directory until you resume.'} text
+    And I see {'Resume'} text
+
+  Scenario: Delete-account confirm can be cancelled
+    Given the community feed demo is running
+    When I tap {'Delete my account'} text
+    Then I see {'Keep my account'} text
+    When I tap {'Keep my account'} text
+    Then I don't see {'Keep my account'} text
+    And I see {'Delete my account'} text
+
+  Scenario: Report sheet stays reachable and submits a calm reason
+    Given the community feed demo is running
+    When I select persona {'Alex'}
+    And I type {'Needs a look'} in the composer
+    And I tap send on the composer
+    And I select persona {'Maya'}
+    And I tap {'Report'} text
+    Then I see {'Tell us what is wrong'} text
+    When I tap {'This feels harmful'} text
+    And I tap {'Send report'} text
+    Then I see {'Report saved. A person will look at this.'} text
+
+  Scenario: Direct messages list scrolls to the last matching row
+    Given the scrollable direct messages list is shown
+    Then I see {'Note 1'} text
+    When I scroll until I see {'Note 20'} text
+    Then I see {'Note 20'} text
+
+  Scenario: Messages tab shows the empty direct-message state
+    Given the belong signed in demo is running
+    When Maya opens the Messages tab
+    Then I see {'No messages yet'} text
+
+  Scenario: Spaces directory lists sanctuary spaces in sort order
+    Given the belong signed in demo is running
+    Then I see {'Reading table'} text
+    And I see {'Prayer'} text
+    And I see {'Study'} text
+
+  Scenario: Space-filtered composer keeps a new reflection visible
+    Given the community feed demo is running
+    When Maya selects the Prayer space
+    And I type {'A prayer for the filtered feed'} in the composer
+    And I tap send on the composer
+    Then only one {'A prayer for the filtered feed'} post appears
+
 Feature: Pending Belong V2 M2 specs
   Skipped executable specs for open issues. Flutter testWidgets skip is
   boolean, so each scenario title carries the GitHub issue number.
-  Pending #82: spaces directory is not implemented.
-  Pending #83: direct message rows with sender and time are not listed.
+  Pending #83: Messages tab still lists device notes, not sender-and-time rows.
   Pending #101: avatar crop and photo upload are not implemented.
-  Pending #103: Vote and Feedback plus About are not implemented.
   Pending #107: delete undo window is not implemented.
-
-  @scenarioParams: skip: true
-  Scenario: [#82] Spaces directory lists sanctuary_spaces titles in sort order
-    Given the belong signed in demo is running
-    Then I see {'Welcome Porch'} text
 
   @scenarioParams: skip: true
   Scenario: [#83] Messages tab lists direct_messages with sender name and body
@@ -84,11 +145,6 @@ Feature: Pending Belong V2 M2 specs
   Scenario: [#101] Saving a cropped avatar updates the profile once
     Given the community only demo is running
     Then I see {'Change photo'} text
-
-  @scenarioParams: skip: true
-  Scenario: [#103] About dialog shows the tenant name and build stamp
-    Given the belong signed in demo is running
-    Then I see {'Vote & Feedback'} text
 
   @scenarioParams: skip: true
   Scenario: [#107] Undo restores a deleted post within the undo window
