@@ -141,7 +141,7 @@ cp -a /opt/refuge-demo/infra/Caddyfile \
 - **Path B — `bemademo.refugesite.com` (append snippet ONLY when no `bemademo.refugesite.com` block exists):**
   1. Check `/opt/refuge-demo/infra/Caddyfile` first (`grep -n 'bemademo.refugesite.com' /opt/refuge-demo/infra/Caddyfile`).
   2. **If a `bemademo.refugesite.com` site block already exists (observed in Phase 1), do not append.** Follow **Path C** to add the COOP and COEP `header` directives inside that block. Replacing or retiring the block is a separate owner decision and is not required for these headers.
-  3. Only when no `bemademo.refugesite.com` site block exists, append the snippet (in which `(refuge_ps_live_routes)` and `(refuge_ps_bemademo_isolation)` stand above the site block). The appended site block imports the isolation snippet. Also keep an SPA handler (`root`, `try_files`, `file_server`) in that same block so `GET /` is the Flutter document, then run the `curl -I` check below:
+  3. Only when no `bemademo.refugesite.com` site block exists, append the snippet (in which `(refuge_ps_live_routes)` and `(refuge_ps_bemademo_isolation)` stand above the site block). The appended site block imports the isolation snippet and already contains the SPA handler (`root * /srv/sites/bemademo`, `try_files {path} /index.html`, `file_server`) so `GET /` is the Flutter document. Then run the `curl -I` check below:
 
 ```bash
 printf '\n' >> /opt/refuge-demo/infra/Caddyfile

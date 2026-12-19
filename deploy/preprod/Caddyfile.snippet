@@ -54,4 +54,7 @@ bemademo.refugesite.com {
 	encode zstd gzip
 	import refuge_ps_bemademo_isolation
 	import refuge_ps_live_routes
+	root * /srv/sites/bemademo
+	try_files {path} /index.html
+	file_server
 }
