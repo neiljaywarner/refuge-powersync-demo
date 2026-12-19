@@ -21,6 +21,11 @@ tags:
     timeout: 45000
 - assertVisible:
     id: "feed_tab"
+- scrollUntilVisible:
+    element:
+      id: "reflection_composer_input"
+    direction: DOWN
+    timeout: 20000
 - assertVisible:
     id: "reflection_composer_input"
 - assertVisible:
@@ -77,6 +82,11 @@ tags:
           timeout: 10000
       - assertNotVisible: ".*Attached:.*"
 
+- scrollUntilVisible:
+    element:
+      id: "feed_tab"
+    direction: UP
+    timeout: 20000
 - tapOn:
     id: "feed_tab"
 - extendedWaitUntil:

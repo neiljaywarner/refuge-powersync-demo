@@ -22,12 +22,11 @@ void main() {
       await pumpDevReadOnlyHome($);
       expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
 
-      await $(find.bySemanticsIdentifier('spaces_tab')).tap();
-      await $.pumpAndSettle();
       await $(find.bySemanticsIdentifier('space_tile_study')).scrollTo();
       await $(find.bySemanticsIdentifier('space_tile_study')).tap();
       await $.pumpAndSettle();
       expect(find.bySemanticsIdentifier('space_tile_study'), findsOneWidget);
+      await $(find.bySemanticsIdentifier('feed_tab')).scrollTo();
       expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
 
       final eventsTile = find.bySemanticsIdentifier(
@@ -78,6 +77,7 @@ void main() {
 
       final weeklyCard = find.bySemanticsIdentifier('bema_this_week_card');
       if (weeklyCard.evaluate().isNotEmpty) {
+        await $(weeklyCard).scrollTo();
         expect(
           find.bySemanticsIdentifier('bema_weekly_post_body'),
           findsOneWidget,
@@ -85,6 +85,7 @@ void main() {
         expect($('Weekly Study Gathering'), findsWidgets);
       }
 
+      await $(find.bySemanticsIdentifier('feed_tab')).scrollTo();
       await $(find.bySemanticsIdentifier('feed_tab')).tap();
       await $.pumpAndSettle();
       expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
@@ -120,6 +121,7 @@ void main() {
     $,
   ) async {
     await pumpDevReadOnlyHome($);
+    await $(find.bySemanticsIdentifier('reflection_composer_input')).scrollTo();
     expect(
       find.bySemanticsIdentifier('reflection_composer_input'),
       findsOneWidget,
@@ -137,6 +139,7 @@ void main() {
       );
       await $.pumpAndSettle();
       expect($('Parity slice five composer draft'), findsWidgets);
+      await $(find.bySemanticsIdentifier('feed_tab')).scrollTo();
       expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
       return;
     }
@@ -176,6 +179,7 @@ void main() {
     await $.pumpAndSettle();
     expect($('Attach media'), findsNothing);
     expect(find.textContaining('Attached:'), findsNothing);
+    await $(find.bySemanticsIdentifier('feed_tab')).scrollTo();
     expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
   });
 }

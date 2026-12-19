@@ -25,8 +25,6 @@ tags:
 - assertVisible:
     id: "feed_tab"
 
-- tapOn:
-    id: "spaces_tab"
 - scrollUntilVisible:
     element:
       id: "space_tile_study"
@@ -40,6 +38,11 @@ tags:
     id: "space_tile_study"
 - assertVisible:
     id: "space_tile_study"
+- scrollUntilVisible:
+    element:
+      id: "feed_tab"
+    direction: UP
+    timeout: 20000
 - assertVisible:
     id: "feed_tab"
 
@@ -82,8 +85,14 @@ tags:
           id: "events_back_to_spaces_button"
 
 # Weekly study card lives on the home feed for the Bema pack.
+# Tapping Home does not reset scroll position, so scroll back first.
 - tapOn:
     id: "bottom_nav_tab_home"
+- scrollUntilVisible:
+    element:
+      id: "feed_tab"
+    direction: UP
+    timeout: 20000
 - runFlow:
     when:
       visible:
@@ -94,6 +103,11 @@ tags:
       - assertVisible: ".*Weekly Study Gathering.*"
       - assertVisible: ".*Discussion opens with the printed prompts.*"
 
+- scrollUntilVisible:
+    element:
+      id: "feed_tab"
+    direction: UP
+    timeout: 20000
 - tapOn:
     id: "feed_tab"
 - tapOn:

@@ -141,33 +141,29 @@ class SpacesDirectory extends HookConsumerWidget {
               identifier: 'space_tile_${space.slug}',
               button: true,
               selected: selectedId == space.id,
-              label: space.title,
+              label: '${space.title}. ${space.description}',
               hint: 'Toggles the ${space.title} feed filter',
-              child: Semantics(
-                identifier: 'spaces_directory_${space.id}',
-                button: true,
-                label: '${space.title}. ${space.description}',
-                selected: selectedId == space.id,
-                child: Card(
-                  key: Key('spaces_directory_card_${space.id}'),
-                  color: selectedId == space.id
-                      ? theme.colorScheme.primaryContainer
-                      : null,
-                  child: InkWell(
-                    onTap: () => notifier.toggle(space.id),
-                    child: Padding(
-                      padding: metrics.pagePadding,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(space.title, style: theme.textTheme.titleSmall),
-                          metrics.gapBox,
-                          Text(
-                            space.description,
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                        ],
-                      ),
+              onTap: () => notifier.toggle(space.id),
+              excludeSemantics: true,
+              child: Card(
+                key: Key('spaces_directory_card_${space.id}'),
+                color: selectedId == space.id
+                    ? theme.colorScheme.primaryContainer
+                    : null,
+                child: InkWell(
+                  onTap: () => notifier.toggle(space.id),
+                  child: Padding(
+                    padding: metrics.pagePadding,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(space.title, style: theme.textTheme.titleSmall),
+                        metrics.gapBox,
+                        Text(
+                          space.description,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
                     ),
                   ),
                 ),

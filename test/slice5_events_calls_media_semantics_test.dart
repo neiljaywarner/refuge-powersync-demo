@@ -1,6 +1,7 @@
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
@@ -46,12 +47,14 @@ void main() {
       expect(find.bySemanticsIdentifier('space_tile_notes'), findsOneWidget);
       expect(find.bySemanticsIdentifier('space_tile_prayer'), findsOneWidget);
       expect(find.bySemanticsIdentifier('space_tile_study'), findsOneWidget);
-      expect(
-        tester
-            .getSemantics(find.bySemanticsIdentifier('space_tile_study'))
-            .hint,
-        'Toggles the Study feed filter',
+      final studyTile = tester.getSemantics(
+        find.bySemanticsIdentifier('space_tile_study'),
       );
+      final studyData = studyTile.getSemanticsData();
+      expect(studyTile.hint, 'Toggles the Study feed filter');
+      expect(studyData.flagsCollection.isButton, isTrue);
+      expect(studyData.hasAction(SemanticsAction.tap), isTrue);
+      expect(studyTile.label, 'Study. Passages and questions');
     } finally {
       semantics.dispose();
     }

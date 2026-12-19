@@ -344,7 +344,6 @@ class WeeklyStudyCard extends ConsumerWidget {
     final metrics = RefugeMetrics.of(context);
     return Semantics(
       identifier: 'bema_this_week_card',
-      label: title,
       hint: 'This week\'s study gathering title and discussion prompt.',
       child: Card(
         key: const Key('weekly_study_card'),
@@ -355,7 +354,6 @@ class WeeklyStudyCard extends ConsumerWidget {
             children: [
               Semantics(
                 identifier: 'bema_weekly_post_body',
-                label: prompt,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
