@@ -20,6 +20,7 @@ class AsyncSingleSendButton extends StatelessWidget {
     required this.inFlight,
     required this.onPressed,
     this.semanticLabel = 'Send',
+    this.semanticsIdentifier,
   });
 
   /// True while the outbox write is still running.
@@ -31,9 +32,13 @@ class AsyncSingleSendButton extends StatelessWidget {
   /// Accessibility label.
   final String semanticLabel;
 
+  /// Optional black-box `Semantics.identifier` for Maestro and BDD.
+  final String? semanticsIdentifier;
+
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      identifier: semanticsIdentifier,
       button: true,
       label: inFlight ? 'Sending' : semanticLabel,
       child: FilledButton(
@@ -92,16 +97,21 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: const Key('feed_composer_field'),
-          controller: _controller,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            hintText: 'Share a reflection…',
-            border: OutlineInputBorder(),
+        Semantics(
+          identifier: 'feed_composer_field',
+          textField: true,
+          label: 'Share a reflection',
+          child: TextField(
+            key: const Key('feed_composer_field'),
+            controller: _controller,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: 'Share a reflection…',
+              border: OutlineInputBorder(),
+            ),
+            minLines: 1,
+            maxLines: 4,
           ),
-          minLines: 1,
-          maxLines: 4,
         ),
         if (mentions.isNotEmpty)
           Padding(
@@ -114,7 +124,11 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerRight,
-          child: AsyncSingleSendButton(inFlight: inFlight, onPressed: _send),
+          child: AsyncSingleSendButton(
+            inFlight: inFlight,
+            onPressed: _send,
+            semanticsIdentifier: 'feed_composer_send',
+          ),
         ),
       ],
     );
@@ -210,25 +224,42 @@ class ReflectionFeedCard extends ConsumerWidget {
             Wrap(
               spacing: 8,
               children: [
-                TextButton(
-                  key: Key('care_reaction_${note.id}'),
-                  onPressed: () => notifier.toggleCare(note.id),
-                  child: Text('Care ($careCount)'),
+                Semantics(
+                  identifier: 'care_reaction_${note.id}',
+                  button: true,
+                  label: 'Care ($careCount)',
+                  child: TextButton(
+                    key: Key('care_reaction_${note.id}'),
+                    onPressed: () => notifier.toggleCare(note.id),
+                    child: Text('Care ($careCount)'),
+                  ),
                 ),
-                TextButton(
-                  onPressed: () => notifier.toggleSaved(note.id),
-                  child: Text(saved ? 'Saved' : 'Save'),
+                Semantics(
+                  button: true,
+                  label: saved ? 'Saved' : 'Save',
+                  child: TextButton(
+                    onPressed: () => notifier.toggleSaved(note.id),
+                    child: Text(saved ? 'Saved' : 'Save'),
+                  ),
                 ),
                 if (commentsEnabled)
-                  TextButton(
-                    onPressed: () =>
-                        openReflectionThread(context, ref, note.id),
-                    child: const Text('Thread'),
+                  Semantics(
+                    button: true,
+                    label: 'Thread',
+                    child: TextButton(
+                      onPressed: () =>
+                          openReflectionThread(context, ref, note.id),
+                      child: const Text('Thread'),
+                    ),
                   ),
                 if (isAuthor)
-                  TextButton(
-                    onPressed: () => notifier.deleteReflection(note.id),
-                    child: const Text('Delete'),
+                  Semantics(
+                    button: true,
+                    label: 'Delete',
+                    child: TextButton(
+                      onPressed: () => notifier.deleteReflection(note.id),
+                      child: const Text('Delete'),
+                    ),
                   ),
               ],
             ),
@@ -314,6 +345,7 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
                 Text('Thread', style: Theme.of(context).textTheme.titleMedium),
                 IconButton(
                   key: const Key('thread_sheet_close'),
+                  tooltip: 'Close thread',
                   onPressed: () {
                     ref.read(demoSessionProvider.notifier).closeThread();
                     Navigator.of(context).pop();
@@ -337,10 +369,15 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
               ),
             ),
             metrics.gapBox,
-            TextField(
-              key: const Key('thread_composer_field'),
-              controller: _controller,
-              decoration: const InputDecoration(hintText: 'Reply…'),
+            Semantics(
+              identifier: 'thread_composer_field',
+              textField: true,
+              label: 'Reply',
+              child: TextField(
+                key: const Key('thread_composer_field'),
+                controller: _controller,
+                decoration: const InputDecoration(hintText: 'Reply…'),
+              ),
             ),
             Align(
               alignment: Alignment.centerRight,
@@ -349,6 +386,7 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
                 inFlight: inFlight,
                 onPressed: _send,
                 semanticLabel: 'Send reply',
+                semanticsIdentifier: 'thread_composer_send',
               ),
             ),
           ],
