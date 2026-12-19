@@ -44,7 +44,12 @@ tags:
             below:
               text: ".*prayer.*"
           timeout: 15000
-- tapOn: ".*Search posts.*"
+# V1 hintText is "Search posts, Memes, ...". Flutter removes that hint from the
+# tree once the field has text, so "Search posts" cannot refocus the field.
+# The query itself remains in the field, above any matching result.
+- tapOn:
+    text: "prayer"
+    index: 0
 - eraseText: 40
 - hideKeyboard
 
