@@ -3,12 +3,12 @@
     "schemaVersion": 1,
     "tenant": {
       "slug": "belong",
-      "displayName": "Harbor Circle",
+      "displayName": "Belong",
       "wordmarkUrl": null,
       "locale": "en-US",
       "colors": {
         "primary": "#0F766E",
-        "surface": "#F8FAFC"
+        "surface": "#F2EEE2"
       }
     },
     "features": {
@@ -52,14 +52,14 @@
     ],
     "seedPack": "harbor-belong-v1",
     "copy": {
-      "welcomeTitle": "Welcome to Harbor Circle",
+      "welcomeTitle": "Welcome to Belong",
       "welcomeBody": "A calm corner for neighbors who prefer paced conversation.",
-      "profileTagline": "Neighbor on Harbor Circle",
-      "passwordResetSubject": "Reset your Harbor Circle password",
+      "profileTagline": "Member of Belong",
+      "passwordResetSubject": "Reset your Belong password",
       "spaceHeaderTitle": "Reflections",
       "spaceHeaderSubtitle": "Notes stay on this device until the gateway accepts them.",
       "reflectionSeedBody": "A note from the Welcome Porch seed pack.",
-      "emailGreeting": "Hello from Harbor Circle"
+      "emailGreeting": "Hello from Belong"
     },
     "modules": { "weeklyStudyCard": false },
     "seed": {

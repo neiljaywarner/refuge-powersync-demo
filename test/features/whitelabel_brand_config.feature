@@ -2,7 +2,7 @@ Feature: White-label brand config and tenant packs
 
   Scenario: Bema pack hides Belong sensory wording
     Given the Bema tenant pack demo is running
-    Then I don't see {'Harbor Circle'} text
+    Then I don't see {'Welcome to Belong'} text
     And I don't see text containing {'fellowship'}
     And I don't see text containing {'autism'}
     And I don't see text containing {'sensory'}
@@ -16,4 +16,4 @@ Feature: White-label brand config and tenant packs
     Given the Belong tenant pack demo is running
     Then I don't see {'Weekly Study Gathering'} text
     And I don't see {'Weekly Discussion'} text
-    And I see {'Harbor Circle'} text
+    And I see {'Welcome to Belong'} text

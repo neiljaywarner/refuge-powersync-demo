@@ -88,36 +88,16 @@ class AccountSafetySection extends ConsumerWidget {
           ),
         Text('Your account', style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          children: [
-            if (standing == AccountStanding.active)
-              Semantics(
-                identifier: 'account_pause_button',
-                button: true,
-                hint: 'Hides this account from the directory until you resume',
-                child: TextButton(
-                  key: const Key('account_pause'),
-                  onPressed: () => ref
-                      .read(moderationProvider.notifier)
-                      .pauseAccount(personaId),
-                  child: const Text('Pause account'),
-                ),
-              ),
-            if (standing != AccountStanding.deletionRequested)
-              Semantics(
-                identifier: 'delete_my_account_button',
-                button: true,
-                label: 'Delete account',
-                hint:
-                    'Opens account deletion. You can cancel before anything is deleted.',
-                child: TextButton(
-                  key: const Key('account_delete'),
-                  onPressed: () => showAccountDeletionDialog(context, ref),
-                  child: const Text('Delete my account'),
-                ),
-              ),
-          ],
+        Semantics(
+          identifier: 'account_settings_button',
+          button: true,
+          label: 'Account settings',
+          hint: 'Opens pause and delete controls',
+          child: TextButton(
+            key: const Key('account_settings'),
+            onPressed: () => showAccountSettingsSheet(context),
+            child: const Text('Account settings'),
+          ),
         ),
         if (blocked.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -139,6 +119,110 @@ class AccountSafetySection extends ConsumerWidget {
     );
   }
 }
+
+/// Pause and delete live in this sheet, each behind a confirmation dialog.
+Future<void> showAccountSettingsSheet(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => const _AccountSettingsSheet(),
+    );
+
+class _AccountSettingsSheet extends ConsumerWidget {
+  const _AccountSettingsSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final personaId = ref.watch(
+      demoSessionProvider.select((session) => session.personaId),
+    );
+    final standing = ref.watch(
+      moderationProvider.select((state) => state.standingFor(personaId)),
+    );
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Account settings', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            if (standing == AccountStanding.active)
+              Semantics(
+                identifier: 'account_pause_button',
+                button: true,
+                hint: 'Hides this account from the directory until you resume',
+                child: TextButton(
+                  key: const Key('account_pause'),
+                  onPressed: () async {
+                    await showPauseAccountDialog(context, ref);
+                    if (context.mounted &&
+                        ref.read(moderationProvider).standingFor(personaId) ==
+                            AccountStanding.paused) {
+                      Navigator.of(context).pop();
+                    }
+                  },
+                  child: const Text('Pause account'),
+                ),
+              ),
+            if (standing != AccountStanding.deletionRequested)
+              Semantics(
+                identifier: 'delete_my_account_button',
+                button: true,
+                label: 'Delete account',
+                hint:
+                    'Opens account deletion. You can cancel before anything is deleted.',
+                child: TextButton(
+                  key: const Key('account_delete'),
+                  onPressed: () async {
+                    await showAccountDeletionDialog(context, ref);
+                    if (context.mounted &&
+                        ref.read(moderationProvider).standingFor(personaId) ==
+                            AccountStanding.deletionRequested) {
+                      Navigator.of(context).pop();
+                    }
+                  },
+                  child: const Text('Delete my account'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Confirms pause before hiding the member from the directory.
+Future<void> showPauseAccountDialog(BuildContext context, WidgetRef ref) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pause your account?'),
+        content: const Text(
+          'People will not see you in the directory until you resume.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Keep my account active'),
+          ),
+          Semantics(
+            identifier: 'account_pause_confirm_button',
+            button: true,
+            child: TextButton(
+              key: const Key('account_pause_confirm'),
+              onPressed: () {
+                final personaId = ref.read(demoSessionProvider).personaId;
+                ref.read(moderationProvider.notifier).pauseAccount(personaId);
+                Navigator.of(context).pop();
+              },
+              child: const Text('Pause this account'),
+            ),
+          ),
+        ],
+      ),
+    );
 
 String _labelFor(String memberId) =>
     demoPeople

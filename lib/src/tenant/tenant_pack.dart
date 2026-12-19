@@ -39,12 +39,12 @@ enum DemoBuildFlavor {
 /// targets for refuge #1028, #1029, #1066–#1068).
 const tenantIsolationMarkers = <String, List<String>>{
   'belong': [
-    'Harbor Circle',
+    'Welcome to Belong',
+    'Belong on the Spectrum',
     'Welcome Porch',
     'fellowship',
     'autism',
     'sensory',
-    'Belong on the Spectrum',
   ],
   'bema': [
     'Weekly Study Gathering',
@@ -260,9 +260,39 @@ const kDefaultBuildFlavorWire = String.fromEnvironment(
   defaultValue: 'dev',
 );
 
+/// Compile-time reviewer chrome (`--dart-define=DEV_CHROME=true`).
+const kDevChromeDefine = bool.fromEnvironment('DEV_CHROME');
+
+/// Widget tests set this so existing selectors still find reviewer chrome.
+/// Stakeholder builds leave it false.
+bool debugDevChromeForTests = false;
+
+/// Reviewer chrome is off unless a build flag, `?dev=1`, or a test forces it.
+bool resolveDevChromeEnabled() {
+  if (debugDevChromeForTests) return true;
+  if (kDevChromeDefine) return true;
+  return Uri.base.queryParameters['dev'] == '1';
+}
+
+/// Copy that belongs behind reviewer chrome, not the stakeholder demo.
+bool isDevDisclaimer(String text) {
+  const markers = <String>[
+    'Contract only',
+    'MIT demo',
+    'This demo keeps direct messages on the device',
+    'Notes stay on this device until the gateway accepts them',
+  ];
+  return markers.any(text.contains);
+}
+
 /// Active release flavor.
 final buildFlavorProvider = Provider<DemoBuildFlavor>(
   (ref) => DemoBuildFlavor.parse(kDefaultBuildFlavorWire),
+);
+
+/// Reviewer chrome (flavor chip, persona switcher, sync inspector).
+final devChromeEnabledProvider = Provider<bool>(
+  (ref) => resolveDevChromeEnabled(),
 );
 
 /// When true, [demoSessionProvider] boots from [bundledTenantPackProvider] seed rows.

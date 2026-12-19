@@ -1,11 +1,11 @@
 {
-    "name": "refuge_powersync_demo",
-    "short_name": "refuge_powersync_demo",
+    "name": "Belong on the Spectrum",
+    "short_name": "Belong",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#F4F7F5",
-    "theme_color": "#4A7C59",
-    "description": "Self-hosted Postgres 16 and PowerSync Open Edition demo.",
+    "background_color": "#F2EEE2",
+    "theme_color": "#F2EEE2",
+    "description": "Belong on the Spectrum. A calm community for paced conversation.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
