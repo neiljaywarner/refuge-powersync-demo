@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
 import 'package:refuge_powersync_demo/main.dart' as app;
@@ -26,7 +27,9 @@ void main() {
       await $(find.bySemanticsIdentifier('space_tile_study')).tap();
       await $.pumpAndSettle();
       expect(find.bySemanticsIdentifier('space_tile_study'), findsOneWidget);
-      await $(find.bySemanticsIdentifier('feed_tab')).scrollTo();
+      await $(
+        find.bySemanticsIdentifier('feed_tab'),
+      ).scrollTo(scrollDirection: AxisDirection.up);
       expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
 
       final eventsTile = find.bySemanticsIdentifier(
@@ -77,7 +80,7 @@ void main() {
 
       final weeklyCard = find.bySemanticsIdentifier('bema_this_week_card');
       if (weeklyCard.evaluate().isNotEmpty) {
-        await $(weeklyCard).scrollTo();
+        await $(weeklyCard).scrollTo(scrollDirection: AxisDirection.up);
         expect(
           find.bySemanticsIdentifier('bema_weekly_post_body'),
           findsOneWidget,
@@ -85,7 +88,9 @@ void main() {
         expect($('Weekly Study Gathering'), findsWidgets);
       }
 
-      await $(find.bySemanticsIdentifier('feed_tab')).scrollTo();
+      await $(
+        find.bySemanticsIdentifier('feed_tab'),
+      ).scrollTo(scrollDirection: AxisDirection.up);
       await $(find.bySemanticsIdentifier('feed_tab')).tap();
       await $.pumpAndSettle();
       expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
@@ -139,7 +144,9 @@ void main() {
       );
       await $.pumpAndSettle();
       expect($('Parity slice five composer draft'), findsWidgets);
-      await $(find.bySemanticsIdentifier('feed_tab')).scrollTo();
+      await $(
+        find.bySemanticsIdentifier('feed_tab'),
+      ).scrollTo(scrollDirection: AxisDirection.up);
       expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
       return;
     }
@@ -179,7 +186,9 @@ void main() {
     await $.pumpAndSettle();
     expect($('Attach media'), findsNothing);
     expect(find.textContaining('Attached:'), findsNothing);
-    await $(find.bySemanticsIdentifier('feed_tab')).scrollTo();
+    await $(
+      find.bySemanticsIdentifier('feed_tab'),
+    ).scrollTo(scrollDirection: AxisDirection.up);
     expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
   });
 }

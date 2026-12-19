@@ -28,6 +28,11 @@ tags:
     timeout: 20000
 - assertVisible:
     id: "reflection_composer_input"
+- scrollUntilVisible:
+    element:
+      id: "publish_reflection_button"
+    direction: DOWN
+    timeout: 20000
 - assertVisible:
     id: "publish_reflection_button"
 
