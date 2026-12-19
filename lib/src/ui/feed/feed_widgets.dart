@@ -250,8 +250,11 @@ class ReflectionFeedCard extends ConsumerWidget {
                   ),
                 ),
                 Semantics(
+                  identifier: 'save_reflection_${note.id}',
                   button: true,
-                  label: saved ? 'Saved' : 'Save',
+                  hint: saved
+                      ? 'Removes this reflection from saved'
+                      : 'Saves this reflection for later',
                   child: TextButton(
                     onPressed: () => notifier.toggleSaved(note.id),
                     child: Text(saved ? 'Saved' : 'Save'),
@@ -283,26 +286,36 @@ class ReflectionFeedCard extends ConsumerWidget {
                     ),
                   )
                 else ...[
-                  TextButton(
-                    key: Key('report_reflection_${note.id}'),
-                    onPressed: () => showReportSheet(
-                      context: context,
-                      ref: ref,
-                      kind: ReportedContentKind.reflection,
-                      targetId: note.id,
-                      authorId: note.authorId,
+                  Semantics(
+                    identifier: 'report_reflection_${note.id}',
+                    button: true,
+                    hint: 'Opens a calm report sheet for this reflection',
+                    child: TextButton(
+                      key: Key('report_reflection_${note.id}'),
+                      onPressed: () => showReportSheet(
+                        context: context,
+                        ref: ref,
+                        kind: ReportedContentKind.reflection,
+                        targetId: note.id,
+                        authorId: note.authorId,
+                      ),
+                      child: const Text('Report'),
                     ),
-                    child: const Text('Report'),
                   ),
-                  TextButton(
-                    key: Key('block_author_${note.authorId}'),
-                    onPressed: () => ref
-                        .read(moderationProvider.notifier)
-                        .blockMember(
-                          viewerId: session.personaId,
-                          authorId: note.authorId,
-                        ),
-                    child: Text('Block ${note.authorName}'),
+                  Semantics(
+                    identifier: 'block_author_${note.authorId}',
+                    button: true,
+                    hint: 'Hides notes from this member',
+                    child: TextButton(
+                      key: Key('block_author_${note.authorId}'),
+                      onPressed: () => ref
+                          .read(moderationProvider.notifier)
+                          .blockMember(
+                            viewerId: session.personaId,
+                            authorId: note.authorId,
+                          ),
+                      child: Text('Block ${note.authorName}'),
+                    ),
                   ),
                 ],
               ],

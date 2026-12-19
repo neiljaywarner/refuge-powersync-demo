@@ -20,27 +20,36 @@ class AccountPausedBanner extends ConsumerWidget {
       moderationProvider.select((state) => state.standingFor(personaId)),
     );
     if (standing != AccountStanding.paused) return const SizedBox.shrink();
-    return Card(
-      key: const Key('account_paused_banner'),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Your account is paused. People will not see you in the directory until you resume.',
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                key: const Key('account_resume'),
-                onPressed: () => ref
-                    .read(moderationProvider.notifier)
-                    .resumeAccount(personaId),
-                child: const Text('Resume'),
+    return Semantics(
+      identifier: 'account_paused_banner',
+      liveRegion: true,
+      child: Card(
+        key: const Key('account_paused_banner'),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your account is paused. People will not see you in the directory until you resume.',
               ),
-            ),
-          ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: Semantics(
+                  identifier: 'account_resume_button',
+                  button: true,
+                  hint: 'Restores directory visibility for this account',
+                  child: TextButton(
+                    key: const Key('account_resume'),
+                    onPressed: () => ref
+                        .read(moderationProvider.notifier)
+                        .resumeAccount(personaId),
+                    child: const Text('Resume'),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -65,12 +74,16 @@ class AccountSafetySection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (standing == AccountStanding.deletionRequested)
-          Padding(
-            key: const Key('account_deletion_notice'),
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              'Deletion requested. Nothing has been erased yet. A later step will finish this with you.',
-              style: theme.textTheme.bodyMedium,
+          Semantics(
+            identifier: 'account_deletion_notice',
+            liveRegion: true,
+            child: Padding(
+              key: const Key('account_deletion_notice'),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Deletion requested. Nothing has been erased yet. A later step will finish this with you.',
+                style: theme.textTheme.bodyMedium,
+              ),
             ),
           ),
         Text('Your account', style: theme.textTheme.titleSmall),
@@ -79,12 +92,17 @@ class AccountSafetySection extends ConsumerWidget {
           spacing: 8,
           children: [
             if (standing == AccountStanding.active)
-              TextButton(
-                key: const Key('account_pause'),
-                onPressed: () => ref
-                    .read(moderationProvider.notifier)
-                    .pauseAccount(personaId),
-                child: const Text('Pause account'),
+              Semantics(
+                identifier: 'account_pause_button',
+                button: true,
+                hint: 'Hides this account from the directory until you resume',
+                child: TextButton(
+                  key: const Key('account_pause'),
+                  onPressed: () => ref
+                      .read(moderationProvider.notifier)
+                      .pauseAccount(personaId),
+                  child: const Text('Pause account'),
+                ),
               ),
             if (standing != AccountStanding.deletionRequested)
               Semantics(
@@ -172,23 +190,29 @@ class _DeletionConfirmButton extends ConsumerWidget {
     final personaId = ref.watch(
       demoSessionProvider.select((session) => session.personaId),
     );
-    return TextButton(
-      key: const Key('account_delete_confirm'),
-      onPressed: inFlight
-          ? null
-          : () async {
-              final notifier = ref.read(moderationProvider.notifier);
-              await notifier.requestAccountDeletion(personaId);
-              if (context.mounted) Navigator.of(context).pop();
-            },
-      child: inFlight
-          ? const SizedBox(
-              key: Key('account_delete_spinner'),
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Text('Delete my account'),
+    return Semantics(
+      identifier: 'delete_my_account_confirm_button',
+      button: true,
+      enabled: !inFlight,
+      hint: 'Requests account deletion. Nothing is erased in this step.',
+      child: TextButton(
+        key: const Key('account_delete_confirm'),
+        onPressed: inFlight
+            ? null
+            : () async {
+                final notifier = ref.read(moderationProvider.notifier);
+                await notifier.requestAccountDeletion(personaId);
+                if (context.mounted) Navigator.of(context).pop();
+              },
+        child: inFlight
+            ? const SizedBox(
+                key: Key('account_delete_spinner'),
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Text('Delete my account'),
+      ),
     );
   }
 }
@@ -238,65 +262,80 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
   Widget build(BuildContext context) {
     final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.9;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: insetBottom),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Tell us what is wrong',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                RadioGroup<ReportReason>(
-                  groupValue: _reason,
-                  onChanged: (value) => setState(() => _reason = value),
-                  child: Column(
-                    children: [
-                      for (final reason in ReportReason.values)
-                        RadioListTile<ReportReason>(
-                          key: Key('report_reason_${reason.name}'),
-                          title: Text(reason.label),
-                          value: reason,
-                        ),
-                    ],
+    return Semantics(
+      identifier: 'report_sheet',
+      namesRoute: true,
+      explicitChildNodes: true,
+      child: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: insetBottom),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Tell us what is wrong',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton(
-                    key: const Key('report_submit'),
-                    onPressed: _reason == null
-                        ? null
-                        : () {
-                            ref
-                                .read(moderationProvider.notifier)
-                                .reportContent(
-                                  viewerId: widget.viewerId,
-                                  kind: widget.kind,
-                                  targetId: widget.targetId,
-                                  authorId: widget.authorId,
-                                  reason: _reason!,
+                  const SizedBox(height: 8),
+                  RadioGroup<ReportReason>(
+                    groupValue: _reason,
+                    onChanged: (value) => setState(() => _reason = value),
+                    child: Column(
+                      children: [
+                        for (final reason in ReportReason.values)
+                          Semantics(
+                            identifier: 'report_reason_${reason.name}',
+                            hint: 'Selects this report reason',
+                            child: RadioListTile<ReportReason>(
+                              key: Key('report_reason_${reason.name}'),
+                              title: Text(reason.label),
+                              value: reason,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Semantics(
+                      identifier: 'report_submit_button',
+                      button: true,
+                      enabled: _reason != null,
+                      hint: 'Sends the selected report reason',
+                      child: FilledButton(
+                        key: const Key('report_submit'),
+                        onPressed: _reason == null
+                            ? null
+                            : () {
+                                ref
+                                    .read(moderationProvider.notifier)
+                                    .reportContent(
+                                      viewerId: widget.viewerId,
+                                      kind: widget.kind,
+                                      targetId: widget.targetId,
+                                      authorId: widget.authorId,
+                                      reason: _reason!,
+                                    );
+                                Navigator.of(context).pop();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Report saved. A person will look at this.',
+                                    ),
+                                  ),
                                 );
-                            Navigator.of(context).pop();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Report saved. A person will look at this.',
-                                ),
-                              ),
-                            );
-                          },
-                    child: const Text('Send report'),
+                              },
+                        child: const Text('Send report'),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -26,55 +26,75 @@ class NotificationsPanel extends ConsumerWidget {
         .toList();
     final unread = ref.watch(unreadNotificationCountProvider);
 
-    return Column(
-      crossAxisAlignment: .stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                unread > 0 ? 'Notifications ($unread unread)' : 'Notifications',
-                style: theme.textTheme.titleLarge,
+    return Semantics(
+      identifier: 'notifications_panel',
+      container: true,
+      explicitChildNodes: true,
+      child: Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  unread > 0
+                      ? 'Notifications ($unread unread)'
+                      : 'Notifications',
+                  style: theme.textTheme.titleLarge,
+                ),
               ),
-            ),
-            if (unread > 0)
-              TextButton(
-                key: const Key('mark_all_read_button'),
-                onPressed: () => ref
-                    .read(notificationsProvider.notifier)
-                    .markAllRead(tenant.slug),
-                child: const Text('Mark all read'),
+              if (unread > 0)
+                Semantics(
+                  identifier: 'mark_all_read_button',
+                  button: true,
+                  hint: 'Marks every notice as read',
+                  child: TextButton(
+                    key: const Key('mark_all_read_button'),
+                    onPressed: () => ref
+                        .read(notificationsProvider.notifier)
+                        .markAllRead(tenant.slug),
+                    child: const Text('Mark all read'),
+                  ),
+                ),
+              Semantics(
+                identifier: 'notifications_preferences_button',
+                button: true,
+                hint: 'Opens notification preferences',
+                child: IconButton(
+                  key: const Key('notifications_preferences_button'),
+                  tooltip: 'Notification preferences',
+                  icon: const Icon(Icons.tune_rounded),
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    builder: (_) => const NotificationPreferencesSheet(),
+                  ),
+                ),
               ),
-            IconButton(
-              key: const Key('notifications_preferences_button'),
-              tooltip: 'Notification preferences',
-              icon: const Icon(Icons.tune_rounded),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                builder: (_) => const NotificationPreferencesSheet(),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (notices.isEmpty)
+            Semantics(
+              identifier: 'notifications_empty_state',
+              child: const EmptyStateCard(
+                icon: Icons.notifications_none_rounded,
+                title: 'No notifications yet',
+                message: 'You are all caught up.',
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (notices.isEmpty)
-          const EmptyStateCard(
-            icon: Icons.notifications_none_rounded,
-            title: 'No notifications yet',
-            message: 'You are all caught up.',
-          )
-        else
-          for (final notice in notices)
-            _NoticeTile(
-              notice: notice,
-              onTap: () => _handleNoticeTap(
-                context,
-                ref,
-                notice,
-                messagesEnabled: config.messagesEnabled,
+            )
+          else
+            for (final notice in notices)
+              _NoticeTile(
+                notice: notice,
+                onTap: () => _handleNoticeTap(
+                  context,
+                  ref,
+                  notice,
+                  messagesEnabled: config.messagesEnabled,
+                ),
               ),
-            ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -106,38 +126,45 @@ class _NoticeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      margin: const .only(bottom: 8),
-      child: ListTile(
-        key: Key('notice_${notice.id}'),
-        leading: Icon(
-          notice.isRead
-              ? Icons.notifications_none_rounded
-              : Icons.notifications_active_rounded,
-          color: notice.isRead
-              ? theme.colorScheme.onSurfaceVariant
-              : theme.colorScheme.primary,
-        ),
-        title: Text(
-          notice.title,
-          style: notice.isRead
-              ? theme.textTheme.titleSmall
-              : theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+    return Semantics(
+      identifier: 'notice_${notice.id}',
+      button: true,
+      hint: notice.isRead
+          ? 'Opens this notice'
+          : 'Opens this unread notice and marks it read',
+      child: Card(
+        margin: const .only(bottom: 8),
+        child: ListTile(
+          key: Key('notice_${notice.id}'),
+          leading: Icon(
+            notice.isRead
+                ? Icons.notifications_none_rounded
+                : Icons.notifications_active_rounded,
+            color: notice.isRead
+                ? theme.colorScheme.onSurfaceVariant
+                : theme.colorScheme.primary,
+          ),
+          title: Text(
+            notice.title,
+            style: notice.isRead
+                ? theme.textTheme.titleSmall
+                : theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+          ),
+          subtitle: Text(notice.body, style: theme.textTheme.bodyMedium),
+          trailing: notice.isRead
+              ? null
+              : Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary,
+                    shape: BoxShape.circle,
+                  ),
                 ),
+          onTap: onTap,
         ),
-        subtitle: Text(notice.body, style: theme.textTheme.bodyMedium),
-        trailing: notice.isRead
-            ? null
-            : Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary,
-                  shape: BoxShape.circle,
-                ),
-              ),
-        onTap: onTap,
       ),
     );
   }
@@ -153,44 +180,64 @@ class NotificationPreferencesSheet extends ConsumerWidget {
     final theme = Theme.of(context);
     final prefs = ref.watch(notificationPreferencesProvider);
 
-    return SafeArea(
-      child: Padding(
-        padding: const .all(16),
-        child: Column(
-          mainAxisSize: .min,
-          crossAxisAlignment: .stretch,
-          children: [
-            Text('Notification preferences', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              key: const Key('dm_alerts_switch'),
-              title: const Text('Direct message alerts'),
-              subtitle: const Text('Quietly notify when a member messages you'),
-              value: prefs.dmAlertsEnabled,
-              onChanged: (enabled) {
-                ref
-                    .read(notificationPreferencesProvider.notifier)
-                    .state = NotificationPreferences(
-                  dmAlertsEnabled: enabled,
-                  quietHoursStartHour: prefs.quietHoursStartHour,
-                  quietHoursEndHour: prefs.quietHoursEndHour,
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.bedtime_outlined),
-              title: const Text('Quiet hours'),
-              subtitle: Text(
-                '${prefs.quietHoursStartHour}:00 – ${prefs.quietHoursEndHour}:00',
+    return Semantics(
+      identifier: 'notifications_preferences_sheet',
+      namesRoute: true,
+      explicitChildNodes: true,
+      child: SafeArea(
+        child: Padding(
+          padding: const .all(16),
+          child: Column(
+            mainAxisSize: .min,
+            crossAxisAlignment: .stretch,
+            children: [
+              Text(
+                'Notification preferences',
+                style: theme.textTheme.titleLarge,
               ),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              key: const Key('preferences_done_button'),
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Done'),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Semantics(
+                identifier: 'dm_alerts_switch',
+                toggled: prefs.dmAlertsEnabled,
+                hint: 'Turns quiet direct-message alerts on or off',
+                child: SwitchListTile(
+                  key: const Key('dm_alerts_switch'),
+                  title: const Text('Direct message alerts'),
+                  subtitle: const Text(
+                    'Quietly notify when a member messages you',
+                  ),
+                  value: prefs.dmAlertsEnabled,
+                  onChanged: (enabled) {
+                    ref
+                        .read(notificationPreferencesProvider.notifier)
+                        .state = NotificationPreferences(
+                      dmAlertsEnabled: enabled,
+                      quietHoursStartHour: prefs.quietHoursStartHour,
+                      quietHoursEndHour: prefs.quietHoursEndHour,
+                    );
+                  },
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.bedtime_outlined),
+                title: const Text('Quiet hours'),
+                subtitle: Text(
+                  '${prefs.quietHoursStartHour}:00 – ${prefs.quietHoursEndHour}:00',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Semantics(
+                identifier: 'preferences_done_button',
+                button: true,
+                hint: 'Closes notification preferences',
+                child: FilledButton(
+                  key: const Key('preferences_done_button'),
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Done'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
