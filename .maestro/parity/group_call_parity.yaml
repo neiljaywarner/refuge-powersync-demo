@@ -17,7 +17,8 @@ tags:
 - launchApp
 
 - extendedWaitUntil:
-    visible: ".*Vote & Feedback.*"
+    visible:
+      id: "feed_tab"
     timeout: 45000
 - assertVisible:
     id: "feed_tab"
@@ -86,7 +87,8 @@ tags:
 - tapOn:
     id: "feed_tab"
 - extendedWaitUntil:
-    visible: ".*Vote & Feedback.*"
+    visible:
+      id: "feed_tab"
     timeout: 15000
 - assertVisible:
     id: "feed_tab"

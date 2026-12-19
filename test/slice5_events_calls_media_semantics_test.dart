@@ -39,6 +39,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.bySemanticsIdentifier('spaces_tab'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('spaces_tab')).hint,
+        'Fellowship spaces that filter the home feed',
+      );
       expect(find.bySemanticsIdentifier('space_tile_notes'), findsOneWidget);
       expect(find.bySemanticsIdentifier('space_tile_prayer'), findsOneWidget);
       expect(find.bySemanticsIdentifier('space_tile_study'), findsOneWidget);
@@ -46,7 +50,7 @@ void main() {
         tester
             .getSemantics(find.bySemanticsIdentifier('space_tile_study'))
             .hint,
-        'Opens Study',
+        'Toggles the Study feed filter',
       );
     } finally {
       semantics.dispose();
@@ -75,6 +79,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.bySemanticsIdentifier('bema_this_week_card'), findsOneWidget);
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier('bema_this_week_card'))
+            .hint,
+        'This week\'s study gathering title and discussion prompt.',
+      );
       expect(
         find.bySemanticsIdentifier('bema_weekly_post_body'),
         findsOneWidget,
@@ -117,6 +127,10 @@ void main() {
             )
             .hint,
         'Write a reflection for the feed',
+      );
+      expect(
+        find.bySemanticsIdentifier('publish_reflection_button'),
+        findsOneWidget,
       );
       expect(
         find.bySemanticsIdentifier('composer_add_meme_button'),

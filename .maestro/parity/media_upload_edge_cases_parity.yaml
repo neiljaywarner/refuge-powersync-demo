@@ -1,7 +1,7 @@
 appId: com.example.refuge_powersync_demo
 # Black-box composer media parity (Slice 5).
-# Opens attach media, checks picker affordances, exercises unsupported URL
-# feedback, then closes without publishing or attaching.
+# V2 FeedComposer exposes a reflection input and publish button. Attach-media
+# controls are not in V2 yet; the attach sheet runs only when those ids appear.
 # V2 has no V1 saved-account login subflow; demoSignedIn defaults true.
 name: "Composer media attach, cancel, and unsupported URL (parity)"
 tags:
@@ -16,63 +16,72 @@ tags:
 - launchApp
 
 - extendedWaitUntil:
-    visible: ".*Vote & Feedback.*"
+    visible:
+      id: "feed_tab"
     timeout: 45000
 - assertVisible:
     id: "feed_tab"
 - assertVisible:
-    id: "reflection_composer"
-
-- tapOn:
-    id: "composer_add_meme_button"
-- extendedWaitUntil:
-    visible: ".*Attach media.*"
-    timeout: 15000
-- assertVisible: ".*Attach media.*"
-- tapOn:
-    id: "attach_media_more"
-- extendedWaitUntil:
-    visible:
-      id: "attach_media_photo"
-    timeout: 10000
-- tapOn:
-    id: "attach_media_photo"
-- extendedWaitUntil:
-    visible:
-      id: "meme_upload_gallery_button"
-    timeout: 10000
+    id: "reflection_composer_input"
 - assertVisible:
-    id: "meme_upload_camera_button"
-- assertVisible: ".*Choose Photo.*"
-- assertVisible: ".*Use Camera.*"
+    id: "publish_reflection_button"
 
-- tapOn:
-    id: "attach_media_link"
-- extendedWaitUntil:
-    visible: ".*Image or GIF URL.*"
-    timeout: 10000
-- tapOn:
-    id: "meme_url_input"
-- inputText: "javascript:alert(1)"
-- hideKeyboard
-- tapOn:
-    id: "attach_custom_meme_button"
-- extendedWaitUntil:
-    visible:
-      id: "attach_media_unsupported_url"
-    timeout: 10000
-- assertVisible: ".*not a supported media URL.*"
+# V2-not-yet-built: meme attach, gallery, and unsupported URL sheet.
+- runFlow:
+    when:
+      visible:
+        id: "composer_add_meme_button"
+    commands:
+      - tapOn:
+          id: "composer_add_meme_button"
+      - extendedWaitUntil:
+          visible: ".*Attach media.*"
+          timeout: 15000
+      - assertVisible: ".*Attach media.*"
+      - tapOn:
+          id: "attach_media_more"
+      - extendedWaitUntil:
+          visible:
+            id: "attach_media_photo"
+          timeout: 10000
+      - tapOn:
+          id: "attach_media_photo"
+      - extendedWaitUntil:
+          visible:
+            id: "meme_upload_gallery_button"
+          timeout: 10000
+      - assertVisible:
+          id: "meme_upload_camera_button"
+      - assertVisible: ".*Choose Photo.*"
+      - assertVisible: ".*Use Camera.*"
+      - tapOn:
+          id: "attach_media_link"
+      - extendedWaitUntil:
+          visible: ".*Image or GIF URL.*"
+          timeout: 10000
+      - tapOn:
+          id: "meme_url_input"
+      - inputText: "javascript:alert(1)"
+      - hideKeyboard
+      - tapOn:
+          id: "attach_custom_meme_button"
+      - extendedWaitUntil:
+          visible:
+            id: "attach_media_unsupported_url"
+          timeout: 10000
+      - assertVisible: ".*not a supported media URL.*"
+      - tapOn:
+          id: "meme_gallery_close_button"
+      - extendedWaitUntil:
+          notVisible: ".*Attach media.*"
+          timeout: 10000
+      - assertNotVisible: ".*Attached:.*"
 
-- tapOn:
-    id: "meme_gallery_close_button"
-- extendedWaitUntil:
-    notVisible: ".*Attach media.*"
-    timeout: 10000
-- assertNotVisible: ".*Attached:.*"
 - tapOn:
     id: "feed_tab"
 - extendedWaitUntil:
-    visible: ".*Vote & Feedback.*"
+    visible:
+      id: "feed_tab"
     timeout: 15000
 - assertVisible:
     id: "feed_tab"

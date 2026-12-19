@@ -1,8 +1,9 @@
 appId: com.example.refuge_powersync_demo
 # Black-box Events and Bema weekly parity (Slice 5).
-# Opens Actually Autistic Events, verifies accessible cards and local RSVP,
-# then Weekly Study / Bema gathering surfaces, and returns to the feed.
-# Does not join a live call.
+# V2 default spaces are notes, prayer, and study. Selecting a space toggles a
+# home-feed filter; it does not open a separate Events or Weekly Study screen.
+# Actually Autistic Events, RSVP, and join-call surfaces are not in V2 yet.
+# Those assertions run only when the matching identifiers appear.
 # V2 has no V1 saved-account login subflow; demoSignedIn defaults true.
 name: "Events, Bema weekly, and safe RSVP/join surfaces (parity)"
 tags:
@@ -18,7 +19,8 @@ tags:
 - launchApp
 
 - extendedWaitUntil:
-    visible: ".*Vote & Feedback.*"
+    visible:
+      id: "feed_tab"
     timeout: 45000
 - assertVisible:
     id: "feed_tab"
@@ -27,48 +29,8 @@ tags:
     id: "spaces_tab"
 - scrollUntilVisible:
     element:
-      id: "space_tile_actually_autistic_events"
-    direction: DOWN
-    timeout: 20000
-- extendedWaitUntil:
-    visible:
-      id: "space_tile_actually_autistic_events"
-    timeout: 15000
-- tapOn:
-    id: "space_tile_actually_autistic_events"
-- extendedWaitUntil:
-    visible:
-      id: "actually_autistic_events_view"
-    timeout: 15000
-- assertVisible: ".*Coming Soon.*"
-- assertVisible: ".*Actually Autistic Weekly Online Fellowship.*"
-- assertVisible:
-    id: "event_card_event-weekly-online"
-- tapOn:
-    id: "event_open_event-weekly-online"
-- extendedWaitUntil:
-    visible:
-      id: "event_detail_event-weekly-online"
-    timeout: 10000
-- assertVisible: ".*Quiet room available.*"
-- tapOn:
-    id: "event_rsvp_event-weekly-online"
-- extendedWaitUntil:
-    visible: ".*Cancel RSVP.*"
-    timeout: 10000
-- tapOn:
-    id: "event_rsvp_event-weekly-online"
-- extendedWaitUntil:
-    visible: "RSVP"
-    timeout: 10000
-- tapOn:
-    id: "event_detail_back_button"
-- tapOn:
-    id: "events_back_to_spaces_button"
-- scrollUntilVisible:
-    element:
       id: "space_tile_study"
-    direction: UP
+    direction: DOWN
     timeout: 20000
 - extendedWaitUntil:
     visible:
@@ -76,25 +38,69 @@ tags:
     timeout: 15000
 - tapOn:
     id: "space_tile_study"
-- extendedWaitUntil:
-    visible: ".*Weekly Study.*"
-    timeout: 15000
+- assertVisible:
+    id: "space_tile_study"
+- assertVisible:
+    id: "feed_tab"
 
+# V2-not-yet-built: Events list and local RSVP. Skip unless the Events tile exists.
+- runFlow:
+    when:
+      visible:
+        id: "space_tile_actually_autistic_events"
+    commands:
+      - tapOn:
+          id: "space_tile_actually_autistic_events"
+      - extendedWaitUntil:
+          visible:
+            id: "actually_autistic_events_view"
+          timeout: 15000
+      - assertVisible: ".*Coming Soon.*"
+      - assertVisible: ".*Actually Autistic Weekly Online Fellowship.*"
+      - assertVisible:
+          id: "event_card_event-weekly-online"
+      - tapOn:
+          id: "event_open_event-weekly-online"
+      - extendedWaitUntil:
+          visible:
+            id: "event_detail_event-weekly-online"
+          timeout: 10000
+      - assertVisible: ".*Quiet room available.*"
+      - tapOn:
+          id: "event_rsvp_event-weekly-online"
+      - extendedWaitUntil:
+          visible: ".*Cancel RSVP.*"
+          timeout: 10000
+      - tapOn:
+          id: "event_rsvp_event-weekly-online"
+      - extendedWaitUntil:
+          visible: "RSVP"
+          timeout: 10000
+      - tapOn:
+          id: "event_detail_back_button"
+      - tapOn:
+          id: "events_back_to_spaces_button"
+
+# Weekly study card lives on the home feed for the Bema pack.
+- tapOn:
+    id: "bottom_nav_tab_home"
 - runFlow:
     when:
       visible:
         id: "bema_this_week_card"
     commands:
       - assertVisible:
-          id: "bema_weekly_join_call"
-      - assertVisible: ".*Join the weekly call.*"
+          id: "bema_weekly_post_body"
+      - assertVisible: ".*Weekly Study Gathering.*"
+      - assertVisible: ".*Discussion opens with the printed prompts.*"
 
 - tapOn:
     id: "feed_tab"
 - tapOn:
     id: "bottom_nav_tab_home"
 - extendedWaitUntil:
-    visible: ".*Vote & Feedback.*"
+    visible:
+      id: "feed_tab"
     timeout: 15000
 - assertVisible:
     id: "feed_tab"

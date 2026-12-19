@@ -345,7 +345,7 @@ class WeeklyStudyCard extends ConsumerWidget {
     return Semantics(
       identifier: 'bema_this_week_card',
       label: title,
-      hint: 'Weekly gathering card. Join stays on the pre-join lobby.',
+      hint: 'This week\'s study gathering title and discussion prompt.',
       child: Card(
         key: const Key('weekly_study_card'),
         child: Padding(

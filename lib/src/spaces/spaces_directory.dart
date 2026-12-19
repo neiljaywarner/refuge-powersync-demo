@@ -111,9 +111,9 @@ class SpacesDirectory extends HookConsumerWidget {
 
     return Semantics(
       identifier: 'spaces_tab',
-      button: true,
+      container: true,
       label: 'Spaces',
-      hint: 'Opens the Spaces directory',
+      hint: 'Fellowship spaces that filter the home feed',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -142,7 +142,7 @@ class SpacesDirectory extends HookConsumerWidget {
               button: true,
               selected: selectedId == space.id,
               label: space.title,
-              hint: 'Opens ${space.title}',
+              hint: 'Toggles the ${space.title} feed filter',
               child: Semantics(
                 identifier: 'spaces_directory_${space.id}',
                 button: true,
