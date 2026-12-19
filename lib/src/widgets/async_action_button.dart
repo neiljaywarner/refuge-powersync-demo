@@ -104,14 +104,13 @@ class _AsyncActionButtonState extends State<AsyncActionButton> {
     };
 
     // Child-only buttons keep the child's accessible name unless we replace it.
-    final replaceChildSemantics = semanticsLabel != null;
     return Semantics(
       button: true,
       enabled: _enabled,
       label: semanticsLabel,
       liveRegion: _busy,
-      excludeSemantics: replaceChildSemantics,
-      onTap: replaceChildSemantics && _enabled ? _handlePressed : null,
+      excludeSemantics: semanticsLabel != null,
+      onTap: semanticsLabel != null && _enabled ? _handlePressed : null,
       child: button,
     );
   }

@@ -191,6 +191,37 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets(
+    'label or semanticLabel replaces child semantics without duplicating',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+
+      await tester.pumpWidget(
+        harness(
+          Column(
+            children: [
+              AsyncActionButton(
+                onPressed: () async {},
+                label: 'Save',
+                child: const Text('Save'),
+              ),
+              AsyncActionButton(
+                onPressed: () async {},
+                label: 'Visible',
+                semanticLabel: 'Save',
+                child: const Text('Visible'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      expect(find.bySemanticsLabel('Save'), findsNWidgets(2));
+      expect(find.bySemanticsLabel('Visible'), findsNothing);
+      handle.dispose();
+    },
+  );
+
   testWidgets('outlined and text variants render their labels', (tester) async {
     await tester.pumpWidget(
       harness(
