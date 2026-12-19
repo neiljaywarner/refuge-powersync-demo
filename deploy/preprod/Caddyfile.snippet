@@ -48,13 +48,15 @@
 }
 
 # Path B only. When a bemademo site block already exists, do not use this
-# block. Keep an SPA handler (root, try_files, file_server) in whichever
-# block sends these headers, so GET / is the Flutter document.
+# block. Keep root at site level; put try_files and file_server in an
+# unmatched handle after live routes so /healthz and /api/* are not rewritten.
 bemademo.refugesite.com {
 	encode zstd gzip
 	import refuge_ps_bemademo_isolation
 	import refuge_ps_live_routes
 	root * /srv/sites/bemademo
-	try_files {path} /index.html
-	file_server
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
 }

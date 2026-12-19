@@ -95,6 +95,11 @@ has "$preprod/Caddyfile.snippet" "(refuge_ps_bemademo_isolation)"
 has "$preprod/Caddyfile.snippet" 'Cross-Origin-Opener-Policy "same-origin"'
 has "$preprod/Caddyfile.snippet" 'Cross-Origin-Embedder-Policy "require-corp"'
 has "$preprod/Caddyfile.snippet" "import refuge_ps_bemademo_isolation"
+if grep -Pzo '(?s)root \* /srv/sites/bemademo\n\ttry_files' "$preprod/Caddyfile.snippet" \
+  >/dev/null 2>&1; then
+  fail "bemademo try_files must live inside handle after refuge_ps_live_routes"
+fi
+has "$preprod/RUNBOOK.md" "flutter build web"
 has "$preprod/RUNBOOK.md" "Path C"
 has "$preprod/RUNBOOK.md" "(refuge_ps_bemademo_isolation)"
 has "$preprod/RUNBOOK.md" "curl -I https://bemademo.refugesite.com/"

@@ -141,7 +141,33 @@ cp -a /opt/refuge-demo/infra/Caddyfile \
 - **Path B — `bemademo.refugesite.com` (append snippet ONLY when no `bemademo.refugesite.com` block exists):**
   1. Check `/opt/refuge-demo/infra/Caddyfile` first (`grep -n 'bemademo.refugesite.com' /opt/refuge-demo/infra/Caddyfile`).
   2. **If a `bemademo.refugesite.com` site block already exists (observed in Phase 1), do not append.** Follow **Path C** to add the COOP and COEP `header` directives inside that block. Replacing or retiring the block is a separate owner decision and is not required for these headers.
-  3. Only when no `bemademo.refugesite.com` site block exists, append the snippet (in which `(refuge_ps_live_routes)` and `(refuge_ps_bemademo_isolation)` stand above the site block). The appended site block imports the isolation snippet and already contains the SPA handler (`root * /srv/sites/bemademo`, `try_files {path} /index.html`, `file_server`) so `GET /` is the Flutter document. Then run the `curl -I` check below:
+  3. **Path B prerequisite (SPA document on disk):** Build the Flutter web app on a machine with the Flutter SDK:
+
+```bash
+cd /opt/refuge-powersync-demo
+flutter build web
+```
+
+Place the `build/web` output on the **host** at the directory that Caddy mounts as
+`/srv/sites/bemademo` inside the container. Validation in this repository mounts only
+`/opt/refuge-demo/infra`; the SPA root is not part of that tree, so discover the host path
+from the live container:
+
+```bash
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/srv/sites/bemademo"}}{{.Source}}{{"\n"}}{{end}}{{end}}' "$CADDY_CONTAINER"
+```
+
+Use the printed host path (create the directory and copy `build/web/*` there). If the inspect
+prints nothing, no mount targets `/srv/sites/bemademo` yet. Adding a bind mount requires
+recreating the Caddy container, which is an owner decision—stop here, record the gap, and do
+not append the snippet until that mount exists.
+
+  4. Only when no `bemademo.refugesite.com` site block exists, append the snippet (in which
+`(refuge_ps_live_routes)` and `(refuge_ps_bemademo_isolation)` stand above the site block).
+The appended site block imports the isolation snippet, sets `root * /srv/sites/bemademo`,
+imports live routes, then serves the SPA from an unmatched `handle` (`try_files {path}
+/index.html`, `file_server`) so `GET /` is the Flutter document without rewriting `/healthz`
+or `/api/*`. Then run the `curl -I` check below:
 
 ```bash
 printf '\n' >> /opt/refuge-demo/infra/Caddyfile
@@ -211,11 +237,12 @@ If `belong-qa` was not edited, it still returns `200`. If you imported the route
 For `bemademo.refugesite.com` under **Path B**, after its A record resolves and routes to this stack:
 
 ```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://bemademo.refugesite.com/
 curl -fsS https://bemademo.refugesite.com/healthz
 curl -sS -o /dev/null -w '%{http_code}\n' https://bemademo.refugesite.com/probes/liveness
 ```
 
-`/healthz` should succeed. `/probes/liveness` should be `200`. A request to `https://bemademo.refugesite.com/sync/stream` without a token should be rejected by PowerSync with `401` (not served by the demo stack). Those route checks do not prove the SPA document received COOP or COEP.
+`GET /` should return `200`. A `404` means the SPA root is missing on the host or not mounted at `/srv/sites/bemademo` in Caddy. `/healthz` should succeed. `/probes/liveness` should be `200`. A request to `https://bemademo.refugesite.com/sync/stream` without a token should be rejected by PowerSync with `401` (not served by the demo stack). Those route checks do not prove the SPA document received COOP or COEP.
 
 ## SPA document headers (Runbook 2 Phase 3, Step 2)
 
