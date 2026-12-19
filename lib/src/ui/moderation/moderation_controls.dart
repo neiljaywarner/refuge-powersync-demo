@@ -1,0 +1,279 @@
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import '../../moderation/moderation.dart';
+import '../demo_session.dart';
+
+/// Shown at the top of home while the active member is paused.
+class AccountPausedBanner extends ConsumerWidget {
+  /// Creates the banner.
+  const AccountPausedBanner({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final personaId = ref.watch(
+      demoSessionProvider.select((session) => session.personaId),
+    );
+    final standing = ref.watch(
+      moderationProvider.select((state) => state.standingFor(personaId)),
+    );
+    if (standing != AccountStanding.paused) return const SizedBox.shrink();
+    return Card(
+      key: const Key('account_paused_banner'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Your account is paused. People will not see you in the directory until you resume.',
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('account_resume'),
+                onPressed: () => ref
+                    .read(moderationProvider.notifier)
+                    .resumeAccount(personaId),
+                child: const Text('Resume'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Report sheet and account controls for slice 1 moderation.
+class AccountSafetySection extends ConsumerWidget {
+  /// Creates the section for the active persona.
+  const AccountSafetySection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final personaId = ref.watch(
+      demoSessionProvider.select((session) => session.personaId),
+    );
+    final moderation = ref.watch(moderationProvider);
+    final standing = moderation.standingFor(personaId);
+    final blocked = moderation.blocks[personaId] ?? const <String>{};
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (standing == AccountStanding.deletionRequested)
+          Padding(
+            key: const Key('account_deletion_notice'),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Deletion requested. Nothing has been erased yet. A later step will finish this with you.',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+        Text('Your account', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          children: [
+            if (standing == AccountStanding.active)
+              TextButton(
+                key: const Key('account_pause'),
+                onPressed: () => ref
+                    .read(moderationProvider.notifier)
+                    .pauseAccount(personaId),
+                child: const Text('Pause account'),
+              ),
+            if (standing != AccountStanding.deletionRequested)
+              TextButton(
+                key: const Key('account_delete'),
+                onPressed: () => showAccountDeletionDialog(context, ref),
+                child: const Text('Delete my account'),
+              ),
+          ],
+        ),
+        if (blocked.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('Blocked people', style: theme.textTheme.titleSmall),
+          for (final memberId in blocked)
+            ListTile(
+              key: Key('blocked_member_$memberId'),
+              title: Text(_labelFor(memberId)),
+              trailing: TextButton(
+                key: Key('unblock_$memberId'),
+                onPressed: () => ref
+                    .read(moderationProvider.notifier)
+                    .unblockMember(viewerId: personaId, authorId: memberId),
+                child: const Text('Unblock'),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+String _labelFor(String memberId) =>
+    demoPeople
+        .where((person) => person.id == memberId)
+        .map((person) => person.label)
+        .firstOrNull ??
+    memberId;
+
+/// Opens the calm deletion confirm. The confirm button shows a spinner.
+Future<void> showAccountDeletionDialog(
+  BuildContext context,
+  WidgetRef ref,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Delete your account?'),
+    content: const Text(
+      'This asks us to delete your account. Your notes stay until a later step finishes the deletion. You can still use the demo after you confirm.',
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Keep my account'),
+      ),
+      const _DeletionConfirmButton(),
+    ],
+  ),
+);
+
+class _DeletionConfirmButton extends ConsumerWidget {
+  const _DeletionConfirmButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inFlight = ref.watch(
+      moderationProvider.select((state) => state.actionInFlight),
+    );
+    final personaId = ref.watch(
+      demoSessionProvider.select((session) => session.personaId),
+    );
+    return TextButton(
+      key: const Key('account_delete_confirm'),
+      onPressed: inFlight
+          ? null
+          : () async {
+              final notifier = ref.read(moderationProvider.notifier);
+              await notifier.requestAccountDeletion(personaId);
+              if (context.mounted) Navigator.of(context).pop();
+            },
+      child: inFlight
+          ? const SizedBox(
+              key: Key('account_delete_spinner'),
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Text('Delete my account'),
+    );
+  }
+}
+
+/// Report sheet with fixed plain-language reasons.
+Future<void> showReportSheet({
+  required BuildContext context,
+  required WidgetRef ref,
+  required ReportedContentKind kind,
+  required String targetId,
+  required String authorId,
+}) {
+  final viewerId = ref.read(demoSessionProvider).personaId;
+  return showModalBottomSheet<void>(
+    context: context,
+    builder: (context) => _ReportSheet(
+      viewerId: viewerId,
+      kind: kind,
+      targetId: targetId,
+      authorId: authorId,
+    ),
+  );
+}
+
+class _ReportSheet extends ConsumerStatefulWidget {
+  const _ReportSheet({
+    required this.viewerId,
+    required this.kind,
+    required this.targetId,
+    required this.authorId,
+  });
+
+  final String viewerId;
+  final ReportedContentKind kind;
+  final String targetId;
+  final String authorId;
+
+  @override
+  ConsumerState<_ReportSheet> createState() => _ReportSheetState();
+}
+
+class _ReportSheetState extends ConsumerState<_ReportSheet> {
+  ReportReason? _reason;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Tell us what is wrong',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            RadioGroup<ReportReason>(
+              groupValue: _reason,
+              onChanged: (value) => setState(() => _reason = value),
+              child: Column(
+                children: [
+                  for (final reason in ReportReason.values)
+                    RadioListTile<ReportReason>(
+                      key: Key('report_reason_${reason.name}'),
+                      title: Text(reason.label),
+                      value: reason,
+                    ),
+                ],
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                key: const Key('report_submit'),
+                onPressed: _reason == null
+                    ? null
+                    : () {
+                        ref
+                            .read(moderationProvider.notifier)
+                            .reportContent(
+                              viewerId: widget.viewerId,
+                              kind: widget.kind,
+                              targetId: widget.targetId,
+                              authorId: widget.authorId,
+                              reason: _reason!,
+                            );
+                        Navigator.of(context).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Report saved. A person will look at this.',
+                            ),
+                          ),
+                        );
+                      },
+                child: const Text('Send report'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
