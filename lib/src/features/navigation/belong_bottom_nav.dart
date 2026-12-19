@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_testing/refuge_testing.dart';
 
-import '../../tenant/tenant_pack.dart';
 import '../feature_config.dart';
 import '../notifications/notifications_model.dart';
 import '../notifications/notifications_provider.dart';
