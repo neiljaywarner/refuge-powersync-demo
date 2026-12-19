@@ -55,6 +55,20 @@ const demoCommunitySpacesFixture = [
     description: 'Passages and questions',
     sortOrder: 2,
   ),
+  CommunitySpace(
+    id: 'space-general-chat',
+    slug: 'general_chat',
+    title: 'General Chat',
+    description: 'Open conversation for the community',
+    sortOrder: 3,
+  ),
+  CommunitySpace(
+    id: 'space-memes',
+    slug: 'memes',
+    title: 'Memes',
+    description: 'Light images and gentle humor',
+    sortOrder: 4,
+  ),
 ];
 
 /// Tenant-overridable space list (fixture when PowerSync is not attached).
@@ -115,6 +129,7 @@ class SpacesDirectory extends HookConsumerWidget {
       label: 'Spaces',
       hint: 'Fellowship spaces that filter the home feed',
       child: Column(
+        key: const Key('belong_spaces_directory_list'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(

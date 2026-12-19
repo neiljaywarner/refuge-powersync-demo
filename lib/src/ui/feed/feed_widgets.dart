@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../features/feature_config.dart';
+import '../../features/navigation/belong_bottom_nav.dart';
 import '../../moderation/moderation.dart';
 import '../../spaces/feed_engagement.dart';
 import '../../spaces/spaces_directory.dart';
@@ -78,6 +79,7 @@ class FeedComposer extends ConsumerStatefulWidget {
 
 class _FeedComposerState extends ConsumerState<FeedComposer> {
   final _controller = TextEditingController();
+  var _expanded = true;
 
   @override
   void dispose() {
@@ -108,44 +110,80 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
       demoSessionProvider.select((s) => s.composerSendInFlight),
     );
     final mentions = mentionHandles(_controller.text);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          identifier: 'reflection_composer_input',
-          hint: 'Write a reflection for the feed',
-          child: TextField(
-            key: const Key('feed_composer_field'),
-            controller: _controller,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              hintText: 'Share a reflection…',
-              border: OutlineInputBorder(),
+    return Semantics(
+      identifier: 'reflection_composer',
+      button: true,
+      label: 'Reflection composer',
+      hint: 'Opens the reflection composer',
+      explicitChildNodes: true,
+      onTap: () => setState(() => _expanded = true),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: _expanded
+                ? Semantics(
+                    identifier: 'composer_collapse_button',
+                    button: true,
+                    label: 'Collapse',
+                    hint: 'Hides the reflection composer field',
+                    child: TextButton(
+                      key: const Key('composer_collapse_button'),
+                      onPressed: () => setState(() => _expanded = false),
+                      child: const Text('Collapse'),
+                    ),
+                  )
+                : Semantics(
+                    identifier: 'composer_expand_button',
+                    button: true,
+                    label: 'Expand',
+                    hint: 'Shows the reflection composer field',
+                    child: TextButton(
+                      key: const Key('composer_expand_button'),
+                      onPressed: () => setState(() => _expanded = true),
+                      child: const Text('Expand'),
+                    ),
+                  ),
+          ),
+          if (_expanded) ...[
+            Semantics(
+              identifier: 'reflection_composer_input',
+              hint: 'Write a reflection for the feed',
+              child: TextField(
+                key: const Key('feed_composer_field'),
+                controller: _controller,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Share a reflection…',
+                  border: OutlineInputBorder(),
+                ),
+                minLines: 1,
+                maxLines: 4,
+              ),
             ),
-            minLines: 1,
-            maxLines: 4,
-          ),
-        ),
-        if (mentions.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              'Mentions: ${mentions.map((h) => '@$h').join(', ')}',
-              style: Theme.of(context).textTheme.labelSmall,
+            if (mentions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Mentions: ${mentions.map((h) => '@$h').join(', ')}',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: AsyncSingleSendButton(
+                inFlight: inFlight,
+                onPressed: _send,
+                semanticLabel: 'Publish reflection',
+                semanticHint: 'Shares this reflection with the feed',
+                semanticsIdentifier: 'publish_reflection_button',
+              ),
             ),
-          ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerRight,
-          child: AsyncSingleSendButton(
-            inFlight: inFlight,
-            onPressed: _send,
-            semanticLabel: 'Publish reflection',
-            semanticHint: 'Shares this reflection with the feed',
-            semanticsIdentifier: 'publish_reflection_button',
-          ),
-        ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 }
@@ -214,6 +252,9 @@ class ReflectionFeedCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final now = ref.read(demoClockProvider) ?? DateTime.now().toUtc();
     final careCount = session.careCounts[note.id] ?? 0;
+    final replyCount = session.comments
+        .where((comment) => comment.reflectionId == note.id)
+        .length;
     final saved = session.savedIds.contains(note.id);
     final isAuthor = note.authorId == session.personaId;
     final config = ref.watch(featureConfigProvider);
@@ -250,14 +291,69 @@ class ReflectionFeedCard extends ConsumerWidget {
                   ),
                 ),
                 Semantics(
+                  identifier: 'praying_reaction_${note.id}',
+                  button: true,
+                  label: '$careCount Praying',
+                  hint: 'Adds or removes a praying reaction',
+                  child: GestureDetector(
+                    onLongPress: () => _showCareAffirmations(context, note),
+                    child: TextButton(
+                      onPressed: () => notifier.toggleCare(note.id),
+                      child: Text('$careCount Praying'),
+                    ),
+                  ),
+                ),
+                Semantics(
+                  identifier: 'support_reaction_${note.id}',
+                  label: '0 Support',
+                  child: const Text('0 Support'),
+                ),
+                Semantics(
                   identifier: 'save_reflection_${note.id}',
                   button: true,
                   hint: saved
                       ? 'Removes this reflection from saved'
                       : 'Saves this reflection for later',
+                  child: Tooltip(
+                    message: saved
+                        ? 'Remove from Saved'
+                        : 'Save for Later (Private)',
+                    child: TextButton(
+                      onPressed: () {
+                        final wasSaved = saved;
+                        notifier.toggleSaved(note.id);
+                        if (!wasSaved && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: const Text(
+                                'Saved to your private Saved for Later space.',
+                              ),
+                              action: SnackBarAction(
+                                label: 'View Saved',
+                                onPressed: () {
+                                  ref.read(belongTabProvider.notifier).state =
+                                      BelongTab.home;
+                                  final savedVisible = ref.read(
+                                    savedForLaterVisibleProvider.notifier,
+                                  );
+                                  savedVisible.state = true;
+                                },
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: Text(saved ? 'Saved' : 'Save'),
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: _replyCountLabel(replyCount),
                   child: TextButton(
-                    onPressed: () => notifier.toggleSaved(note.id),
-                    child: Text(saved ? 'Saved' : 'Save'),
+                    onPressed: () =>
+                        openReflectionThread(context, ref, note.id),
+                    child: Text(_replyCountLabel(replyCount)),
                   ),
                 ),
                 if (commentsEnabled)
@@ -280,7 +376,8 @@ class ReflectionFeedCard extends ConsumerWidget {
                       message: 'Delete my reflection: ${note.body}',
                       child: TextButton(
                         key: Key('delete_own_reflection_button_${note.id}'),
-                        onPressed: () => notifier.deleteReflection(note.id),
+                        onPressed: () =>
+                            _confirmDeleteReflection(context, ref, note),
                         child: const Text('Delete'),
                       ),
                     ),
@@ -327,17 +424,121 @@ class ReflectionFeedCard extends ConsumerWidget {
   }
 }
 
+String _replyCountLabel(int count) {
+  if (count <= 0) return 'Reply';
+  if (count == 1) return '1 Reply';
+  return '$count Replies';
+}
+
+void _showCareAffirmations(BuildContext context, ReflectionNote note) {
+  showModalBottomSheet<void>(
+    context: context,
+    builder: (sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(child: Text('Care Affirmations')),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(sheetContext).pop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            Text('Praying for ${note.authorName}'),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Private saved reflections shown in place of the home feed.
+class SavedForLaterPanel extends ConsumerWidget {
+  /// Creates the saved list.
+  const SavedForLaterPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(demoSessionProvider);
+    final saved = [
+      for (final note in session.reflections)
+        if (session.savedIds.contains(note.id)) note,
+    ];
+    return Semantics(
+      identifier: 'saved_for_later_panel',
+      container: true,
+      label: 'Saved for Later',
+      explicitChildNodes: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Saved for Later',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (saved.isEmpty) const Text('No saved reflections yet'),
+          for (final note in saved) ...[
+            Text('Saved from ${note.authorName}'),
+            ReflectionFeedCard(note: note),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _confirmDeleteReflection(
+  BuildContext context,
+  WidgetRef ref,
+  ReflectionNote note,
+) => showDialog<void>(
+  context: context,
+  builder: (dialogContext) => Semantics(
+    identifier: 'delete_own_reflection_dialog',
+    namesRoute: true,
+    label: 'Delete this reflection?',
+    child: AlertDialog(
+      title: const Text('Delete this reflection?'),
+      content: Text(note.body),
+      actions: [
+        Semantics(
+          identifier: 'delete_own_reflection_cancel_button',
+          button: true,
+          label: 'Cancel',
+          child: TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+        ),
+        Semantics(
+          identifier: 'delete_own_reflection_confirm_button',
+          button: true,
+          label: 'Delete',
+          child: TextButton(
+            onPressed: () {
+              ref.read(demoSessionProvider.notifier).deleteReflection(note.id);
+              Navigator.of(dialogContext).pop();
+            },
+            child: const Text('Delete'),
+          ),
+        ),
+      ],
+    ),
+  ),
+);
+
 /// Opens the thread sheet for [reflectionId].
 void openReflectionThread(
   BuildContext context,
   WidgetRef ref,
   String reflectionId,
 ) {
-  final config = ref.read(featureConfigProvider);
-  if (!config.showsComments ||
-      !config.syncTables.contains('sanctuary_comments')) {
-    return;
-  }
   ref.read(demoSessionProvider.notifier).openThread(reflectionId);
   showModalBottomSheet<void>(
     context: context,
@@ -406,10 +607,15 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Thread', style: Theme.of(context).textTheme.titleMedium),
+                Expanded(
+                  child: Text(
+                    'Discussion & Replies',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
                 IconButton(
                   key: const Key('thread_sheet_close'),
-                  tooltip: 'Close thread',
+                  tooltip: 'Close discussion',
                   onPressed: () {
                     ref.read(demoSessionProvider.notifier).closeThread();
                     Navigator.of(context).pop();
@@ -454,7 +660,9 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
               child: TextField(
                 key: const Key('thread_composer_field'),
                 controller: _controller,
-                decoration: const InputDecoration(hintText: 'Reply…'),
+                decoration: const InputDecoration(
+                  hintText: 'Share an unhurried, gentle thought',
+                ),
               ),
             ),
             Align(

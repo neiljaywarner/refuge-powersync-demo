@@ -232,36 +232,70 @@ String _labelFor(String memberId) =>
     memberId;
 
 /// Opens the calm deletion confirm. The confirm button shows a spinner.
-Future<void> showAccountDeletionDialog(
-  BuildContext context,
-  WidgetRef ref,
-) => showDialog<void>(
-  context: context,
-  builder: (context) => Semantics(
-    identifier: 'delete_my_account_dialog',
-    namesRoute: true,
-    label: 'Delete your account?',
-    child: AlertDialog(
-      title: const Text('Delete your account?'),
-      content: const Text(
-        'This asks us to delete your account. Your notes stay until a later step finishes the deletion. You can still use the demo after you confirm.',
+Future<void> showAccountDeletionDialog(BuildContext context, WidgetRef ref) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => Semantics(
+        identifier: 'delete_my_account_dialog',
+        namesRoute: true,
+        label: 'Delete your account?',
+        child: AlertDialog(
+          title: const Text('Delete your account?'),
+          content: const _DeletionConfirmBody(),
+          actions: [
+            Semantics(
+              identifier: 'delete_my_account_cancel_button',
+              button: true,
+              label: 'Cancel',
+              hint: 'Closes account deletion without requesting it',
+              child: TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Keep my account'),
+            ),
+            const _DeletionConfirmButton(),
+          ],
+        ),
       ),
-      actions: [
+    );
+
+class _DeletionConfirmBody extends StatefulWidget {
+  const _DeletionConfirmBody();
+
+  @override
+  State<_DeletionConfirmBody> createState() => _DeletionConfirmBodyState();
+}
+
+class _DeletionConfirmBodyState extends State<_DeletionConfirmBody> {
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'This asks us to delete your account. Your notes stay until a later step finishes the deletion. You can still use the demo after you confirm.',
+        ),
+        const SizedBox(height: 12),
+        const Text('Type DELETE to confirm'),
         Semantics(
-          identifier: 'delete_my_account_cancel_button',
-          button: true,
-          label: 'Keep my account',
-          hint: 'Closes account deletion without requesting it',
-          child: TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Keep my account'),
+          identifier: 'delete_my_account_confirm_field',
+          textField: true,
+          label: 'Type DELETE to confirm',
+          hint: 'Type DELETE to confirm account deletion',
+          child: const TextField(
+            key: Key('delete_my_account_confirm_field'),
+            decoration: InputDecoration(hintText: 'DELETE'),
           ),
         ),
-        const _DeletionConfirmButton(),
       ],
-    ),
-  ),
-);
+    );
+  }
+}
 
 class _DeletionConfirmButton extends ConsumerWidget {
   const _DeletionConfirmButton();

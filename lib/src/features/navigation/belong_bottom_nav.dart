@@ -42,6 +42,9 @@ List<BelongTab> belongTabsFor(FeatureConfig config) => [
 /// Which Belong tab is selected.
 final belongTabProvider = StateProvider<BelongTab>((ref) => BelongTab.home);
 
+/// True while Home shows the private Saved for Later list.
+final savedForLaterVisibleProvider = StateProvider<bool>((ref) => false);
+
 /// Unread notifications kept on this device. Zero draws no badge.
 final unreadNotificationCountProvider = Provider<int>(
   (ref) => unreadNoticeCount(
@@ -125,6 +128,10 @@ class BelongBottomNav extends ConsumerWidget {
                           unread: tab == BelongTab.notifications ? unread : 0,
                           onTap: () {
                             ref.read(belongTabProvider.notifier).state = tab;
+                            final savedVisible = ref.read(
+                              savedForLaterVisibleProvider.notifier,
+                            );
+                            savedVisible.state = false;
                           },
                         ),
                       ),

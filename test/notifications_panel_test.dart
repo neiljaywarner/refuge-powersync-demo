@@ -12,8 +12,13 @@ void main() {
     'NotificationsPanel renders notices, marks all read, and opens preferences',
     (tester) async {
       await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
+        ProviderScope(
+          overrides: [
+            notificationsProvider.overrideWith(
+              (ref) => NotificationsNotifier(seededDemoNotices('test')),
+            ),
+          ],
+          child: const MaterialApp(
             home: Scaffold(
               body: SingleChildScrollView(child: NotificationsPanel()),
             ),
@@ -30,8 +35,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Notification preferences'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('dm_alerts_switch')));
+      expect(find.text('Calm Notification Ethics'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('toggle-notifications-switch')),
+      );
       await tester.pumpAndSettle();
 
       final container = ProviderScope.containerOf(
@@ -57,8 +64,13 @@ void main() {
     'Tapping a DM notice marks it read and navigates to Messages tab',
     (tester) async {
       await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
+        ProviderScope(
+          overrides: [
+            notificationsProvider.overrideWith(
+              (ref) => NotificationsNotifier(seededDemoNotices('test')),
+            ),
+          ],
+          child: const MaterialApp(
             home: Scaffold(
               body: SingleChildScrollView(child: NotificationsPanel()),
             ),

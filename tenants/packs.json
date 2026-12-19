@@ -59,7 +59,14 @@
       "spaceHeaderTitle": "Reflections",
       "spaceHeaderSubtitle": "Notes stay on this device until the gateway accepts them.",
       "reflectionSeedBody": "A note from the Welcome Porch seed pack.",
-      "emailGreeting": "Hello from Belong"
+      "emailGreeting": "Hello from Belong",
+      "aboutHeading": "About Belong on the Spectrum:",
+      "aboutPalettesHeading": "Sensory Theme Palettes:",
+      "aboutVerse": "Psalm 139:14",
+      "aboutBuildLabel": "This build",
+      "aboutFontHeading": "Sensory Font Scaling",
+      "aboutSupportHeading": "Community Support & Feedback:",
+      "aboutDiagnostics": "Diagnostics & Logs"
     },
     "modules": { "weeklyStudyCard": false },
     "seed": {

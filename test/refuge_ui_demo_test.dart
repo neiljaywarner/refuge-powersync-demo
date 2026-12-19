@@ -86,6 +86,8 @@ void main() {
 
     final sage = background();
     expect(sage, refugeTheme(SensoryMode.sage).scaffoldBackgroundColor);
+    await tester.tap(find.bySemanticsIdentifier('sensory_theme_toggle_button'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('High Contrast'));
     await tester.pump();
     final contrast = background();

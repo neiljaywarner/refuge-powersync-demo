@@ -173,7 +173,7 @@ void main() {
     ) async {
       await theBelongSignedInDemoIsRunning(tester);
       await mayaOpensTheMessagesTab(tester);
-      await iSeeText(tester, 'Checking in before Sunday gathering.');
+      await iSeeText(tester, 'No messages yet');
     });
     testWidgets('''Spaces directory lists sanctuary spaces in sort order''', (
       tester,

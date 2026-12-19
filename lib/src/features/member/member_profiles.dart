@@ -15,6 +15,7 @@ import 'package:refuge_ui/refuge_ui.dart';
 import '../../data/gateway_write.dart';
 import '../../moderation/moderation.dart';
 import '../../ui/demo_session.dart';
+import '../../ui/moderation/moderation_controls.dart';
 import '../../ui/refuge_theme.dart';
 import '../feature_config.dart';
 import 'member_profile_storage_io.dart'
@@ -44,6 +45,7 @@ class MemberProfileRow {
     required this.displayName,
     required this.listedInDirectory,
     this.avatarUrl,
+    this.bio = '',
   });
 
   /// Subject id (`maya`, `alex`, …).
@@ -58,6 +60,9 @@ class MemberProfileRow {
   /// Phase 2 fills this after object-storage upload. Phase 1 uses initials.
   final String? avatarUrl;
 
+  /// Short bio shown on the editable profile sheet.
+  final String bio;
+
   /// Initials for [displayName] when [avatarUrl] is null.
   String get initials => memberInitials(displayName);
 
@@ -66,11 +71,13 @@ class MemberProfileRow {
     String? displayName,
     bool? listedInDirectory,
     String? avatarUrl,
+    String? bio,
   }) => MemberProfileRow(
     id: id,
     displayName: displayName ?? this.displayName,
     listedInDirectory: listedInDirectory ?? this.listedInDirectory,
     avatarUrl: avatarUrl ?? this.avatarUrl,
+    bio: bio ?? this.bio,
   );
 }
 
@@ -177,6 +184,7 @@ MemberProfileRow _memberProfileRowFromJson(
   displayName: json['display_name'] as String? ?? id,
   listedInDirectory: json['listed_in_directory'] as bool? ?? true,
   avatarUrl: json['avatar_url'] as String?,
+  bio: json['bio'] as String? ?? '',
 );
 
 String _encodeMemberProfileBlob(Map<String, MemberProfileRow> rows) =>
@@ -186,6 +194,7 @@ String _encodeMemberProfileBlob(Map<String, MemberProfileRow> rows) =>
           'display_name': value.displayName,
           'listed_in_directory': value.listedInDirectory,
           'avatar_url': value.avatarUrl,
+          'bio': value.bio,
         },
     });
 
@@ -284,6 +293,7 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
     required String memberId,
     required String displayName,
     required bool listedInDirectory,
+    String bio = '',
   }) async {
     if (_saveInFlight) return;
     final trimmed = displayName.trim();
@@ -297,6 +307,7 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
       final next = existing.copyWith(
         displayName: trimmed,
         listedInDirectory: listedInDirectory,
+        bio: bio.trim(),
       );
       await ref.read(memberProfileDeviceStoreProvider).write(next);
       state = state.copyWith(
@@ -324,6 +335,7 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
         'display_name': row.displayName,
         'listed_in_directory': row.listedInDirectory,
         'avatar_url': row.avatarUrl,
+        'bio': row.bio,
       },
       config: config,
     );
@@ -505,15 +517,18 @@ class MemberProfileSheet extends HookConsumerWidget {
       return const Center(child: Text('Profile missing'));
     }
     final nameController = useTextEditingController(text: row.displayName);
+    final bioController = useTextEditingController(text: row.bio);
     useListenable(nameController);
+    useListenable(bioController);
     final listed = useState(row.listedInDirectory);
     final saving = profiles.saving;
 
     useEffect(() {
       nameController.text = row.displayName;
+      bioController.text = row.bio;
       listed.value = row.listedInDirectory;
       return null;
-    }, [row.displayName, row.listedInDirectory]);
+    }, [row.displayName, row.bio, row.listedInDirectory]);
 
     Future<void> save() => ref
         .read(memberProfilesProvider.notifier)
@@ -521,6 +536,7 @@ class MemberProfileSheet extends HookConsumerWidget {
           memberId: memberId,
           displayName: nameController.text,
           listedInDirectory: listed.value,
+          bio: bioController.text,
         );
 
     return Semantics(
@@ -528,7 +544,7 @@ class MemberProfileSheet extends HookConsumerWidget {
       namesRoute: true,
       label: 'Member Profile',
       explicitChildNodes: true,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: metrics.pagePadding,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -543,6 +559,17 @@ class MemberProfileSheet extends HookConsumerWidget {
             ),
             metrics.gapBox,
             Semantics(
+              identifier: 'edit_avatar_button',
+              button: true,
+              label: 'Edit avatar',
+              hint: 'Opens the avatar picker',
+              child: TextButton(
+                onPressed: () => _showAvatarPicker(context),
+                child: const Text('Edit avatar'),
+              ),
+            ),
+            metrics.gapBox,
+            Semantics(
               identifier: 'profile_display_name_field',
               textField: true,
               label: 'Display name',
@@ -552,6 +579,21 @@ class MemberProfileSheet extends HookConsumerWidget {
                 controller: nameController,
                 enabled: !saving,
                 decoration: const InputDecoration(labelText: 'Display name'),
+              ),
+            ),
+            metrics.gapBox,
+            Semantics(
+              identifier: 'profile_bio_field',
+              textField: true,
+              label: 'Short bio',
+              hint: 'A quiet sentence about yourself',
+              child: TextField(
+                key: const Key('profile_bio_field'),
+                controller: bioController,
+                enabled: !saving,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: 'Short bio'),
               ),
             ),
             SwitchListTile(
@@ -585,12 +627,78 @@ class MemberProfileSheet extends HookConsumerWidget {
                     : const Text('Save profile'),
               ),
             ),
+            Semantics(
+              identifier: 'profile_cancel_button',
+              button: true,
+              label: 'Cancel',
+              hint: 'Closes the profile sheet without saving',
+              child: TextButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('Cancel'),
+              ),
+            ),
+            Semantics(
+              identifier: 'delete_my_account_button',
+              button: true,
+              label: 'Delete account',
+              hint:
+                  'Opens account deletion. You can cancel before anything is deleted.',
+              child: TextButton(
+                onPressed: () => showAccountDeletionDialog(context, ref),
+                child: const Text('Delete my account'),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 }
+
+Future<void> _showAvatarPicker(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => Semantics(
+        identifier: 'avatar_picker_sheet',
+        namesRoute: true,
+        label: 'Avatar picker',
+        explicitChildNodes: true,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                identifier: 'avatar_source_camera',
+                button: true,
+                label: 'Camera',
+                child: ListTile(
+                  title: const Text('Camera'),
+                  onTap: () => Navigator.of(sheetContext).pop(),
+                ),
+              ),
+              Semantics(
+                identifier: 'avatar_source_gallery',
+                button: true,
+                label: 'Gallery',
+                child: ListTile(
+                  title: const Text('Gallery'),
+                  onTap: () => Navigator.of(sheetContext).pop(),
+                ),
+              ),
+              Semantics(
+                identifier: 'avatar_picker_close_button',
+                button: true,
+                label: 'Close avatar picker',
+                child: TextButton(
+                  onPressed: () => Navigator.of(sheetContext).pop(),
+                  child: const Text('Close'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
 
 /// Opens the editable profile sheet for the active persona.
 Future<void> showMemberProfileSheet(BuildContext context, String memberId) =>

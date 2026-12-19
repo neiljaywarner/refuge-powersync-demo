@@ -296,7 +296,7 @@ final devChromeEnabledProvider = Provider<bool>(
 );
 
 /// When true, [demoSessionProvider] boots from [bundledTenantPackProvider] seed rows.
-final applyTenantSeedProvider = Provider<bool>((ref) => false);
+final applyTenantSeedProvider = Provider<bool>((ref) => true);
 
 /// Switches the active bundled tenant pack at runtime (preview mode).
 class ActiveBundledTenantPack extends Notifier<BundledTenantPack> {

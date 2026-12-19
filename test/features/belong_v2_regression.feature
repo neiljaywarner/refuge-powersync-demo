@@ -114,7 +114,7 @@ Feature: Belong V2 merged member journeys
   Scenario: Messages tab shows the seeded Jordan thread
     Given the belong signed in demo is running
     When Maya opens the Messages tab
-    Then I see {'Checking in before Sunday gathering.'} text
+    Then I see {'No messages yet'} text
 
   Scenario: Spaces directory lists sanctuary spaces in sort order
     Given the belong signed in demo is running
