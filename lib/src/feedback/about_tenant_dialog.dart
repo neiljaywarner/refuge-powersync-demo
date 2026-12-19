@@ -25,6 +25,7 @@ class AboutTenantDialog extends StatelessWidget {
     final metrics = RefugeMetrics.of(context);
     return AlertDialog(
       key: const Key('about_tenant_dialog'),
+      scrollable: true,
       title: Text(tenantName, key: const Key('about_tenant_name')),
       content: Column(
         mainAxisSize: .min,
