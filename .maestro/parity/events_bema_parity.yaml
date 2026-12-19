@@ -1,0 +1,120 @@
+appId: com.example.refuge_powersync_demo
+# Black-box Events and Bema weekly parity (Slice 5).
+# V2 default spaces are notes, prayer, and study. Selecting a space toggles a
+# home-feed filter; it does not open a separate Events or Weekly Study screen.
+# Actually Autistic Events, RSVP, and join-call surfaces are not in V2 yet.
+# Those assertions run only when the matching identifiers appear.
+# V2 has no V1 saved-account login subflow; demoSignedIn defaults true.
+name: "Events, Bema weekly, and safe RSVP/join surfaces (parity)"
+tags:
+  - parity
+  - events
+  - bema
+  - black-box
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+- launchApp
+
+- extendedWaitUntil:
+    visible:
+      id: "feed_tab"
+    timeout: 45000
+- assertVisible:
+    id: "feed_tab"
+
+- scrollUntilVisible:
+    element:
+      id: "space_tile_study"
+    direction: DOWN
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: "space_tile_study"
+    timeout: 15000
+- tapOn:
+    id: "space_tile_study"
+- assertVisible:
+    id: "space_tile_study"
+- scrollUntilVisible:
+    element:
+      id: "feed_tab"
+    direction: UP
+    timeout: 20000
+- assertVisible:
+    id: "feed_tab"
+
+# V2-not-yet-built: Events list and local RSVP. Skip unless the Events tile exists.
+- runFlow:
+    when:
+      visible:
+        id: "space_tile_actually_autistic_events"
+    commands:
+      - tapOn:
+          id: "space_tile_actually_autistic_events"
+      - extendedWaitUntil:
+          visible:
+            id: "actually_autistic_events_view"
+          timeout: 15000
+      - assertVisible: ".*Coming Soon.*"
+      - assertVisible: ".*Actually Autistic Weekly Online Fellowship.*"
+      - assertVisible:
+          id: "event_card_event-weekly-online"
+      - tapOn:
+          id: "event_open_event-weekly-online"
+      - extendedWaitUntil:
+          visible:
+            id: "event_detail_event-weekly-online"
+          timeout: 10000
+      - assertVisible: ".*Quiet room available.*"
+      - tapOn:
+          id: "event_rsvp_event-weekly-online"
+      - extendedWaitUntil:
+          visible: ".*Cancel RSVP.*"
+          timeout: 10000
+      - tapOn:
+          id: "event_rsvp_event-weekly-online"
+      - extendedWaitUntil:
+          visible: "RSVP"
+          timeout: 10000
+      - tapOn:
+          id: "event_detail_back_button"
+      - tapOn:
+          id: "events_back_to_spaces_button"
+
+# Weekly study card lives on the home feed for the Bema pack.
+# Tapping Home does not reset scroll position, so scroll back first.
+- tapOn:
+    id: "bottom_nav_tab_home"
+- scrollUntilVisible:
+    element:
+      id: "feed_tab"
+    direction: UP
+    timeout: 20000
+- runFlow:
+    when:
+      visible:
+        id: "bema_this_week_card"
+    commands:
+      - assertVisible:
+          id: "bema_weekly_post_body"
+      - assertVisible: ".*Weekly Study Gathering.*"
+      - assertVisible: ".*Discussion opens with the printed prompts.*"
+
+- scrollUntilVisible:
+    element:
+      id: "feed_tab"
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: "feed_tab"
+- tapOn:
+    id: "bottom_nav_tab_home"
+- extendedWaitUntil:
+    visible:
+      id: "feed_tab"
+    timeout: 15000
+- assertVisible:
+    id: "feed_tab"

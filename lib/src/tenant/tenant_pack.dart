@@ -342,17 +342,29 @@ class WeeklyStudyCard extends ConsumerWidget {
     if (title == null || prompt == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final metrics = RefugeMetrics.of(context);
-    return Card(
-      key: const Key('weekly_study_card'),
-      child: Padding(
-        padding: metrics.pagePadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: theme.textTheme.titleMedium),
-            metrics.gapBox,
-            Text(prompt, style: theme.textTheme.bodyMedium),
-          ],
+    return Semantics(
+      identifier: 'bema_this_week_card',
+      hint: 'This week\'s study gathering title and discussion prompt.',
+      child: Card(
+        key: const Key('weekly_study_card'),
+        child: Padding(
+          padding: metrics.pagePadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                identifier: 'bema_weekly_post_body',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: theme.textTheme.titleMedium),
+                    metrics.gapBox,
+                    Text(prompt, style: theme.textTheme.bodyMedium),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
