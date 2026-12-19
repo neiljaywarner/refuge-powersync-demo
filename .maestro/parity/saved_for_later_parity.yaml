@@ -4,6 +4,7 @@ appId: com.example.refuge_powersync_demo
 # and restores the bookmark if that reflection started saved.
 # Source V1: reflection_card.dart (tooltips "Save for Later (Private)" / "Remove from Saved",
 # snackbar "Saved to your private Saved for Later space." + "View Saved"), home_screen.dart.
+# Maestro text selectors are regex, so the tooltip parentheses are escaped.
 name: "parity: save a reflection for later, find it in Saved for Later, remove it"
 tags:
   - parity
@@ -29,30 +30,32 @@ tags:
 - runFlow:
     when:
       visible: "Remove from Saved"
-      notVisible: "Save for Later (Private)"
+      notVisible: "Save for Later \\(Private\\)"
     commands:
       - evalScript: ${output.restoreSaved = true}
       - copyTextFrom:
           above: "Remove from Saved"
       - evalScript: ${output.reflectionText = maestro.copiedText}
+      - evalScript: ${output.reflectionSelector = maestro.copiedText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}
       - tapOn:
           text: "Remove from Saved"
           index: 0
       - extendedWaitUntil:
-          visible: "Save for Later (Private)"
+          visible: "Save for Later \\(Private\\)"
           timeout: 10000
 
 - scrollUntilVisible:
-    element: "Save for Later (Private)"
+    element: "Save for Later \\(Private\\)"
     direction: DOWN
     timeout: 20000
 - copyTextFrom:
-    above: "Save for Later (Private)"
+    above: "Save for Later \\(Private\\)"
 - evalScript: ${output.reflectionText = maestro.copiedText}
+- evalScript: ${output.reflectionSelector = maestro.copiedText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}
 - tapOn:
-    text: "Save for Later (Private)"
+    text: "Save for Later \\(Private\\)"
     below:
-      text: ${output.reflectionText}
+      text: ${output.reflectionSelector}
 - extendedWaitUntil:
     visible: ".*Saved to your private Saved for Later space.*"
     timeout: 10000
@@ -61,7 +64,7 @@ tags:
 - extendedWaitUntil:
     visible: ".*Saved from.*"
     timeout: 15000
-- assertVisible: ${output.reflectionText}
+- assertVisible: ${output.reflectionSelector}
 - assertNotVisible: ".*No saved reflections yet.*"
 - takeScreenshot: screenshots/parity_saved_for_later_with_bookmark
 
@@ -70,18 +73,18 @@ tags:
     element:
       text: "Remove from Saved"
       below:
-        text: ${output.reflectionText}
+        text: ${output.reflectionSelector}
     direction: DOWN
     timeout: 15000
 - tapOn:
     text: "Remove from Saved"
     below:
-      text: ${output.reflectionText}
+      text: ${output.reflectionSelector}
 - waitForAnimationToEnd
 # Removing inside Saved for Later unmounts ReflectionCard before showSnackBar
 # (context.mounted == false), so assert that this reflection left the saved list.
 - extendedWaitUntil:
-    notVisible: ${output.reflectionText}
+    notVisible: ${output.reflectionSelector}
     timeout: 10000
 - runFlow:
     when:
@@ -97,26 +100,26 @@ tags:
     visible: ".*Vote & Feedback.*"
     timeout: 15000
 - scrollUntilVisible:
-    element: ${output.reflectionText}
+    element: ${output.reflectionSelector}
     direction: DOWN
     timeout: 20000
 - assertVisible:
-    text: "Save for Later (Private)"
+    text: "Save for Later \\(Private\\)"
     below:
-      text: ${output.reflectionText}
+      text: ${output.reflectionSelector}
 
 - runFlow:
     when:
       true: ${output.restoreSaved == true}
     commands:
       - tapOn:
-          text: "Save for Later (Private)"
+          text: "Save for Later \\(Private\\)"
           below:
-            text: ${output.reflectionText}
+            text: ${output.reflectionSelector}
       - extendedWaitUntil:
           visible: ".*Saved to your private Saved for Later space.*"
           timeout: 10000
       - assertVisible:
           text: "Remove from Saved"
           below:
-            text: ${output.reflectionText}
+            text: ${output.reflectionSelector}

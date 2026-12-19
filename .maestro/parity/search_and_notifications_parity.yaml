@@ -27,7 +27,6 @@ tags:
     timeout: 15000
 - tapOn: ".*Search posts.*"
 - inputText: "prayer"
-- hideKeyboard
 # The query text lives in the search field, so a bare "prayer" match would
 # pass even with no results. Require the empty state, or "prayer" below the field.
 - extendedWaitUntil:
@@ -44,7 +43,8 @@ tags:
             below:
               text: ".*prayer.*"
           timeout: 15000
-- tapOn: ".*Search posts.*"
+# V1 hintText is "Search posts, Memes, ..." and disappears after typing.
+# Erase while the field is still focused; do not reselect the empty-field hint.
 - eraseText: 40
 - hideKeyboard
 
