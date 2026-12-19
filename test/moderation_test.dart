@@ -66,6 +66,32 @@ void main() {
   });
 
   test(
+    'paused member who requests deletion stays hidden from other directories',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(moderationProvider.notifier);
+      await notifier.pauseAccount('jordan');
+      await notifier.requestAccountDeletion('jordan');
+      final state = container.read(moderationProvider);
+      expect(state.standingFor('jordan'), AccountStanding.deletionRequested);
+      expect(state.pausedMemberIds, contains('jordan'));
+
+      final others = MemberProfilesState.seed().directoryFor(
+        'maya',
+        hiddenIds: state.pausedMemberIds,
+      );
+      expect(others.map((row) => row.id), isNot(contains('jordan')));
+
+      final self = MemberProfilesState.seed().directoryFor(
+        'jordan',
+        hiddenIds: state.pausedMemberIds,
+      );
+      expect(self.map((row) => row.id), contains('jordan'));
+    },
+  );
+
+  test(
     'soft-delete queues one standing row and ignores a second call',
     () async {
       final container = ProviderContainer(

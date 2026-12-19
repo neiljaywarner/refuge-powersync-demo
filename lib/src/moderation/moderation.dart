@@ -129,9 +129,14 @@ class ModerationState {
       viewerId != authorId && (blocks[viewerId]?.contains(authorId) ?? false);
 
   /// Members whose directory row should be hidden from everyone else.
+  ///
+  /// Paused and deletion-requested members stay out of other members'
+  /// directories. The directory still shows the viewer's own row.
   Set<String> get pausedMemberIds => {
     for (final entry in standing.entries)
-      if (entry.value == AccountStanding.paused) entry.key,
+      if (entry.value == AccountStanding.paused ||
+          entry.value == AccountStanding.deletionRequested)
+        entry.key,
   };
 
   /// Copies with selective overrides.

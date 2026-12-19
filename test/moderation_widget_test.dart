@@ -7,6 +7,7 @@ import 'package:refuge_powersync_demo/main.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 import 'package:refuge_powersync_demo/src/moderation/moderation.dart';
 import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
+import 'package:refuge_powersync_demo/src/ui/moderation/moderation_controls.dart';
 
 import 'features/step/feed_demo_helpers.dart';
 
@@ -140,4 +141,86 @@ void main() {
     );
     expect(find.byKey(const Key('account_deletion_notice')), findsOneWidget);
   });
+
+  testWidgets(
+    'paused member who requests deletion stays hidden from other directories',
+    (tester) async {
+      useTallSurface(tester);
+      await tester.pumpWidget(buildFeedDemo());
+      await feedSettle(tester);
+      await tapOn(tester, find.byKey(const Key('account_pause')));
+      await tapOn(tester, find.byKey(const Key('account_delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('account_delete_confirm')));
+      await tester.pumpAndSettle();
+
+      await tapOn(tester, find.widgetWithText(TextButton, 'Alex'));
+      await tapOn(tester, find.byKey(const Key('bottom_nav_tab_search')));
+      expect(find.byKey(const Key('member_directory_row_maya')), findsNothing);
+      expect(
+        find.byKey(const Key('member_directory_row_alex')),
+        findsOneWidget,
+      );
+
+      await tapOn(tester, find.widgetWithText(TextButton, 'Maya'));
+      await tapOn(tester, find.byKey(const Key('bottom_nav_tab_search')));
+      expect(
+        find.byKey(const Key('member_directory_row_maya')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'report sheet stays reachable on a short viewport with large text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) => TextButton(
+                  onPressed: () => showReportSheet(
+                    context: context,
+                    ref: ref,
+                    kind: ReportedContentKind.reflection,
+                    targetId: 'note-1',
+                    authorId: 'alex',
+                  ),
+                  child: const Text('Open report'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open report'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Tell us what is wrong'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('report_submit')));
+      await tester.pump();
+      expect(find.byKey(const Key('report_submit')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.ensureVisible(find.text('This feels harmful'));
+      await tester.tap(find.text('This feels harmful'));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('report_submit')));
+      await tester.tap(find.byKey(const Key('report_submit')));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.text('Open report')),
+      );
+      expect(container.read(moderationProvider).reports, hasLength(1));
+    },
+  );
 }
