@@ -1,6 +1,10 @@
 # refuge-powersync-demo Status & Handoff Hub
 
-> **Updated:** `Wed Dec 16, 2026 10:57 PM CT` · **Overall Grade:** `A-` *(Wave 1 + `#30` merged on `main`)* · **main HEAD:** `1ceeec0` · **Related Tracking:** `#133`, `#71`, `#79`
+> **Updated:** `Sat Dec 19, 2026 2:05 PM CT` · **main HEAD:** `2c9c055` · **Related Tracking:** `#71`, `#79`, `#90`, `#195`
+
+> “Unless the Lord builds the house, those who build it labor in vain.” — Psalm 127:1
+
+> **Tiny Prayer:** Lord, keep this handoff honest and kind. Help us finish the live checks before the next UI slice. Amen.
 
 ---
 
@@ -8,72 +12,62 @@
 
 | Slot | Branch / Issue | Active Step | ETA | Waiting On |
 | :--- | :--- | :--- | :---: | :--- |
-| **WIP-1** | `chore/remove-serverpod-scaffold-templates` (`PR #138`, `#133`) | Removed leftover Serverpod `greetings/` & `built_with_serverpod.html` templates; `contract_test` (`1/1`) & `dart analyze` green | `Done` | CI & merge |
-| **WIP-2 (Now)** | `docs/update-status-and-readme` (`#133`) | Updating `status.md` & `README.md` to reflect `main` (`1ceeec0`) and `PR #138` | `Now` | PR & merge |
-| **Next-1** | `#96` + `#126` | Integrate Firebase Auth UID mapping (`#96`) & Flutter Web PowerSync WASM assets (`#126`) | `Next` | `#138` merge |
-| **Next-2** | Cross-device E2E (`[REQUIRES LOCAL DOCKER]`, `[REQUIRES LOCAL MAC]`) | Run emulator-5558 <-> Chrome live PowerSync roundtrip | `Next` | `#96` + `#126` |
-| **Next-3** | Preprod deploy (`[REQUIRES VPS SSH]`) | Deploy unified Serverpod preprod stack (`serverpod/compose.yaml`) | `Next` | Owner SSH |
+| **WIP-1 (Now)** | `status.md` refresh | Record `main` at `2c9c055` and the four verification gates below | `Now` | PR & merge |
+| **WIP-2** | `#90` belong-dev cutover | Public host now serves this demo (`HTTP/2 200`); owner close-out of `#90` is still open | `Gate` | Neil's go-ahead |
+| **Next-1** | Live HTTPS smoke (`tool/smoke_preprod.dart`) | Expect `/healthz` 200 JSON, empty `/api/auth/token` 400, unauth `/sync/stream` 401 | `Next` | Live API routing |
+| **Next-2** | `#182` bottom-nav | Re-check safe-area, contrast, and unread badge on Pixel 9a + Chrome | `Next` | `[REQUIRES LOCAL MAC]` |
+| **Next-3** | `#195` manual QA | Sat Dec 19 live belong-dev pass is filed and still unchecked | `Next` | Owner QA |
+
+Phase 1 UI PRs stay paused until those four gates are done: `#90` cutover confirmation, live HTTPS smoke, `#182` Pixel 9a + Chrome verification, and this `status.md` refresh.
 
 ---
 
-## 1. TL;DR & Merged Main Stack (`1ceeec0`)
+## 1. TL;DR & Merged Main Stack (`2c9c055`)
 
-The end-to-end architecture roundtrip (`Flutter PowerSyncDatabase -> Serverpod POST /api/auth/token -> Serverpod POST /batch -> Postgres 16 -> PowerSync OE -> second client`) is **merged and verified in CI on `main`**:
+`main` is well past the Dec 16 handoff (`1ceeec0`). The Serverpod + PowerSync stack, Belong v2 Phase 1 UI slices, and the later parity/BDD suites are merged. M2–M5 stay incomplete until their live proofs run.
 
-- **M1 & M2 Foundations:** M1a (`#58`), M1b docs (`#7`), `deploy/preprod` (`#9`), typed `FeatureConfig` (`#62`), theme tokens (`#66`), Flutter web scaffold (`#68`), and module-rail BDD (`#70`).
-- **Belong Navigation & Parity Foundation:** Bottom navigation (`#92`), notifications tab/badge (`#93`), `refuge_testing` semantics contract (`#108`), and Slice 1 Patrol + Maestro bottom-nav parity (`#114`).
-- **Serverpod Backend & Preprod (`#33` / `#34` / `#26`–`#29`):**
-  - Scaffold (`#72`, `#75`, `#76`, `#77`, `#78`, `#113`).
-  - `POST /api/auth/token` Firebase ID token -> HS256 PowerSync JWT (`#116`, closed `#26`).
-  - Transactional `POST /batch` with `crud_upload_receipts` idempotency (`#121`, closed `#27` & `#117`).
-  - `GET /healthz`, shared dual-backend contract suite, and PowerSync Serverpod proof (`#122`, closed `#28`).
-  - Preprod Compose (`serverpod/compose.yaml`, `refuge_ps_serverpod`) + `docs/runbooks/serverpod-preprod.md` + `dart:3.14.2` Dockerfile (`#123`, closed `#29`).
-- **Live Flutter PowerSync Client & M5 Local Mac E2E (`#3` & `Part of #5`):**
-  - Real `package:powersync` `PowerSyncDatabase` + `RefugePowerSyncConnector` + `DeadLetterLog` + reactive streams (`#125`, closed `#3`).
-  - M5 `.maestro/offline_sync_roundtrip.yaml`, real OS radio-cut `.maestro/offline_sync_network_cut.yaml`, minimal `Semantics(identifier: ...)` hooks, and widget test (`#127`, `Part of #5`).
+**Since the last `status.md` (Dec 16):**
 
-### Verified Proofs on `main` (`#125` / `#127`)
-- **CI `analyze-and-test`:** `107 tests passed` (Flutter widget, BDD `bdd_widget_test`, real temp-dir `PowerSyncDatabase` SQLite upload lifecycle, and `ci_guard.dart` hygiene).
-- **CI `serverpod`:** `2 contract tests passed` (`Serverpod passes the shared contract and writes refuge_powersync only` and legacy parity) + `docker compose config --quiet`.
-- **CI `powersync-roundtrip`:** Postgres 16 + PowerSync OE + Serverpod 2-client replication (`serverpod-powersync-roundtrip: contract green, refuge_powersync=1 refuge_ps=0, synced to Alex, private message hidden`).
-- **CI `validate-preprod`:** `deploy/preprod/` Compose & Caddy config validation green.
+- **Auth & web client:** Firebase UID mapping (`#144`), session/error copy (`#143`), sign-in wall + guest skip (`#152`), AuthGateway wiring (`#153`), LivePowerSyncStore + powersync `1.31.1` (`#140`), WASM worker assets (`#137`).
+- **Ops / preprod:** COOP/COEP on the existing bemademo Caddy block (`#148`, closes `#146`); live HTTPS smoke verifier `tool/smoke_preprod.dart` (`#156`).
+- **Belong v2 UI:** notifications (`#141`), moderation/pause/soft-delete (`#157`, `#173`), Vote & Feedback + About (`#159`, `#169`), Direct Messages (`#160`, `#174`), Spaces directory + feed filter (`#161`, `#172`), shared async button & timestamps (`#162`), Courses panel (`#163`), Profile & Member Directory (`#170`).
+- **Fixes:** PowerSync init/connect before SQLite watches (`#181`); bottom nav safe-area, contrast, and unread badge (`#182`).
+- **Tests:** Belong V2 BDD suites (`#164`, `#185`, `#189`, `#191`); Patrol & Maestro parity Slices 2–5 (`#176`, `#184`, `#188`). Device runs for those suites remain `[REQUIRES LOCAL MAC]`.
+
+### Verified proofs on `main` (`2c9c055`)
+
+- **CI `analyze-and-test`:** `333 tests passed, 3 skipped`; LCOV `LF=3456 LH=3140 coverage=90.86%`.
+- **CI `powersync-roundtrip`:** `serverpod-powersync-roundtrip: contract green, refuge_powersync=1 refuge_ps=0, synced to Alex, private message hidden`.
+- **CI `serverpod` and `validate-preprod`:** green on this HEAD.
+- **Public HTTPS (Sat Dec 19, ~2:03 PM CT):** `https://belong-dev.refugesite.com` returns `HTTP/2 200` with this demo's Flutter shell (`last-modified: Sat, 19 Dec 2026 18:16:21 GMT`) and COOP/COEP. Unauthenticated `POST /sync/stream` returns `401`. `GET /healthz` still returns the SPA HTML, and `POST /api/auth/token` returns `405`.
+- **`https://bemademo.refugesite.com`:** `HTTP/2 200`, still the Dec 5 SPA build. Smoke defaults in `tool/smoke_preprod.dart` target this host; `/healthz` is SPA HTML, `/api/auth/token` is `404`, `/sync/stream` is `405`.
+
+Honest completeness: repo `main` is demo-feature rich; live demo readiness is not 100% until the four gates pass. M1 (`#71`) and M2 (`#79`) stay open. `#5` M5 Maestro remains open.
 
 ---
 
-## 2. Deployment & Environment Boundary Status (What Is Still Not Deployed)
+## 2. Four verification gates (before resuming Phase 1 UI PRs)
 
-| Target / Environment | Status | Details & Blocker / Boundary |
+| # | Gate | Status | Details |
+| :---: | :--- | :--- | :--- |
+| 1 | `belong-dev.refugesite.com` cutover (`#90`) | **Awaiting Neil's go-ahead** | Host now answers `200` with this demo. `#90` is still open. Morning notes recorded Porkbun `302`; that is no longer the public response. Owner confirmation and API routing are still required. `[REQUIRES VPS SSH]` for any further Caddy/DNS work. |
+| 2 | Live HTTPS smoke (`tool/smoke_preprod.dart`) | **Not passed** | Tool is on `main` (`#156`). Current public checks do not meet `healthz=200` JSON, empty token `400`, and unauth stream `401` on the documented smoke host. Do not report this proof as passed. |
+| 3 | `#182` bottom-nav on Pixel 9a + Chrome | **Widget-tested; device re-check pending** | `#182` merged the safe-area, WCAG AA contrast, and badge-on-icon fix (`#177`, `#179`). Pixel 9a + Chrome verification of the merged build is still outstanding. `[REQUIRES LOCAL MAC]` |
+| 4 | This `status.md` refresh | **This PR** | Replaces the Dec 16 `1ceeec0` hub with `2c9c055` and the gates above. |
+
+Other live boundaries:
+
+| Target | Status | Details |
 | :--- | :--- | :--- |
-| **`belong-dev` host & live VPS (`refuge_ps_live`)** | **Not deployed** | Serverpod Compose + runbook are merged in repo (`serverpod/compose.yaml`, `docs/runbooks/serverpod-preprod.md`), but no VPS container deploy or Caddy edit has been run here (`[REQUIRES VPS SSH]`). |
-| **Live cross-device Mac E2E (`emulator-5558 <-> Chrome`)** | **`[REQUIRES LOCAL DOCKER]`** | Single-device offline/online Maestro flows (`emulator-5558`) and standalone Chrome flows passed (`#127`), and CI proved 2-client Postgres -> PowerSync -> Serverpod sync (`#125`), but live cross-device emulator-to-browser replication on one local machine requires local Docker + Firebase UID mapping (`#96`) + web WASM worker assets (`#126`). |
-| **Legacy prototype `server/` gateway** | **Active until `#30`** | Temporarily kept for dual-backend parity tests (`#122`), scheduled for deletion right after Wave 1 (`#30`). |
+| Manual QA `#195` | Open | Priority 1 re-check of `#181` / `#182` / spaces on belong-dev is unchecked. |
+| Cross-device emulator ↔ Chrome sync | `[REQUIRES LOCAL DOCKER]` | CI still proves 2-client Serverpod roundtrip. |
+| Patrol / Maestro Slices 2–5 device runs | `[REQUIRES LOCAL MAC]` | Suites are merged; this environment did not run them. |
+| Production `refuge-demo` VPS files | Untouched | No SSH, no `/opt/refuge-demo` Caddy or PowerSync config writes. |
 
 ---
 
 ## 3. Next 3 Mini-Milestones
 
-1. **Drain Wave 1 UI PRs (`#112` -> `#109` -> `#111` -> `#110`):** Rebase sequentially onto post-`#94` `main`, preserving `#3` PowerSync wiring and `#5` Maestro semantics hooks while resolving open CodeRabbit findings.
-2. **Retire legacy `server/` gateway (`#30`):** Delete `server/` prototype files and legacy gateway CI/contract legs so `serverpod/` is the sole backend, keeping `deploy/preprod/` intact.
-3. **Close verified backlog & deliver Belong v2 UI slices (`#118`, `#82`, `#83`, `#88`, `#103`, `#107`):** Expand white-label spaces, direct messages, courses, and parity coverage toward live demo readiness (`#71`, `#79`).
-
----
-
-## Appendix A — MCP Tooling & Dart/Flutter Verification Stack
-
-- **`github` MCP (48 tools):** `actions_get`, `actions_list`, `actions_run_trigger`, `add_comment_to_pending_review`, `add_issue_comment`, `add_reply_to_pull_request_comment`, `create_branch`, `create_or_update_file`, `create_pull_request`, `create_repository`, `delete_file`, `delete_repository`, `fork_repository`, `get_commit`, `get_file_contents`, `get_job_logs`, `get_label`, `get_latest_release`, `get_me`, `get_release_by_tag`, `get_tag`, `get_team_members`, `get_teams`, `issue_read`, `issue_write`, `list_branches`, `list_commits`, `list_issue_fields`, `list_issue_types`, `list_issues`, `list_pull_requests`, `list_releases`, `list_repository_collaborators`, `list_tags`, `merge_pull_request`, `pull_request_read`, `pull_request_review_write`, `push_files`, `search_code`, `search_commits`, `search_issues`, `search_pull_requests`, `search_repositories`, `sub_issue_write`, `ui_get`, `update_issue_comment`, `update_pull_request`, `update_pull_request_branch`.
-- **`dart` MCP (13 tools):** `analyze_files`, `dtd`, `flutter_driver_command`, `get_runtime_errors`, `hot_reload`, `hot_restart`, `lsp`, `pub`, `pub_dev_search`, `read_package_uris`, `rip_grep_packages`, `roots`, `widget_inspector`.
-- **`marionette` MCP (20 tools):** `call_custom_extension`, `connect`, `disconnect`, `double_tap`, `enter_text`, `get_interactive_elements`, `get_logs`, `hot_reload`, `hot_restart`, `list_custom_extensions`, `long_press`, `pinch_zoom`, `press_back_button`, `press_key`, `scroll_to`, `secondary_tap`, `set_device_config`, `swipe`, `take_screenshots`, `tap`.
-- **`maestro` MCP (10 tools; CLI fallback when unmounted):** `list_devices`, `inspect_screen`, `take_screenshot`, `run`, `cheat_sheet`, `open_maestro_viewer`, `list_cloud_devices`, `run_on_cloud`, `get_cloud_run_status`, `describe_cloud_run`.
-- **`patrol` MCP (6 tools):** `devices`, `native-tree`, `quit`, `run`, `screenshot`, `status`.
-
----
-
-## Appendix V — Live UI & Cross-Device Verifications
-
-- **Android `emulator-5558` (`sdk gphone64 arm64`, `Tue Dec 15, 2026 10:15–10:20 PM CT`, artifacts outside git):**
-  - `.maestro/parity/bottom_nav_parity.yaml`: **11/11 steps PASS** (before & after APK rebuild).
-  - `.maestro/offline_sync_roundtrip.yaml`: **PASS** (`Live · Synced` -> `Offline Queue` -> duplicate reflection + reply -> `PUT sanctuary_reflections` + `PUT sanctuary_comments` -> `Live · Synced` -> `Alex` sees note).
-  - `.maestro/offline_sync_network_cut.yaml`: **PASS** with OS radio cut (`adb shell svc wifi disable` + `svc data disable`), restored cleanly afterward.
-- **Google Chrome (`Tue Dec 15, 2026 10:30 PM CT`):**
-  - Loopback Flutter web build: **7/7 steps PASS** with zero console errors across all 4 bottom-nav tabs.
-- **Cross-Device Live Sync:** `[REQUIRES LOCAL DOCKER]` (not run locally because Docker/Postgres are absent on the Mac host; tracked under `#5`, `#96`, `#126`).
+1. **Finish the four gates:** Neil confirms `#90`, live `dart tool/smoke_preprod.dart` meets its three status checks, `#182` is re-verified on Pixel 9a + Chrome, and this `status.md` lands on `main`.
+2. **Run `#195` Priority 1 on belong-dev:** Sync inspector after `#181`, bottom nav after `#182`, and seeded Notes / Prayer / Study spaces with filter persistence (`#172`).
+3. **Resume remaining Belong follow-ups after the gates:** open a11y/test chores (`#171`, `#186`, `#187`, `#192`, `#194`) and leftover parity parents (`#99`, `#101`, `#103`, `#107`) without starting new Phase 1 UI until the gates are green.
