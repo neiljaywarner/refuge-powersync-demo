@@ -1,8 +1,20 @@
-# APPEND THIS FILE. Do not replace the live Caddyfile.
-# Do not paste these routes into the demo.refugesite.com site block.
+# Path B appends this file only when no bemademo.refugesite.com site block
+# exists. Do not replace the live Caddyfile. Do not paste these routes into
+# the demo.refugesite.com site block.
 # belong-qa.refugesite.com already has a site block. To use that hostname,
 # import refuge_ps_live_routes inside the existing block. Do not add a
 # second site block for that name.
+#
+# Path C (existing bemademo.refugesite.com SPA block): do not append this
+# file. Copy only the (refuge_ps_bemademo_isolation) snippet to the top of
+# the live Caddyfile, before every site block, and add
+# `import refuge_ps_bemademo_isolation` inside that existing site block.
+# That places the header directives on the SPA document without a second
+# site block and without changing the SPA handlers. See
+# deploy/preprod/RUNBOOK.md Path C.
+# Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy are HTTP
+# response headers, not HTML <meta> tags in web/index.html. Verify the
+# live SPA document with `curl -I https://bemademo.refugesite.com/`.
 
 (refuge_ps_live_routes) {
 	handle /sync* {
@@ -25,13 +37,21 @@
 	}
 }
 
-bemademo.refugesite.com {
-	encode zstd gzip
-	# Required HTTP response headers for PowerSync Web SQLite WASM (SharedArrayBuffer).
-	# These are server response headers, not HTML <meta> tags in web/index.html.
+# HTTP response headers for the Flutter SPA document (SharedArrayBuffer /
+# SQLite WASM). Import this inside the site block that serves that document.
+# Do not open a second bemademo.refugesite.com site block to add these lines.
+(refuge_ps_bemademo_isolation) {
 	header {
 		Cross-Origin-Opener-Policy "same-origin"
 		Cross-Origin-Embedder-Policy "require-corp"
 	}
+}
+
+# Path B only. When a bemademo site block already exists, do not use this
+# block. Keep an SPA handler (root, try_files, file_server) in whichever
+# block sends these headers, so GET / is the Flutter document.
+bemademo.refugesite.com {
+	encode zstd gzip
+	import refuge_ps_bemademo_isolation
 	import refuge_ps_live_routes
 }

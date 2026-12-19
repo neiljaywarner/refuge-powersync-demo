@@ -34,7 +34,7 @@ These notes record a read-only check on `refuge-vps` and the git tree on `main`.
 
 **Server checkout.** Phase 1 found **no** `/opt/refuge-powersync-demo` directory on the VPS. Create a separate clone there. Never `git pull` inside `/opt/refuge-demo`.
 
-**Caddy / `bemademo`.** The live `/opt/refuge-demo/infra/Caddyfile` already defines `bemademo.refugesite.com` (an SPA site block observed in Phase 1). Do **not** append `Caddyfile.snippet` when `bemademo.refugesite.com` is already present, because a duplicate site block fails validation. Use **Path A** (`belong-qa.refugesite.com` snippet import) or stop for explicit owner approval to replace or retire the existing `bemademo.refugesite.com` block before running **Path B**.
+**Caddy / `bemademo`.** The live `/opt/refuge-demo/infra/Caddyfile` already defines `bemademo.refugesite.com` (an SPA site block observed in Phase 1). Do **not** append `Caddyfile.snippet` when `bemademo.refugesite.com` is already present, because a duplicate site block fails validation. **Path A** imports routes into the existing `belong-qa.refugesite.com` block and does not add COOP or COEP on `bemademo`. **Path C** is the owner-approved step that adds those `header` directives inside the existing `bemademo.refugesite.com` SPA block. It does not create a second site block, and it does not replace or retire the existing block. **Path B** appends the snippet only when no `bemademo.refugesite.com` site block exists.
 
 **Demo baseline consistency.** Phase 1 observed `https://demo.refugesite.com/` returning `200` and `https://demo.refugesite.com/sync/stream` returning **`404`**, not `401`. Treat `404` on `/sync/stream` as an unchanged baseline check rather than a healthy unauthenticated PowerSync `401`. If `401` is required, repair demo `/sync/stream` routing before any Caddy edit and record that new pre-edit baseline first. After reload or rollback, checks must match the pre-edit values you recorded.
 
@@ -140,14 +140,38 @@ cp -a /opt/refuge-demo/infra/Caddyfile \
 
 - **Path B — `bemademo.refugesite.com` (append snippet ONLY when no `bemademo.refugesite.com` block exists):**
   1. Check `/opt/refuge-demo/infra/Caddyfile` first (`grep -n 'bemademo.refugesite.com' /opt/refuge-demo/infra/Caddyfile`).
-  2. **If a `bemademo.refugesite.com` site block already exists (observed in Phase 1), STOP.** Do not run the append below; get explicit owner approval to replace or retire the existing `bemademo.refugesite.com` block first.
-  3. Only when no `bemademo.refugesite.com` site block exists, append the snippet (in which `(refuge_ps_live_routes)` stands above the site block):
+  2. **If a `bemademo.refugesite.com` site block already exists (observed in Phase 1), do not append.** Follow **Path C** to add the COOP and COEP `header` directives inside that block. Replacing or retiring the block is a separate owner decision and is not required for these headers.
+  3. Only when no `bemademo.refugesite.com` site block exists, append the snippet (in which `(refuge_ps_live_routes)` and `(refuge_ps_bemademo_isolation)` stand above the site block). The appended site block imports the isolation snippet. Also keep an SPA handler (`root`, `try_files`, `file_server`) in that same block so `GET /` is the Flutter document, then run the `curl -I` check below:
 
 ```bash
 printf '\n' >> /opt/refuge-demo/infra/Caddyfile
 cat /opt/refuge-powersync-demo/deploy/preprod/Caddyfile.snippet \
   >> /opt/refuge-demo/infra/Caddyfile
 ```
+
+- **Path C — existing `bemademo.refugesite.com` SPA block (owner-approved COOP/COEP insert):**
+  Use this path when the grep in Path B already shows a `bemademo.refugesite.com` site block. This is the approved edit for `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` on that SPA. Leave the site block in place. Leave its SPA handlers in place. Path A does not do this step.
+
+  1. Insert **only** the `(refuge_ps_bemademo_isolation)` snippet at the top of `/opt/refuge-demo/infra/Caddyfile`, **before every site block**. Copy it from `deploy/preprod/Caddyfile.snippet`. Caddy evaluates `import` in file order, so the definition has to precede the site block that imports it:
+
+```
+(refuge_ps_bemademo_isolation) {
+	header {
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+	}
+}
+```
+
+  2. Inside the existing `bemademo.refugesite.com` site block, add this line as a direct child of the site block (the same level as `encode`, `root`, or `file_server`). Do not place it inside a `handle` that skips `/`, or the SPA document will not receive the headers:
+
+```
+	import refuge_ps_bemademo_isolation
+```
+
+  3. Leave every existing SPA handler unchanged (`root`, `try_files`, `file_server`, `encode`, and any other directive already in that block).
+  4. Do not append `deploy/preprod/Caddyfile.snippet`. Do not paste the `bemademo.refugesite.com { ... }` site block from that file. A second site block for that hostname fails validation.
+  5. Continue with validate and reload (steps 5 and 6). Then verify the SPA document with `curl -I`, separately from `web/index.html` (next section).
 
 5. Validate the on-disk file before reload. Mount the directory that holds any files the live Caddyfile imports. If this command fails, restore the backup (see Rollback) and do not reload:
 
@@ -191,7 +215,26 @@ curl -fsS https://bemademo.refugesite.com/healthz
 curl -sS -o /dev/null -w '%{http_code}\n' https://bemademo.refugesite.com/probes/liveness
 ```
 
-`/healthz` should succeed. `/probes/liveness` should be `200`. A request to `https://bemademo.refugesite.com/sync/stream` without a token should be rejected by PowerSync with `401` (not served by the demo stack).
+`/healthz` should succeed. `/probes/liveness` should be `200`. A request to `https://bemademo.refugesite.com/sync/stream` without a token should be rejected by PowerSync with `401` (not served by the demo stack). Those route checks do not prove the SPA document received COOP or COEP.
+
+## SPA document headers (Runbook 2 Phase 3, Step 2)
+
+`web/index.html` is the Flutter shell. Check it for application content only: the base href, the document title, and `flutter_bootstrap.js`. `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` are HTTP response headers configured on the web server (Caddy, Netlify, or `flutter run --web-header`). They are not HTML `<meta>` tags, and reading `web/index.html` does not show them.
+
+On `bemademo.refugesite.com`, Path C (or Path B, when that hostname had no site block yet) puts the `header` directive in the site block that serves the SPA. After reload, check the live SPA document on its own:
+
+```bash
+curl -I https://bemademo.refugesite.com/
+```
+
+The response must include both:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+A `200` from `https://bemademo.refugesite.com/` without both headers means the `header` directive is not on the SPA document. Fix the site block that serves `/` and reload before treating this step as done.
 
 If any demo check differs from the recorded baseline, roll Caddy back before debugging the new stack.
 

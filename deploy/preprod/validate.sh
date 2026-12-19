@@ -91,6 +91,16 @@ fi
 if grep -Eq 'belong-qa\.refugesite\.com[[:space:]]*\{' "$preprod/Caddyfile.snippet"; then
   fail "Caddy snippet must not open a second belong-qa site block"
 fi
+has "$preprod/Caddyfile.snippet" "(refuge_ps_bemademo_isolation)"
+has "$preprod/Caddyfile.snippet" 'Cross-Origin-Opener-Policy "same-origin"'
+has "$preprod/Caddyfile.snippet" 'Cross-Origin-Embedder-Policy "require-corp"'
+has "$preprod/Caddyfile.snippet" "import refuge_ps_bemademo_isolation"
+has "$preprod/RUNBOOK.md" "Path C"
+has "$preprod/RUNBOOK.md" "(refuge_ps_bemademo_isolation)"
+has "$preprod/RUNBOOK.md" "curl -I https://bemademo.refugesite.com/"
+has "$preprod/RUNBOOK.md" "web/index.html"
+has "$preprod/RUNBOOK.md" "Cross-Origin-Opener-Policy: same-origin"
+has "$preprod/RUNBOOK.md" "Cross-Origin-Embedder-Policy: require-corp"
 
 has "$preprod/.gitignore" ".env"
 has "$preprod/.env.example" "COMPOSE_PROJECT_NAME=refuge_ps_live"
