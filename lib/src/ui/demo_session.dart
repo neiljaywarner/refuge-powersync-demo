@@ -335,6 +335,10 @@ class DemoSession {
 /// [DateTime.now] in UTC so minute buckets never go stale across a session.
 final demoClockProvider = Provider<DateTime?>((ref) => null);
 
+/// When true, the session starts with the offline queue held closed and
+/// [DemoSessionNotifier] skips the startup [SanctuarySyncStore.connect] call.
+final demoStartsOfflineProvider = Provider<bool>((ref) => false);
+
 /// Artificial latency for async send tests.
 final feedAsyncDelayProvider = Provider<Duration>((ref) => Duration.zero);
 
@@ -354,16 +358,22 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     _disposed = false;
     ref.onDispose(() => _disposed = true);
     final store = ref.watch(sanctuarySyncStoreProvider);
-    if (store != null) _bindStore(store);
+    final startsOffline = ref.watch(demoStartsOfflineProvider);
+    if (store != null) _bindStore(store, connect: !startsOffline);
     if (store == null && ref.watch(applyTenantSeedProvider)) {
-      return ref.watch(bundledTenantPackProvider).seededSession();
+      return ref
+          .watch(bundledTenantPackProvider)
+          .seededSession()
+          .copyWith(offline: startsOffline);
     }
     return DemoSession.initial.copyWith(
+      offline: startsOffline,
+      liveSyncState: store != null && startsOffline ? .offline : null,
       deadLetters: store?.currentDeadLetters ?? const [],
     );
   }
 
-  void _bindStore(SanctuarySyncStore store) {
+  void _bindStore(SanctuarySyncStore store, {required bool connect}) {
     void recordError(Object error) {
       if (_disposed) return;
       state = state.copyWith(
@@ -373,7 +383,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
             op: 'STORE',
             table: 'sqlite',
             id: 'stream',
-            status: 500,
+            status: 0,
             message: '$error',
             recordedAt: _nowUtc(),
           ),
@@ -430,6 +440,29 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
         unawaited(sub.cancel());
       }
     });
+    if (connect) unawaited(_connectStore(store));
+  }
+
+  Future<void> _connectStore(SanctuarySyncStore store) async {
+    try {
+      await store.connect();
+    } on Object catch (error) {
+      if (_disposed) return;
+      state = state.copyWith(
+        liveSyncState: .offline,
+        deadLetters: [
+          ...state.deadLetters,
+          DeadLetterWrite(
+            op: 'CONNECT',
+            table: 'powersync',
+            id: 'connection',
+            status: 0,
+            message: '$error',
+            recordedAt: _nowUtc(),
+          ),
+        ],
+      );
+    }
   }
 
   DateTime _nowUtc() => ref.read(demoClockProvider) ?? DateTime.now().toUtc();
@@ -473,7 +506,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
             op: offline ? 'DISCONNECT' : 'CONNECT',
             table: 'powersync',
             id: 'connection',
-            status: 500,
+            status: 0,
             message: '$error',
             recordedAt: _nowUtc(),
           ),
@@ -848,7 +881,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
                 op: write.method,
                 table: table,
                 id: id,
-                status: 500,
+                status: 0,
                 message: '$error',
                 recordedAt: _nowUtc(),
               ),

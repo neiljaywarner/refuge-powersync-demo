@@ -56,7 +56,8 @@ final class DeadLetterWrite {
   /// Row id rejected by the server or local policy.
   final String id;
 
-  /// Conclusive HTTP status (`400`, `403`, `409`, `413`, `422`), or `400` locally.
+  /// Conclusive HTTP status (`400`, `403`, `409`, `413`, `422`), `400` for
+  /// local policy, or `0` for a local store/stream/connection failure.
   final int status;
 
   /// Human-readable reason shown in logs and the sync inspector.
@@ -65,8 +66,47 @@ final class DeadLetterWrite {
   /// UTC timestamp when the op was dead-lettered.
   final DateTime recordedAt;
 
+  /// True when [status] is not an HTTP response (local SQLite/stream/connect).
+  bool get isLocalError => status <= 0;
+
+  /// Truncated [message] safe to render in the Sync inspector.
+  String get inspectorMessage => sanitizeDeadLetterMessage(message);
+
   /// Concise line rendered in the demo Sync inspector.
-  String get line => 'Rejected ($status) $op $table ($id)';
+  String get line {
+    if (isLocalError) {
+      final detail = inspectorMessage;
+      final prefix = 'Local error $op $table ($id)';
+      return detail.isEmpty ? prefix : '$prefix: $detail';
+    }
+    return 'Rejected ($status) $op $table ($id)';
+  }
+}
+
+/// Maximum inspector characters kept from [DeadLetterWrite.message].
+const deadLetterInspectorMessageLimit = 120;
+
+/// Redacts credential-like tokens and truncates [raw] for inspector display.
+String sanitizeDeadLetterMessage(String raw) {
+  var text = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  text = text.replaceAll(
+    RegExp(r'Bearer\s+[A-Za-z0-9._\-+=/]+', caseSensitive: false),
+    'Bearer [redacted]',
+  );
+  text = text.replaceAll(
+    RegExp(r'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+'),
+    '[redacted-jwt]',
+  );
+  text = text.replaceAllMapped(
+    RegExp(
+      '["\']?(firebaseIdToken|idToken|access_token|refresh_token|authorization)'
+      '["\']?\\s*[:=]\\s*["\']?[^"\',\\s}]+["\']?',
+      caseSensitive: false,
+    ),
+    (match) => '${match[1]}=[redacted]',
+  );
+  if (text.length <= deadLetterInspectorMessageLimit) return text;
+  return '${text.substring(0, deadLetterInspectorMessageLimit)}…';
 }
 
 /// Failure exchanging a Firebase ID token at `POST /api/auth/token`.
