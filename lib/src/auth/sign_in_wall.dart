@@ -59,6 +59,12 @@ class SignInWall extends HookConsumerWidget {
         final session = await gateway.continueAsGuest();
         if (!context.mounted) return;
         onSessionChanged(session);
+      } on AuthException catch (e) {
+        if (!context.mounted) return;
+        errorMessage.value = errorCopy.messageForException(e);
+      } catch (_) {
+        if (!context.mounted) return;
+        errorMessage.value = errorCopy.messageFor(.unknown);
       } finally {
         if (context.mounted) {
           isSubmitting.value = false;

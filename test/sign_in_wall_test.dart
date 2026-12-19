@@ -123,6 +123,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('guest skip failure shows friendly copy and stays signed out', (
+      tester,
+    ) async {
+      AuthSession? latestSession;
+
+      await tester.pumpWidget(
+        _wall(
+          _FailingGuestAuthGateway(),
+          onSessionChanged: (session) => latestSession = session,
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('guest_skip_button')));
+      await tester.pumpAndSettle();
+
+      const copy = AuthErrorCopy.tenantDefault();
+      expect(find.text(copy.messageFor(.unknown)), findsOneWidget);
+      expect(latestSession, isNull);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(const Key('guest_skip_button')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
     testWidgets('guest skip after disposal does not report a session', (
       tester,
     ) async {
@@ -210,6 +237,38 @@ Future<void> _removeWall(WidgetTester tester) {
   return tester.pumpWidget(
     const MaterialApp(home: Scaffold(body: SizedBox.shrink())),
   );
+}
+
+class _FailingGuestAuthGateway implements AuthGateway {
+  @override
+  Future<AuthSession> signInWithEmail(String email, String password) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<AuthSession> continueAsGuest() async {
+    throw const AuthException(.unknown);
+  }
+
+  @override
+  Future<AuthSession> registerWithEmail(String email, String password) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> resendVerification() {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> sendPasswordReset(String email) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> signOut() {
+    throw UnimplementedError();
+  }
 }
 
 class _PendingAuthGateway implements AuthGateway {
