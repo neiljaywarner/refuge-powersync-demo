@@ -287,8 +287,14 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 Text('Sync inspector', style: theme.textTheme.titleSmall),
                 for (final entry in session.crud)
                   Text(entry.line, style: theme.textTheme.bodySmall),
-                for (final dead in session.deadLetters)
+                for (final dead in session.deadLetters) ...[
                   Text(dead.line, style: theme.textTheme.bodySmall),
+                  if (!dead.isLocalError && dead.inspectorMessage.isNotEmpty)
+                    Text(
+                      dead.inspectorMessage,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ],
               ],
             ),
           );

@@ -96,15 +96,19 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   }) : deadLetters = deadLetters ?? DeadLetterLog();
 
   /// Opens a persistent database file at [path] for [endpoints] and [config].
-  factory LivePowerSyncStore.open({
+  ///
+  /// Awaits [ps.PowerSyncDatabase.initialize] before returning so callers can
+  /// subscribe to SQLite `watch` streams without racing an unopened database.
+  static Future<LivePowerSyncStore> open({
     required String path,
     required RefugeEndpointConfig endpoints,
     required FeatureConfig config,
     required Future<String?> Function() getFirebaseIdToken,
     DeadLetterLog? deadLetters,
-  }) {
+  }) async {
     final log = deadLetters ?? DeadLetterLog();
     final db = ps.PowerSyncDatabase(schema: schemaFor(config), path: path);
+    await db.initialize();
     final connector = RefugePowerSyncConnector(
       gatewayBaseUrl: endpoints.gatewayBaseUrl,
       powerSyncUrl: endpoints.powerSyncUrl,

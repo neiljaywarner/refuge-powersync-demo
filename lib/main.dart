@@ -119,12 +119,12 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
   }
 }
 
-void main() {
+Future<void> main() async {
   enableWebSemanticsForAutomation();
   final endpoints = RefugeEndpointConfig.fromEnvironment();
   final store = endpoints == null
       ? null
-      : LivePowerSyncStore.open(
+      : await LivePowerSyncStore.open(
           path: 'refuge_powersync.db',
           endpoints: endpoints,
           config: const FeatureConfig(
