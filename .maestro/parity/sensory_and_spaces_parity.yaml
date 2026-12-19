@@ -1,0 +1,68 @@
+appId: com.example.refuge_powersync_demo
+# Black-box parity (Slice 2, V2 executable spec): sensory theme, Feed/Spaces
+# sub-nav, and reflection composer. Expected RED until V2 implements the V1
+# sage/clean picker, Spaces tab, and composer expand/collapse contract.
+# Source V1: .maestro/parity/sensory_and_spaces_parity.yaml
+name: "Sensory theme, Spaces directory, and reflection composer (parity)"
+tags:
+  - parity
+  - sensory
+  - spaces
+  - black-box
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+# V2 has no V1 saved-account login subflow; demoSignedIn defaults true.
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Vote & Feedback.*"
+    timeout: 45000
+- assertVisible:
+    id: "feed_tab"
+- assertVisible: ".*Vote & Feedback.*"
+
+- tapOn:
+    id: "sensory_theme_toggle_button"
+- tapOn:
+    id: "sensory_theme_sage"
+- extendedWaitUntil:
+    visible:
+      id: "active_sensory_theme_sage"
+    timeout: 10000
+
+- tapOn:
+    id: "sensory_theme_toggle_button"
+- tapOn:
+    id: "sensory_theme_clean"
+- extendedWaitUntil:
+    visible:
+      id: "active_sensory_theme_clean"
+    timeout: 10000
+
+- tapOn:
+    id: "spaces_tab"
+- extendedWaitUntil:
+    visible: ".*General Chat.*"
+    timeout: 15000
+- assertVisible: ".*Memes.*"
+
+- tapOn:
+    id: "feed_tab"
+- extendedWaitUntil:
+    visible: ".*Vote & Feedback.*"
+    timeout: 15000
+- assertVisible:
+    id: "reflection_composer"
+
+# Read-only: expand then collapse — do not publish.
+- tapOn:
+    id: "reflection_composer"
+- extendedWaitUntil:
+    visible: ".*Collapse.*"
+    timeout: 10000
+- tapOn: ".*Collapse.*"
+- extendedWaitUntil:
+    visible: ".*Expand.*"
+    timeout: 10000

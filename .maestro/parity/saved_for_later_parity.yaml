@@ -1,0 +1,123 @@
+appId: com.example.refuge_powersync_demo
+# Black-box parity (Slice 3, V2 executable spec: expected RED until V2 reaches parity): Saved for Later bookmark. Self-restoring.
+# Targets one reflection by its visible body, checks that card leaves Saved for Later,
+# and restores the bookmark if that reflection started saved.
+# Source V1: reflection_card.dart (tooltips "Save for Later (Private)" / "Remove from Saved",
+# snackbar "Saved to your private Saved for Later space." + "View Saved"), home_screen.dart.
+# Maestro text selectors are regex, so the tooltip parentheses are escaped.
+name: "parity: save a reflection for later, find it in Saved for Later, remove it"
+tags:
+  - parity
+  - bookmarks
+  - black-box
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+# V2 has no sign-in wall on main yet; when the V2 wall lands, add the V2 login subflow here.
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Vote & Feedback.*"
+    timeout: 45000
+- assertVisible:
+    id: "feed_tab"
+
+- evalScript: ${output.restoreSaved = false}
+
+# If every visible reflection is already saved, unsave the first one so the save
+# path can run, and remember to restore that bookmark at the end.
+- runFlow:
+    when:
+      visible: "Remove from Saved"
+      notVisible: "Save for Later \\(Private\\)"
+    commands:
+      - evalScript: ${output.restoreSaved = true}
+      - copyTextFrom:
+          above: "Remove from Saved"
+      - evalScript: ${output.reflectionSelector = maestro.copiedText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}
+      - tapOn:
+          text: "Remove from Saved"
+          index: 0
+      - extendedWaitUntil:
+          visible: "Save for Later \\(Private\\)"
+          timeout: 10000
+
+- scrollUntilVisible:
+    element: "Save for Later \\(Private\\)"
+    direction: DOWN
+    timeout: 20000
+- copyTextFrom:
+    above: "Save for Later \\(Private\\)"
+- evalScript: ${output.reflectionSelector = maestro.copiedText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}
+- tapOn:
+    text: "Save for Later \\(Private\\)"
+    below:
+      text: ${output.reflectionSelector}
+- extendedWaitUntil:
+    visible: ".*Saved to your private Saved for Later space.*"
+    timeout: 10000
+- tapOn: "View Saved"
+
+- extendedWaitUntil:
+    visible: ".*Saved from.*"
+    timeout: 15000
+- assertVisible: ${output.reflectionSelector}
+- assertNotVisible: ".*No saved reflections yet.*"
+- takeScreenshot: screenshots/parity_saved_for_later_with_bookmark
+
+# Remove the same reflection, not whichever saved card happens to be first.
+- scrollUntilVisible:
+    element:
+      text: "Remove from Saved"
+      below:
+        text: ${output.reflectionSelector}
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    text: "Remove from Saved"
+    below:
+      text: ${output.reflectionSelector}
+- waitForAnimationToEnd
+# Removing inside Saved for Later unmounts ReflectionCard before showSnackBar
+# (context.mounted == false), so assert that this reflection left the saved list.
+- extendedWaitUntil:
+    notVisible: ${output.reflectionSelector}
+    timeout: 10000
+- runFlow:
+    when:
+      visible: ".*No saved reflections yet.*"
+    commands:
+      - assertVisible: ".*No saved reflections yet.*"
+
+- tapOn:
+    id: "bottom_nav_tab_home"
+- tapOn:
+    id: "feed_tab"
+- extendedWaitUntil:
+    visible: ".*Vote & Feedback.*"
+    timeout: 15000
+- scrollUntilVisible:
+    element: ${output.reflectionSelector}
+    direction: DOWN
+    timeout: 20000
+- assertVisible:
+    text: "Save for Later \\(Private\\)"
+    below:
+      text: ${output.reflectionSelector}
+
+- runFlow:
+    when:
+      true: ${output.restoreSaved == true}
+    commands:
+      - tapOn:
+          text: "Save for Later \\(Private\\)"
+          below:
+            text: ${output.reflectionSelector}
+      - extendedWaitUntil:
+          visible: ".*Saved to your private Saved for Later space.*"
+          timeout: 10000
+      - assertVisible:
+          text: "Remove from Saved"
+          below:
+            text: ${output.reflectionSelector}

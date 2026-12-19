@@ -1,0 +1,91 @@
+appId: com.example.refuge_powersync_demo
+# Black-box parity (Slice 2, V2 executable spec): Search, calm notification
+# preferences, and member profile. Expected RED until V2 implements community
+# post search, Calm Notification Ethics, and the V1 profile Cancel control.
+# Source V1: .maestro/parity/search_and_notifications_parity.yaml
+name: "Search, calm notifications preferences, and profile (parity)"
+tags:
+  - parity
+  - search
+  - notifications
+  - black-box
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+# V2 has no V1 saved-account login subflow; demoSignedIn defaults true.
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Vote & Feedback.*"
+    timeout: 45000
+
+- tapOn:
+    id: "bottom_nav_tab_search"
+- extendedWaitUntil:
+    visible: ".*Search posts.*"
+    timeout: 15000
+- tapOn: ".*Search posts.*"
+- inputText: "prayer"
+- hideKeyboard
+# The query text lives in the search field, so a bare "prayer" match would
+# pass even with no results. Require the empty state, or "prayer" below the field.
+- extendedWaitUntil:
+    visible: ".*No matching community posts found.*"
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      notVisible: ".*No matching community posts found.*"
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: ".*prayer.*"
+            below:
+              text: ".*prayer.*"
+          timeout: 15000
+# V1 hintText is "Search posts, Memes, ...". Flutter removes that hint from the
+# tree once the field has text, so "Search posts" cannot refocus the field.
+# The query itself remains in the field, above any matching result.
+- tapOn:
+    text: "prayer"
+    index: 0
+- eraseText: 40
+- hideKeyboard
+
+- tapOn:
+    id: "bottom_nav_tab_notifications"
+- extendedWaitUntil:
+    visible:
+      id: "notification-preferences-button"
+    timeout: 15000
+- tapOn:
+    id: "notification-preferences-button"
+- extendedWaitUntil:
+    visible: ".*Calm Notification Ethics.*"
+    timeout: 10000
+- assertVisible: ".*Calm Notification Ethics.*"
+- assertVisible: ".*Save & Return.*"
+# Dismiss without toggling preferences or tapping Save.
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: "notification-preferences-button"
+    timeout: 10000
+
+- tapOn:
+    id: "bottom_nav_tab_home"
+- extendedWaitUntil:
+    visible: ".*Vote & Feedback.*"
+    timeout: 15000
+- tapOn:
+    id: "profile_avatar_button"
+- extendedWaitUntil:
+    visible: ".*Cancel.*"
+    timeout: 15000
+- assertVisible: ".*Cancel.*"
+- tapOn: ".*Cancel.*"
+- extendedWaitUntil:
+    visible:
+      id: "feed_tab"
+    timeout: 15000
