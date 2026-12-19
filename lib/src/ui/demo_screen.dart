@@ -15,12 +15,14 @@ import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
 import '../features/navigation/belong_bottom_nav.dart';
 import '../features/notifications/notifications_panel.dart';
+import '../moderation/moderation.dart';
 import '../sensory/large_text_home.dart';
 import '../sensory/sensory_preferences.dart';
 import '../sensory/sensory_settings_drawer.dart';
 import '../tenant/tenant_pack.dart';
 import 'demo_session.dart';
 import 'feed/feed_widgets.dart';
+import 'moderation/moderation_controls.dart';
 import 'refuge_theme.dart';
 
 /// refuge_ui demo home. Paint comes from the active theme.
@@ -38,6 +40,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
         ref.watch(demoSignedInProvider) ||
         (authSession.value?.isSignedIn ?? false);
     final session = ref.watch(demoSessionProvider);
+    final moderation = ref.watch(moderationProvider);
     final mode = ref.watch(sensoryModeProvider);
     final fontScale = ref.watch(fontScaleProvider);
     final theme = Theme.of(context);
@@ -94,6 +97,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (signedIn) const AccountPausedBanner(),
                 Wrap(
                   spacing: metrics.gap,
                   runSpacing: metrics.gap,
@@ -198,6 +202,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   'Writing as ${ref.watch(memberProfilesProvider).byId[session.personaId]?.displayName ?? session.persona.label}',
                   style: theme.textTheme.titleSmall,
                 ),
+                if (signedIn) ...[metrics.gapBox, const AccountSafetySection()],
                 if (config.courses) ...[metrics.gapBox, const CoursesPanel()],
                 if (signedIn && config.community) ...[
                   metrics.gapBox,
@@ -212,18 +217,35 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   metrics.gapBox,
                   const ToneFilterRow(),
                   metrics.gapBox,
-                  if (session.visibleReflections.isEmpty)
+                  if (session.visibleReflections
+                      .where(
+                        (note) => !moderation.hidesAuthor(
+                          viewerId: session.personaId,
+                          authorId: note.authorId,
+                        ),
+                      )
+                      .isEmpty)
                     const EmptyStateCard(
                       icon: Icons.notes_outlined,
                       title: 'No notes yet',
                       message: 'Send a note to see the double tap land once.',
                     )
                   else
-                    for (final note in session.visibleReflections) ...[
+                    for (final note in session.visibleReflections.where(
+                      (note) => !moderation.hidesAuthor(
+                        viewerId: session.personaId,
+                        authorId: note.authorId,
+                      ),
+                    )) ...[
                       ReflectionFeedCard(note: note),
                       if (config.showsComments)
                         for (final comment in session.comments.where(
-                          (c) => c.reflectionId == note.id,
+                          (c) =>
+                              c.reflectionId == note.id &&
+                              !moderation.hidesAuthor(
+                                viewerId: session.personaId,
+                                authorId: c.authorId,
+                              ),
                         ))
                           Padding(
                             padding: metrics.nestedPadding,

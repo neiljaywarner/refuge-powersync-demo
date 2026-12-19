@@ -13,6 +13,7 @@ import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../../data/gateway_write.dart';
+import '../../moderation/moderation.dart';
 import '../../ui/demo_session.dart';
 import '../../ui/refuge_theme.dart';
 import '../feature_config.dart';
@@ -234,10 +235,15 @@ class MemberProfilesState {
   final Object? saveError;
 
   /// Sorted rows visible to [viewerId] in the directory.
-  List<MemberProfileRow> directoryFor(String viewerId, {String? query}) {
+  List<MemberProfileRow> directoryFor(
+    String viewerId, {
+    String? query,
+    Set<String> hiddenIds = const {},
+  }) {
     final needle = query?.trim().toLowerCase() ?? '';
     return byId.values.where((row) {
       final isSelf = row.id == viewerId;
+      if (!isSelf && hiddenIds.contains(row.id)) return false;
       if (!isSelf && !row.listedInDirectory) return false;
       if (needle.isEmpty) return true;
       return row.displayName.toLowerCase().contains(needle);
@@ -401,9 +407,12 @@ class _MemberDirectoryPanelState extends ConsumerState<MemberDirectoryPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final metrics = RefugeMetrics.of(context);
+    final hidden = ref.watch(
+      moderationProvider.select((state) => state.pausedMemberIds),
+    );
     final rows = ref
         .watch(memberProfilesProvider)
-        .directoryFor(widget.viewerId, query: _query);
+        .directoryFor(widget.viewerId, query: _query, hiddenIds: hidden);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
