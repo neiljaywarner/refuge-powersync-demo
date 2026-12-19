@@ -105,8 +105,11 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
     }
 
     return Semantics(
+      identifier: 'member_profile_dialog',
+      namesRoute: true,
       container: true,
-      label: 'Edit member profile',
+      label: 'Member Profile',
+      explicitChildNodes: true,
       child: SingleChildScrollView(
         key: const Key('member_profile_sheet_scroll'),
         padding: const EdgeInsets.all(16),
@@ -125,31 +128,43 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
             const SizedBox(height: 12),
             Text('Your profile', style: theme.textTheme.titleLarge),
             const SizedBox(height: 12),
-            TextField(
-              key: const Key('member_profile_display_name'),
-              controller: _nameController,
-              enabled: !_saving,
-              textInputAction: .next,
-              decoration: InputDecoration(
-                labelText: 'Display name',
-                errorText: _nameError,
+            Semantics(
+              identifier: 'profile_display_name_field',
+              textField: true,
+              label: 'Display name',
+              hint: 'Display name shown on your reflections',
+              child: TextField(
+                key: const Key('member_profile_display_name'),
+                controller: _nameController,
+                enabled: !_saving,
+                textInputAction: .next,
+                decoration: InputDecoration(
+                  labelText: 'Display name',
+                  errorText: _nameError,
+                ),
+                onChanged: (_) {
+                  if (_nameError != null) {
+                    setState(() => _nameError = null);
+                  } else {
+                    setState(() {});
+                  }
+                },
               ),
-              onChanged: (_) {
-                if (_nameError != null) {
-                  setState(() => _nameError = null);
-                } else {
-                  setState(() {});
-                }
-              },
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: const Key('member_profile_bio'),
-              controller: _bioController,
-              enabled: !_saving,
-              minLines: 2,
-              maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Short bio'),
+            Semantics(
+              identifier: 'profile_bio_field',
+              textField: true,
+              label: 'Short bio',
+              hint: 'A quiet sentence about yourself',
+              child: TextField(
+                key: const Key('member_profile_bio'),
+                controller: _bioController,
+                enabled: !_saving,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: 'Short bio'),
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -179,16 +194,22 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
                   : (value) => setState(() => _listedInDirectory = value),
             ),
             const SizedBox(height: 12),
-            FilledButton(
-              key: const Key('member_profile_save'),
-              onPressed: _saving ? null : _save,
-              child: _saving
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Save profile'),
+            Semantics(
+              identifier: 'profile_save_button',
+              button: true,
+              label: 'Save Profile',
+              hint: 'Saves display name, bio, and fellowship details',
+              child: FilledButton(
+                key: const Key('member_profile_save'),
+                onPressed: _saving ? null : _save,
+                child: _saving
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Save profile'),
+              ),
             ),
           ],
         ),

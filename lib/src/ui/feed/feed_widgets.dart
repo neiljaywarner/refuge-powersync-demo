@@ -40,7 +40,7 @@ class AsyncSingleSendButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
+    final button = Semantics(
       identifier: semanticsIdentifier,
       button: true,
       label: inFlight ? 'Sending' : semanticLabel,
@@ -55,6 +55,14 @@ class AsyncSingleSendButton extends StatelessWidget {
               )
             : const Text('Send'),
       ),
+    );
+    if (semanticsIdentifier != 'feed_composer_send') return button;
+    return Semantics(
+      identifier: 'publish_reflection_button',
+      button: true,
+      label: 'Publish reflection',
+      hint: 'Shares this reflection with the feed',
+      child: button,
     );
   }
 }
@@ -104,19 +112,25 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(
-          identifier: 'feed_composer_field',
+          identifier: 'reflection_composer_input',
           textField: true,
-          label: 'Share a reflection',
-          child: TextField(
-            key: const Key('feed_composer_field'),
-            controller: _controller,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              hintText: 'Share a reflection…',
-              border: OutlineInputBorder(),
+          label: 'Share an unhurried thought',
+          hint: 'Write a reflection for the feed',
+          child: Semantics(
+            identifier: 'feed_composer_field',
+            textField: true,
+            label: 'Share a reflection',
+            child: TextField(
+              key: const Key('feed_composer_field'),
+              controller: _controller,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'Share a reflection…',
+                border: OutlineInputBorder(),
+              ),
+              minLines: 1,
+              maxLines: 4,
             ),
-            minLines: 1,
-            maxLines: 4,
           ),
         ),
         if (mentions.isNotEmpty)
@@ -260,11 +274,17 @@ class ReflectionFeedCard extends ConsumerWidget {
                   ),
                 if (isAuthor)
                   Semantics(
+                    identifier: 'delete_own_reflection_button',
                     button: true,
-                    label: 'Delete',
-                    child: TextButton(
-                      onPressed: () => notifier.deleteReflection(note.id),
-                      child: const Text('Delete'),
+                    label: 'Delete my reflection: ${note.body}',
+                    hint: 'Asks before removing this reflection from the feed',
+                    child: Tooltip(
+                      message: 'Delete my reflection: ${note.body}',
+                      child: TextButton(
+                        key: Key('delete_own_reflection_button_${note.id}'),
+                        onPressed: () => notifier.deleteReflection(note.id),
+                        child: const Text('Delete'),
+                      ),
                     ),
                   )
                 else ...[
