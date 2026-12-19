@@ -109,61 +109,74 @@ class SpacesDirectory extends HookConsumerWidget {
     final selectedId = ref.watch(selectedSpaceIdProvider);
     final notifier = ref.read(selectedSpaceIdProvider.notifier);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: metrics.gap,
-          runSpacing: metrics.gap,
-          children: [
-            Semantics(
-              identifier: 'spaces_filter_all',
-              button: true,
-              label: 'All spaces',
-              selected: selectedId == null,
-              child: FilterChip(
-                key: const Key('spaces_filter_all'),
-                label: Text('All spaces', style: theme.textTheme.labelLarge),
+    return Semantics(
+      identifier: 'spaces_tab',
+      button: true,
+      label: 'Spaces',
+      hint: 'Opens the Spaces directory',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: metrics.gap,
+            runSpacing: metrics.gap,
+            children: [
+              Semantics(
+                identifier: 'spaces_filter_all',
+                button: true,
+                label: 'All spaces',
                 selected: selectedId == null,
-                onSelected: (_) => notifier.clear(),
+                child: FilterChip(
+                  key: const Key('spaces_filter_all'),
+                  label: Text('All spaces', style: theme.textTheme.labelLarge),
+                  selected: selectedId == null,
+                  onSelected: (_) => notifier.clear(),
+                ),
               ),
-            ),
-          ],
-        ),
-        metrics.gapBox,
-        for (final space in spaces) ...[
-          Semantics(
-            identifier: 'spaces_directory_${space.id}',
-            button: true,
-            label: '${space.title}. ${space.description}',
-            selected: selectedId == space.id,
-            child: Card(
-              key: Key('spaces_directory_card_${space.id}'),
-              color: selectedId == space.id
-                  ? theme.colorScheme.primaryContainer
-                  : null,
-              child: InkWell(
-                onTap: () => notifier.toggle(space.id),
-                child: Padding(
-                  padding: metrics.pagePadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(space.title, style: theme.textTheme.titleSmall),
-                      metrics.gapBox,
-                      Text(
-                        space.description,
-                        style: theme.textTheme.bodyMedium,
+            ],
+          ),
+          metrics.gapBox,
+          for (final space in spaces) ...[
+            Semantics(
+              identifier: 'space_tile_${space.slug}',
+              button: true,
+              selected: selectedId == space.id,
+              label: space.title,
+              hint: 'Opens ${space.title}',
+              child: Semantics(
+                identifier: 'spaces_directory_${space.id}',
+                button: true,
+                label: '${space.title}. ${space.description}',
+                selected: selectedId == space.id,
+                child: Card(
+                  key: Key('spaces_directory_card_${space.id}'),
+                  color: selectedId == space.id
+                      ? theme.colorScheme.primaryContainer
+                      : null,
+                  child: InkWell(
+                    onTap: () => notifier.toggle(space.id),
+                    child: Padding(
+                      padding: metrics.pagePadding,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(space.title, style: theme.textTheme.titleSmall),
+                          metrics.gapBox,
+                          Text(
+                            space.description,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          metrics.gapBox,
+            metrics.gapBox,
+          ],
         ],
-      ],
+      ),
     );
   }
 }

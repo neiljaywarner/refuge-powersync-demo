@@ -107,6 +107,7 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
           identifier: 'feed_composer_field',
           textField: true,
           label: 'Share a reflection',
+          hint: 'Writes a reflection on this device',
           child: TextField(
             key: const Key('feed_composer_field'),
             controller: _controller,
