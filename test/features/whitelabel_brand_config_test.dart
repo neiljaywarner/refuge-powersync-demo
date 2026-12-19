@@ -13,7 +13,7 @@ void main() {
   group('''White-label brand config and tenant packs''', () {
     testWidgets('''Bema pack hides Belong sensory wording''', (tester) async {
       await theBemaTenantPackDemoIsRunning(tester);
-      await iDontSeeText(tester, 'Harbor Circle');
+      await iDontSeeText(tester, 'Welcome to Belong');
       await iDontSeeTextContaining(tester, 'fellowship');
       await iDontSeeTextContaining(tester, 'autism');
       await iDontSeeTextContaining(tester, 'sensory');
@@ -29,7 +29,7 @@ void main() {
       await theBelongTenantPackDemoIsRunning(tester);
       await iDontSeeText(tester, 'Weekly Study Gathering');
       await iDontSeeText(tester, 'Weekly Discussion');
-      await iSeeText(tester, 'Harbor Circle');
+      await iSeeText(tester, 'Welcome to Belong');
     });
   });
 }

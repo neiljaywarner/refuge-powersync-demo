@@ -56,9 +56,9 @@ Feature: Belong V2 daily journeys
     Then I see {'Syncing...'} text
     And I see {'Live synced reflection'} text
 
-  Scenario: Belong tenant pack keeps Harbor Circle copy
+  Scenario: Belong tenant pack keeps Belong copy
     Given the Belong tenant pack demo is running
-    Then I see {'Harbor Circle'} text
+    Then I see {'Welcome to Belong'} text
     And I don't see {'Weekly Study Gathering'} text
 
 Feature: Belong V2 merged member journeys

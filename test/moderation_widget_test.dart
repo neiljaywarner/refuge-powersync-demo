@@ -25,6 +25,22 @@ Future<void> tapOn(WidgetTester tester, Finder finder) async {
   await tester.pump();
 }
 
+Future<void> openAccountSettings(WidgetTester tester) async {
+  if (find.byKey(const Key('account_pause')).evaluate().isEmpty &&
+      find.byKey(const Key('account_delete')).evaluate().isEmpty) {
+    await tapOn(tester, find.byKey(const Key('account_settings')));
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> pauseAccountFromSettings(WidgetTester tester) async {
+  await openAccountSettings(tester);
+  await tapOn(tester, find.byKey(const Key('account_pause')));
+  await tester.pumpAndSettle();
+  await tapOn(tester, find.byKey(const Key('account_pause_confirm')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('blocked author notes disappear and return on unblock', (
     tester,
@@ -93,7 +109,7 @@ void main() {
     useTallSurface(tester);
     await tester.pumpWidget(buildFeedDemo());
     await feedSettle(tester);
-    await tapOn(tester, find.byKey(const Key('account_pause')));
+    await pauseAccountFromSettings(tester);
     expect(find.byKey(const Key('account_paused_banner')), findsOneWidget);
 
     await tapOn(tester, find.widgetWithText(TextButton, 'Alex'));
@@ -124,6 +140,7 @@ void main() {
       ),
     );
     await feedSettle(tester);
+    await openAccountSettings(tester);
     await tapOn(tester, find.byKey(const Key('account_delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('account_delete_confirm')));
@@ -148,7 +165,8 @@ void main() {
       useTallSurface(tester);
       await tester.pumpWidget(buildFeedDemo());
       await feedSettle(tester);
-      await tapOn(tester, find.byKey(const Key('account_pause')));
+      await pauseAccountFromSettings(tester);
+      await openAccountSettings(tester);
       await tapOn(tester, find.byKey(const Key('account_delete')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('account_delete_confirm')));

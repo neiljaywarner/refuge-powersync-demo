@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
+import '../tenant/tenant_pack.dart';
 import 'sensory_preferences.dart';
 
 /// Navigation drawer entries for sensory accessibility settings.
@@ -20,6 +21,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
     final scale = ref.watch(fontScaleProvider);
     final followSystem = ref.watch(followSystemTextScalerProvider);
     final soundscapeOn = ref.watch(soundscapeEnabledProvider);
+    final devChrome = ref.watch(devChromeEnabledProvider);
     final saveFailure = ref.watch(sensorySaveFailureProvider);
 
     return Semantics(
@@ -115,9 +117,9 @@ class SensorySettingsDrawer extends ConsumerWidget {
                     'Turns the calm soundscape preview on or off. This demo plays no audio.',
                 child: SwitchListTile(
                   title: const Text('Calm soundscapes (preview)'),
-                  subtitle: const Text(
-                    'Contract only — no audio in the MIT demo.',
-                  ),
+                  subtitle: devChrome
+                      ? const Text('Contract only — no audio in the MIT demo.')
+                      : null,
                   value: soundscapeOn,
                   onChanged: (value) =>
                       ref.read(soundscapeEnabledProvider.notifier).state =

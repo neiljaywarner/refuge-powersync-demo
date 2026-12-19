@@ -54,6 +54,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
         : SensoryMode.contrast;
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
     final tab = ref.watch(belongTabProvider);
+    final devChrome = ref.watch(devChromeEnabledProvider);
     final selectedSpaceId = ref.watch(selectedSpaceIdProvider);
     final feedReflections = [
       for (final note in filterReflectionsBySpace(
@@ -86,25 +87,26 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       icon: Icon(Icons.person_outline),
                     ),
                   ),
-          if (fontScale != FontScale.largest)
+          if (devChrome && fontScale != FontScale.largest)
             Padding(
               padding: metrics.chipPadding,
               child: const Center(child: BuildFlavorChip()),
             ),
-          Padding(
-            padding: metrics.chipPadding,
-            child: Center(
-              child: Semantics(
-                identifier: 'sync_status_chip',
-                child: LiveSyncStatusChip(
-                  state: session.effectiveSyncState,
-                  pendingCount: session.effectivePendingCount,
-                  onTap: () =>
-                      sessionNotifier.setOffline(value: !session.offline),
+          if (devChrome)
+            Padding(
+              padding: metrics.chipPadding,
+              child: Center(
+                child: Semantics(
+                  identifier: 'sync_status_chip',
+                  child: LiveSyncStatusChip(
+                    state: session.effectiveSyncState,
+                    pendingCount: session.effectivePendingCount,
+                    onTap: () =>
+                        sessionNotifier.setOffline(value: !session.offline),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
       drawer: const SensorySettingsDrawer(),
@@ -127,18 +129,19 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   spacing: metrics.gap,
                   runSpacing: metrics.gap,
                   children: [
-                    for (final person in demoPeople)
-                      Semantics(
-                        identifier: 'persona_${person.id}',
-                        child: TextButton(
-                          onPressed: () =>
-                              sessionNotifier.selectPersona(person.id),
-                          child: Text(
-                            person.label,
-                            style: theme.textTheme.labelLarge,
+                    if (devChrome)
+                      for (final person in demoPeople)
+                        Semantics(
+                          identifier: 'persona_${person.id}',
+                          child: TextButton(
+                            onPressed: () =>
+                                sessionNotifier.selectPersona(person.id),
+                            child: Text(
+                              person.label,
+                              style: theme.textTheme.labelLarge,
+                            ),
                           ),
                         ),
-                      ),
                     Semantics(
                       identifier: RefugeSemantics.sensoryThemeToggleButton,
                       button: true,
@@ -250,10 +253,12 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     signedIn) ...[
                   metrics.gapBox,
                   if (session.messages.isEmpty)
-                    const EmptyStateCard(
+                    EmptyStateCard(
                       icon: Icons.mail_outline_rounded,
                       title: 'No messages yet',
-                      message: 'This demo keeps direct messages on the device.',
+                      message: devChrome
+                          ? 'This demo keeps direct messages on the device.'
+                          : 'Messages with neighbors appear here.',
                     ),
                   if (session.messages.isNotEmpty)
                     for (final message in session.messages)
@@ -288,7 +293,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   metrics.gapBox,
                   SanctuarySpaceHeader(
                     title: bundled.copy['spaceHeaderTitle'] ?? 'Notes',
-                    subtitle: bundled.copy['spaceHeaderSubtitle'] ?? '',
+                    subtitle: _publicSubtitle(
+                      bundled.copy['spaceHeaderSubtitle'] ?? '',
+                      devChrome: devChrome,
+                    ),
                   ),
                   metrics.gapBox,
                   Semantics(
@@ -331,18 +339,19 @@ class RefugeDemoScreen extends HookConsumerWidget {
                           ),
                       metrics.gapBox,
                     ],
-                  Semantics(
-                    identifier: RefugeSemantics.reflectionComposer,
-                    button: true,
-                    label: 'Reflection composer',
-                    child: TextButton(
-                      onPressed: sessionNotifier.repeatReflection,
-                      child: Text(
-                        'Send the same note twice',
-                        style: theme.textTheme.labelLarge,
+                  if (devChrome)
+                    Semantics(
+                      identifier: RefugeSemantics.reflectionComposer,
+                      button: true,
+                      label: 'Reflection composer',
+                      child: TextButton(
+                        onPressed: sessionNotifier.repeatReflection,
+                        child: Text(
+                          'Send the same note twice',
+                          style: theme.textTheme.labelLarge,
+                        ),
                       ),
                     ),
-                  ),
                   if (config.showsComments)
                     Semantics(
                       identifier: 'add_reply_button',
@@ -355,17 +364,30 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       ),
                     ),
                 ],
-                metrics.gapBox,
-                Text('Sync inspector', style: theme.textTheme.titleSmall),
-                for (final entry in session.crud)
-                  Text(entry.line, style: theme.textTheme.bodySmall),
-                for (final dead in session.deadLetters) ...[
-                  Text(dead.line, style: theme.textTheme.bodySmall),
-                  if (!dead.isLocalError && dead.inspectorMessage.isNotEmpty)
-                    Text(
-                      dead.inspectorMessage,
-                      style: theme.textTheme.bodySmall,
+                if (devChrome) ...[
+                  metrics.gapBox,
+                  Semantics(
+                    identifier: 'sync_inspector_button',
+                    button: true,
+                    label: 'Sync inspector',
+                    child: TextButton(
+                      onPressed: () => _showSyncInspector(context, session),
+                      child: Text(
+                        'Sync inspector',
+                        style: theme.textTheme.titleSmall,
+                      ),
                     ),
+                  ),
+                  for (final entry in session.crud)
+                    Text(entry.line, style: theme.textTheme.bodySmall),
+                  for (final dead in session.deadLetters) ...[
+                    Text(dead.line, style: theme.textTheme.bodySmall),
+                    if (!dead.isLocalError && dead.inspectorMessage.isNotEmpty)
+                      Text(
+                        dead.inspectorMessage,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                  ],
                 ],
               ],
             ),
@@ -378,6 +400,39 @@ class RefugeDemoScreen extends HookConsumerWidget {
       bottomNavigationBar: const BelongBottomNav(),
     );
   }
+}
+
+String _publicSubtitle(String subtitle, {required bool devChrome}) {
+  if (devChrome || !isDevDisclaimer(subtitle)) return subtitle;
+  return '';
+}
+
+void _showSyncInspector(BuildContext context, DemoSession session) {
+  showModalBottomSheet<void>(
+    context: context,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      final metrics = RefugeMetrics.of(sheetContext);
+      return SafeArea(
+        child: ListView(
+          padding: metrics.pagePadding,
+          children: [
+            Text('Sync inspector', style: theme.textTheme.titleMedium),
+            metrics.gapBox,
+            if (session.crud.isEmpty && session.deadLetters.isEmpty)
+              Text('Nothing queued.', style: theme.textTheme.bodyMedium),
+            for (final entry in session.crud)
+              Text(entry.line, style: theme.textTheme.bodySmall),
+            for (final dead in session.deadLetters) ...[
+              Text(dead.line, style: theme.textTheme.bodySmall),
+              if (!dead.isLocalError && dead.inspectorMessage.isNotEmpty)
+                Text(dead.inspectorMessage, style: theme.textTheme.bodySmall),
+            ],
+          ],
+        ),
+      );
+    },
+  );
 }
 
 class _AboutBelongButton extends StatelessWidget {

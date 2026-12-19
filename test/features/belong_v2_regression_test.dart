@@ -103,11 +103,9 @@ void main() {
       await iSeeText(tester, 'Syncing...');
       await iSeeText(tester, 'Live synced reflection');
     });
-    testWidgets('''Belong tenant pack keeps Harbor Circle copy''', (
-      tester,
-    ) async {
+    testWidgets('''Belong tenant pack keeps Belong copy''', (tester) async {
       await theBelongTenantPackDemoIsRunning(tester);
-      await iSeeText(tester, 'Harbor Circle');
+      await iSeeText(tester, 'Welcome to Belong');
       await iDontSeeText(tester, 'Weekly Study Gathering');
     });
   });

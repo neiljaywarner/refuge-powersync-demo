@@ -41,10 +41,56 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Harbor Circle'), findsOneWidget);
+    expect(find.text('Belong'), findsOneWidget);
+    expect(find.text('Welcome to Belong'), findsOneWidget);
+    expect(find.text('Harbor Circle'), findsNothing);
     expect(find.text('Reflections'), findsOneWidget);
     expect(find.byType(LiveSyncStatusChip), findsOneWidget);
     expect(find.byType(SanctuarySpaceHeader), findsOneWidget);
+  });
+
+  test('web metadata uses Belong branding and a cream splash', () {
+    final index = File('web/index.html').readAsStringSync();
+    final manifest = File('web/manifest.json').readAsStringSync();
+    expect(index, contains('<title>Belong on the Spectrum</title>'));
+    expect(index, contains('apple-mobile-web-app-title" content="Belong"'));
+    expect(index, contains('theme-color" content="#F2EEE2"'));
+    expect(index, contains('background: #F2EEE2'));
+    expect(index, isNot(contains('Text &amp; Context Study Group')));
+    expect(manifest, contains('"short_name": "Belong"'));
+    expect(manifest, contains('"#F2EEE2"'));
+  });
+
+  testWidgets('stakeholder demo hides reviewer chrome by default', (
+    tester,
+  ) async {
+    debugDevChromeForTests = false;
+    addTearDown(() => debugDevChromeForTests = true);
+    final pack = _readBelongPack();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bundledTenantPackProvider.overrideWith(
+            () => _PinnedBundledTenantPack(pack),
+          ),
+          demoSignedInProvider.overrideWithValue(true),
+        ],
+        child: const RefugePowerSyncDemoApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('belong · dev'), findsNothing);
+    expect(find.byType(LiveSyncStatusChip), findsNothing);
+    expect(find.text('Sync inspector'), findsNothing);
+    expect(find.text('Send the same note twice'), findsNothing);
+    expect(find.bySemanticsIdentifier('persona_maya'), findsNothing);
+    expect(find.text('Pause account'), findsNothing);
+    expect(find.text('Delete my account'), findsNothing);
+    expect(find.text('Account settings'), findsOneWidget);
+    expect(
+      find.text('Notes stay on this device until the gateway accepts them.'),
+      findsNothing,
+    );
   });
 
   test(
