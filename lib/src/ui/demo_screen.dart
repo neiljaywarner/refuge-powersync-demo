@@ -17,6 +17,7 @@ import '../features/notifications/notifications_panel.dart';
 import '../sensory/large_text_home.dart';
 import '../sensory/sensory_preferences.dart';
 import '../sensory/sensory_settings_drawer.dart';
+import '../spaces/spaces_directory.dart';
 import '../tenant/tenant_pack.dart';
 import 'demo_session.dart';
 import 'feed/feed_widgets.dart';
@@ -46,6 +47,11 @@ class RefugeDemoScreen extends HookConsumerWidget {
         : SensoryMode.contrast;
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
     final tab = ref.watch(belongTabProvider);
+    final selectedSpaceId = ref.watch(selectedSpaceIdProvider);
+    final feedReflections = filterReflectionsBySpace(
+      reflections: session.visibleReflections,
+      selectedSpaceId: selectedSpaceId,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -213,20 +219,22 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     subtitle: bundled.copy['spaceHeaderSubtitle'] ?? '',
                   ),
                   metrics.gapBox,
+                  const SpacesDirectory(),
+                  metrics.gapBox,
                   const FeedComposer(),
                   metrics.gapBox,
                   const FeedSortRow(),
                   metrics.gapBox,
                   const ToneFilterRow(),
                   metrics.gapBox,
-                  if (session.visibleReflections.isEmpty)
+                  if (feedReflections.isEmpty)
                     const EmptyStateCard(
                       icon: Icons.notes_outlined,
                       title: 'No notes yet',
                       message: 'Send a note to see the double tap land once.',
                     )
                   else
-                    for (final note in session.visibleReflections) ...[
+                    for (final note in feedReflections) ...[
                       ReflectionFeedCard(note: note),
                       if (config.showsComments)
                         for (final comment in session.comments.where(
