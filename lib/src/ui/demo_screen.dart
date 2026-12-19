@@ -72,20 +72,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
         title: Text(tenant.displayName, style: theme.textTheme.titleLarge),
         actions: [
           if (fontScale != FontScale.largest)
-            Semantics(
-              identifier: 'about_belong_info_button',
-              button: true,
-              label: 'About Belong',
-              child: IconButton(
-                tooltip: 'About Belong',
-                onPressed: () => showAboutTenantDialog(
-                  context,
-                  tenantName: tenant.displayName,
-                  buildStamp: '0.1.0',
-                ),
-                icon: const Icon(Icons.info_outline),
-              ),
-            ),
+            _AboutBelongButton(tenantName: tenant.displayName, iconOnly: true),
           if (config.community && fontScale != FontScale.largest)
             signedIn
                 ? MemberProfileButton(memberId: session.personaId)
@@ -129,6 +116,13 @@ class RefugeDemoScreen extends HookConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (signedIn) const AccountPausedBanner(),
+                if (fontScale == FontScale.largest) ...[
+                  _AboutBelongButton(
+                    tenantName: tenant.displayName,
+                    iconOnly: false,
+                  ),
+                  metrics.gapBox,
+                ],
                 Wrap(
                   spacing: metrics.gap,
                   runSpacing: metrics.gap,
@@ -164,26 +158,6 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   bundled.copy['welcomeBody'] ?? '',
                   style: theme.textTheme.bodyMedium,
                 ),
-                if (fontScale == FontScale.largest)
-                  Semantics(
-                    identifier: 'about_belong_info_button',
-                    button: true,
-                    label: 'About Belong',
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: () => showAboutTenantDialog(
-                          context,
-                          tenantName: tenant.displayName,
-                          buildStamp: '0.1.0',
-                        ),
-                        child: Text(
-                          'About Belong',
-                          style: theme.textTheme.labelLarge,
-                        ),
-                      ),
-                    ),
-                  ),
                 metrics.gapBox,
                 const WeeklyStudyCard(),
                 metrics.gapBox,
@@ -213,37 +187,48 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       button: true,
                       label: 'Vote & Feedback',
                       child: TextButton(
-                        onPressed: () => showModalBottomSheet<void>(
-                          context: context,
-                          isScrollControlled: true,
-                          builder: (sheetContext) {
-                            final keyboard = MediaQuery.viewInsetsOf(
-                              sheetContext,
-                            ).bottom;
-                            final sheetHeight =
-                                (MediaQuery.sizeOf(sheetContext).height *
-                                    0.85) -
-                                keyboard;
-                            return Padding(
-                              padding: MediaQuery.viewInsetsOf(sheetContext),
-                              child: SizedBox(
-                                height: sheetHeight,
-                                child: ProviderScope(
-                                  overrides: [
-                                    voteFeedbackSessionProvider
-                                        .overrideWithValue(
-                                          VoteFeedbackSession(
-                                            tenantId: tenant.slug,
-                                            voterId: session.personaId,
-                                          ),
-                                        ),
-                                  ],
-                                  child: const VoteFeedbackSheet(),
+                        onPressed: () {
+                          final voteSession = VoteFeedbackSession(
+                            tenantId: tenant.slug,
+                            voterId: session.personaId,
+                          );
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            builder: (sheetContext) {
+                              final keyboardInset = MediaQuery.viewInsetsOf(
+                                sheetContext,
+                              ).bottom;
+                              final screenHeight = MediaQuery.sizeOf(
+                                sheetContext,
+                              ).height;
+                              final closedHeight = screenHeight * 0.85;
+                              final sheetHeight = keyboardInset > 0
+                                  ? (screenHeight - keyboardInset).clamp(
+                                      0.0,
+                                      closedHeight,
+                                    )
+                                  : closedHeight;
+                              return ProviderScope(
+                                overrides: [
+                                  voteFeedbackSessionProvider.overrideWithValue(
+                                    voteSession,
+                                  ),
+                                  voteFeedbackProvider.overrideWith(
+                                    VoteFeedbackController.new,
+                                  ),
+                                ],
+                                child: Padding(
+                                  padding: .only(bottom: keyboardInset),
+                                  child: SizedBox(
+                                    height: sheetHeight,
+                                    child: const VoteFeedbackSheet(),
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                        ),
+                              );
+                            },
+                          );
+                        },
                         child: Text(
                           'Vote & Feedback',
                           style: theme.textTheme.labelLarge,
@@ -384,6 +369,40 @@ class RefugeDemoScreen extends HookConsumerWidget {
         },
       ),
       bottomNavigationBar: const BelongBottomNav(),
+    );
+  }
+}
+
+class _AboutBelongButton extends StatelessWidget {
+  const _AboutBelongButton({required this.tenantName, required this.iconOnly});
+
+  final String tenantName;
+  final bool iconOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    void openAbout() => showAboutTenantDialog(
+      context,
+      tenantName: tenantName,
+      buildStamp: '0.1.0',
+    );
+    return Semantics(
+      identifier: 'about_belong_info_button',
+      button: true,
+      label: 'About Belong',
+      child: iconOnly
+          ? IconButton(
+              tooltip: 'About Belong',
+              onPressed: openAbout,
+              icon: const Icon(Icons.info_outline),
+            )
+          : TextButton(
+              onPressed: openAbout,
+              child: Text(
+                'About Belong',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
     );
   }
 }

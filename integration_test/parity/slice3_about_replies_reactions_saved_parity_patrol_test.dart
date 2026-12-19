@@ -1,3 +1,6 @@
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
 
@@ -85,14 +88,50 @@ void main() {
     final save = find.byTooltip('Save for Later (Private)');
     final remove = find.byTooltip('Remove from Saved');
 
-    // If the first visible reflection is already saved, unsave it first so the
-    // save path below is exercised; the test then restores the original state.
-    if (save.evaluate().isEmpty && remove.evaluate().isNotEmpty) {
-      await $(remove.first).tap();
+    // Prefer an unsaved reflection. If every visible card is already saved,
+    // unsave one first so the save path still runs, then restore it at the end.
+    final Finder targetAction;
+    final bool initiallySaved;
+    if (save.evaluate().isNotEmpty) {
+      await $(save).scrollTo();
+      targetAction = save.first;
+      initiallySaved = false;
+    } else {
+      expect(remove, findsWidgets);
+      await $(remove).scrollTo();
+      targetAction = remove.first;
+      initiallySaved = true;
+    }
+
+    final targetCard = find.ancestor(
+      of: targetAction,
+      matching: find.byType(Card),
+    );
+    final bodyFinder = find.descendant(
+      of: targetCard,
+      matching: find.byType(Text),
+    );
+    expect(bodyFinder, findsWidgets);
+    final bodyWidget = $.tester.widget<Text>(bodyFinder.first);
+    final reflectionBody =
+        bodyWidget.data ?? bodyWidget.textSpan?.toPlainText() ?? '';
+    expect(reflectionBody, isNotEmpty);
+
+    Finder cardForBody() => find.ancestor(
+      of: find.text(reflectionBody),
+      matching: find.byType(Card),
+    );
+
+    Finder actionOnCard(String tooltip) =>
+        find.descendant(of: cardForBody(), matching: find.byTooltip(tooltip));
+
+    if (initiallySaved) {
+      await $(actionOnCard('Remove from Saved')).tap();
       await $.pumpAndSettle();
     }
-    await $(save).scrollTo();
-    await $(save.first).tap();
+
+    await $(actionOnCard('Save for Later (Private)')).scrollTo();
+    await $(actionOnCard('Save for Later (Private)')).tap();
     await $.pumpAndSettle();
     expect(
       find.textContaining('Saved to your private Saved for Later space.'),
@@ -101,22 +140,32 @@ void main() {
 
     await $(find.text('View Saved')).tap();
     await $.pumpAndSettle();
+    expect(find.text(reflectionBody), findsWidgets);
     expect(find.textContaining('Saved from'), findsWidgets);
     expect(find.textContaining('No saved reflections yet'), findsNothing);
 
-    // Restore: remove the bookmark this test added.
-    // Note: removing inside Saved for Later unmounts the ReflectionCard
-    // immediately before its SnackBar can fire (context.mounted == false),
-    // so assert the card actually disappears (count drops or empty state).
-    await $(remove).scrollTo();
-    final beforeRemoveCount = remove.evaluate().length;
-    await $(remove.first).tap();
+    // Removing inside Saved for Later unmounts the ReflectionCard immediately
+    // before its SnackBar can fire (context.mounted == false), so assert this
+    // reflection's body leaves the saved list.
+    await $(actionOnCard('Remove from Saved')).scrollTo();
+    await $(actionOnCard('Remove from Saved')).tap();
     await $.pumpAndSettle();
     expect(
-      remove.evaluate().length < beforeRemoveCount ||
-          find.textContaining('No saved reflections yet').evaluate().isNotEmpty,
-      isTrue,
-      reason: 'Expected bookmark removal to remove the saved card',
+      find.text(reflectionBody),
+      findsNothing,
+      reason: 'Expected the targeted reflection to leave Saved for Later',
     );
+
+    await $(find.bySemanticsIdentifier('bottom_nav_tab_home')).tap();
+    await $(find.bySemanticsIdentifier('feed_tab')).tap();
+    await $.pumpAndSettle();
+    await $(find.text(reflectionBody)).scrollTo();
+    expect(actionOnCard('Save for Later (Private)'), findsOneWidget);
+
+    if (initiallySaved) {
+      await $(actionOnCard('Save for Later (Private)')).tap();
+      await $.pumpAndSettle();
+      expect(actionOnCard('Remove from Saved'), findsOneWidget);
+    }
   });
 }

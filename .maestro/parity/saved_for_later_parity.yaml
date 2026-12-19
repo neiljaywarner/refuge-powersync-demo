@@ -1,7 +1,7 @@
 appId: com.example.refuge_powersync_demo
 # Black-box parity (Slice 3, V2 executable spec: expected RED until V2 reaches parity): Saved for Later bookmark. Self-restoring.
-# If the first visible reflection is already saved, it is unsaved first, then saved,
-# checked in Saved for Later, and removed again so the account ends as it started.
+# Targets one reflection by its visible body, checks that card leaves Saved for Later,
+# and restores the bookmark if that reflection started saved.
 # Source V1: reflection_card.dart (tooltips "Save for Later (Private)" / "Remove from Saved",
 # snackbar "Saved to your private Saved for Later space." + "View Saved"), home_screen.dart.
 name: "parity: save a reflection for later, find it in Saved for Later, remove it"
@@ -22,13 +22,22 @@ tags:
 - assertVisible:
     id: "feed_tab"
 
-# Make sure an unsaved reflection is visible.
+- evalScript: ${output.restoreSaved = false}
+
+# If every visible reflection is already saved, unsave the first one so the save
+# path can run, and remember to restore that bookmark at the end.
 - runFlow:
     when:
       visible: "Remove from Saved"
       notVisible: "Save for Later (Private)"
     commands:
-      - tapOn: "Remove from Saved"
+      - evalScript: ${output.restoreSaved = true}
+      - copyTextFrom:
+          above: "Remove from Saved"
+      - evalScript: ${output.reflectionText = maestro.copiedText}
+      - tapOn:
+          text: "Remove from Saved"
+          index: 0
       - extendedWaitUntil:
           visible: "Save for Later (Private)"
           timeout: 10000
@@ -37,7 +46,13 @@ tags:
     element: "Save for Later (Private)"
     direction: DOWN
     timeout: 20000
-- tapOn: "Save for Later (Private)"
+- copyTextFrom:
+    above: "Save for Later (Private)"
+- evalScript: ${output.reflectionText = maestro.copiedText}
+- tapOn:
+    text: "Save for Later (Private)"
+    below:
+      text: ${output.reflectionText}
 - extendedWaitUntil:
     visible: ".*Saved to your private Saved for Later space.*"
     timeout: 10000
@@ -46,21 +61,33 @@ tags:
 - extendedWaitUntil:
     visible: ".*Saved from.*"
     timeout: 15000
+- assertVisible: ${output.reflectionText}
 - assertNotVisible: ".*No saved reflections yet.*"
 - takeScreenshot: screenshots/parity_saved_for_later_with_bookmark
 
-# Restore: remove the bookmark we just added.
+# Remove the same reflection, not whichever saved card happens to be first.
 - scrollUntilVisible:
-    element: "Remove from Saved"
+    element:
+      text: "Remove from Saved"
+      below:
+        text: ${output.reflectionText}
     direction: DOWN
     timeout: 15000
-- tapOn: "Remove from Saved"
+- tapOn:
+    text: "Remove from Saved"
+    below:
+      text: ${output.reflectionText}
 - waitForAnimationToEnd
 # Removing inside Saved for Later unmounts ReflectionCard before showSnackBar
-# (context.mounted == false), so assert empty state, remaining saved card, or snackbar.
+# (context.mounted == false), so assert that this reflection left the saved list.
 - extendedWaitUntil:
-    visible: ".*No saved reflections yet.*|.*Saved from.*|.*Removed from Saved for Later.*"
+    notVisible: ${output.reflectionText}
     timeout: 10000
+- runFlow:
+    when:
+      visible: ".*No saved reflections yet.*"
+    commands:
+      - assertVisible: ".*No saved reflections yet.*"
 
 - tapOn:
     id: "bottom_nav_tab_home"
@@ -69,3 +96,27 @@ tags:
 - extendedWaitUntil:
     visible: ".*Vote & Feedback.*"
     timeout: 15000
+- scrollUntilVisible:
+    element: ${output.reflectionText}
+    direction: DOWN
+    timeout: 20000
+- assertVisible:
+    text: "Save for Later (Private)"
+    below:
+      text: ${output.reflectionText}
+
+- runFlow:
+    when:
+      true: ${output.restoreSaved == true}
+    commands:
+      - tapOn:
+          text: "Save for Later (Private)"
+          below:
+            text: ${output.reflectionText}
+      - extendedWaitUntil:
+          visible: ".*Saved to your private Saved for Later space.*"
+          timeout: 10000
+      - assertVisible:
+          text: "Remove from Saved"
+          below:
+            text: ${output.reflectionText}

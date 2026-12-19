@@ -27,9 +27,24 @@ tags:
     timeout: 15000
 - tapOn: ".*Search posts.*"
 - inputText: "prayer"
+- hideKeyboard
+# The query text lives in the search field, so a bare "prayer" match would
+# pass even with no results. Require the empty state, or "prayer" below the field.
 - extendedWaitUntil:
-    visible: ".*(prayer|No matching community posts found).*"
-    timeout: 15000
+    visible: ".*No matching community posts found.*"
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      notVisible: ".*No matching community posts found.*"
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: ".*prayer.*"
+            below:
+              text: ".*prayer.*"
+          timeout: 15000
+- tapOn: ".*Search posts.*"
 - eraseText: 40
 - hideKeyboard
 
