@@ -13,12 +13,18 @@ class LargeTextHomeLayout extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    key: layoutKey,
-    builder: (context, constraints) => SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: constraints.maxHeight),
-        child: child,
+  Widget build(BuildContext context) => Semantics(
+    identifier: 'large_text_home_layout',
+    container: true,
+    label: 'Large text home',
+    hint: 'Scrolls the home screen at the largest font size',
+    child: LayoutBuilder(
+      key: layoutKey,
+      builder: (context, constraints) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: child,
+        ),
       ),
     ),
   );

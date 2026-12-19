@@ -131,6 +131,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       identifier: RefugeSemantics.sensoryThemeToggleButton,
                       button: true,
                       label: 'Sensory theme',
+                      hint: 'Switches to the next sensory theme',
                       child: TextButton(
                         onPressed: () => persistSensoryMode(context, next),
                         child: Text(
@@ -353,43 +354,73 @@ class _SignInWallCard extends HookConsumerWidget {
       }
     }
 
-    return Card(
-      child: Padding(
-        padding: metrics.pagePadding,
-        child: Column(
-          crossAxisAlignment: .stretch,
-          children: [
-            Text('Sign in required', style: theme.textTheme.titleMedium),
-            metrics.gapBox,
-            TextField(
-              key: const Key('sign_in_email_field'),
-              controller: emailController,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email'),
-            ),
-            metrics.gapBox,
-            TextField(
-              key: const Key('sign_in_password_field'),
-              controller: passwordController,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password'),
-            ),
-            if (errorMessage.value != null) ...[
+    return Semantics(
+      identifier: 'sign_in_wall',
+      container: true,
+      label: 'Sign in required',
+      explicitChildNodes: true,
+      child: Card(
+        child: Padding(
+          padding: metrics.pagePadding,
+          child: Column(
+            crossAxisAlignment: .stretch,
+            children: [
+              Text('Sign in required', style: theme.textTheme.titleMedium),
               metrics.gapBox,
-              Text(
-                errorMessage.value!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
+              Semantics(
+                identifier: 'sign_in_email_field',
+                textField: true,
+                label: 'Email',
+                hint: 'Enter the email address for this community account',
+                child: TextField(
+                  key: const Key('sign_in_email_field'),
+                  controller: emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Email'),
+                ),
+              ),
+              metrics.gapBox,
+              Semantics(
+                identifier: 'sign_in_password_field',
+                textField: true,
+                label: 'Password',
+                hint: 'Enter the password for this community account',
+                child: TextField(
+                  key: const Key('sign_in_password_field'),
+                  controller: passwordController,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Password'),
+                ),
+              ),
+              if (errorMessage.value != null) ...[
+                metrics.gapBox,
+                Semantics(
+                  identifier: 'sign_in_error_message',
+                  liveRegion: true,
+                  label: errorMessage.value,
+                  child: Text(
+                    errorMessage.value!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+              ],
+              metrics.gapBox,
+              Semantics(
+                identifier: 'sign_in_submit_button',
+                button: true,
+                enabled: !busy.value,
+                label: busy.value ? 'Signing in' : 'Sign in',
+                hint: 'Signs in with the email and password above',
+                child: FilledButton(
+                  key: const Key('sign_in_submit_button'),
+                  onPressed: busy.value ? null : submit,
+                  child: Text(busy.value ? 'Signing in...' : 'Sign in'),
                 ),
               ),
             ],
-            metrics.gapBox,
-            FilledButton(
-              key: const Key('sign_in_submit_button'),
-              onPressed: busy.value ? null : submit,
-              child: Text(busy.value ? 'Signing in...' : 'Sign in'),
-            ),
-          ],
+          ),
         ),
       ),
     );
