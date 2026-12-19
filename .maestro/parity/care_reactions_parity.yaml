@@ -1,0 +1,43 @@
+appId: com.example.refuge_powersync_demo
+# Black-box parity (Slice 3, V2 executable spec: expected RED until V2 reaches parity): care reaction chips and Care Affirmations (who reacted).
+# Read-only: LONG-press Praying. A plain tap would add/remove a reaction.
+# Source V1: reflection_card.dart (chips "<count> Praying" / "<count> Support"),
+# reaction_details_sheet.dart (title "Care Affirmations", close tooltip "Close").
+name: "parity: care reactions, long-press Praying to see who reacted"
+tags:
+  - parity
+  - reactions
+  - black-box
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+# V2 has no sign-in wall on main yet; when the V2 wall lands, add the V2 login subflow here.
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Vote & Feedback.*"
+    timeout: 45000
+- assertVisible:
+    id: "feed_tab"
+
+- scrollUntilVisible:
+    element: ".*\\d+ Praying.*"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 80
+- assertVisible: ".*\\d+ Support.*"
+
+- longPressOn: ".*\\d+ Praying.*"
+- extendedWaitUntil:
+    visible: ".*Care Affirmations.*"
+    timeout: 15000
+- assertVisible: ".*Praying.*"
+- takeScreenshot: screenshots/parity_care_affirmations_sheet
+
+- tapOn: "Close"
+- extendedWaitUntil:
+    notVisible: "^Care Affirmations$"
+    timeout: 10000
+- assertVisible:
+    id: "feed_tab"

@@ -10,6 +10,8 @@ import '../auth/auth_error.dart';
 import '../auth/auth_session.dart';
 import '../auth/firebase_persona_mapping.dart';
 import '../courses/courses_panel.dart';
+import '../feedback/about_tenant_dialog.dart';
+import '../feedback/vote_feedback_sheet.dart';
 import '../features/feature_config.dart';
 import '../features/member/member_profiles.dart';
 import '../features/module_rail.dart';
@@ -68,6 +70,21 @@ class RefugeDemoScreen extends HookConsumerWidget {
       appBar: AppBar(
         title: Text(tenant.displayName, style: theme.textTheme.titleLarge),
         actions: [
+          if (fontScale != FontScale.largest)
+            Semantics(
+              identifier: 'about_belong_info_button',
+              button: true,
+              label: 'About Belong',
+              child: IconButton(
+                tooltip: 'About Belong',
+                onPressed: () => showAboutTenantDialog(
+                  context,
+                  tenantName: tenant.displayName,
+                  buildStamp: '0.1.0',
+                ),
+                icon: const Icon(Icons.info_outline),
+              ),
+            ),
           if (config.community && fontScale != FontScale.largest)
             signedIn
                 ? MemberProfileButton(memberId: session.personaId)
@@ -160,7 +177,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     },
                   )
                 else ...[
-                  if (tab == BelongTab.home)
+                  if (tab == BelongTab.home) ...[
                     Semantics(
                       identifier: RefugeSemantics.feedTab,
                       header: true,
@@ -170,6 +187,27 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         style: theme.textTheme.titleLarge,
                       ),
                     ),
+                    Semantics(
+                      identifier: 'vote_feedback_button',
+                      button: true,
+                      label: 'Vote & Feedback',
+                      child: TextButton(
+                        onPressed: () => showModalBottomSheet<void>(
+                          context: context,
+                          isScrollControlled: true,
+                          builder: (sheetContext) => SizedBox(
+                            height:
+                                MediaQuery.sizeOf(sheetContext).height * 0.85,
+                            child: const VoteFeedbackSheet(),
+                          ),
+                        ),
+                        child: Text(
+                          'Vote & Feedback',
+                          style: theme.textTheme.labelLarge,
+                        ),
+                      ),
+                    ),
+                  ],
                   const ModuleRail(),
                 ],
                 metrics.gapBox,
@@ -224,7 +262,12 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     subtitle: bundled.copy['spaceHeaderSubtitle'] ?? '',
                   ),
                   metrics.gapBox,
-                  const SpacesDirectory(),
+                  Semantics(
+                    identifier: 'spaces_tab',
+                    button: true,
+                    label: 'Spaces',
+                    child: const SpacesDirectory(),
+                  ),
                   metrics.gapBox,
                   const FeedComposer(),
                   metrics.gapBox,
