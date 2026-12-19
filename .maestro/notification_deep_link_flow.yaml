@@ -1,0 +1,19 @@
+appId: com.example.refuge_powersync_demo
+# Issue #98: Notification deep-link navigation to Messages tab
+name: Notification deep link flow
+tags:
+  - notifications
+  - deep-link
+  - issue-98
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: belong_bottom_nav
+    timeout: 60000
+- tapOn: "Notifications"
+- assertVisible: ".*Direct message from Jordan.*"
+- tapOn: "Direct message from Jordan"
+- assertVisible: ".*Send a message.*"
+- takeScreenshot: notification_deep_link_flow_end

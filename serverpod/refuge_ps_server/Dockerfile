@@ -20,7 +20,6 @@ RUN dart pub get
 # Compile the server executable.
 WORKDIR /app/refuge_ps_server
 RUN dart build cli --target bin/main.dart --output build
-RUN mv build/bundle/bin/main build/bundle/bin/server
 
 # Add a fallback for the copy of possibly missing directories.
 RUN mkdir -p config web migrations
@@ -55,4 +54,4 @@ EXPOSE 8081
 EXPOSE 8082
 
 # Define the entrypoint command
-ENTRYPOINT ./bin/server --mode=$runmode --server-id=$serverid --logging=$logging --role=$role
+ENTRYPOINT ./bin/main --mode=$runmode --server-id=$serverid --logging=$logging --role=$role

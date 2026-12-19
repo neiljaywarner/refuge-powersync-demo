@@ -5,6 +5,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_testing/refuge_testing.dart';
 
 import '../feature_config.dart';
+import '../notifications/notifications_model.dart';
+import '../notifications/notifications_provider.dart';
 
 /// Belong's primary tabs. Messages is omitted when direct messages are off.
 enum BelongTab {
@@ -39,7 +41,12 @@ List<BelongTab> belongTabsFor(FeatureConfig config) => [
 final belongTabProvider = StateProvider<BelongTab>((ref) => BelongTab.home);
 
 /// Unread notifications kept on this device. Zero draws no badge.
-final unreadNotificationCountProvider = StateProvider<int>((ref) => 0);
+final unreadNotificationCountProvider = Provider<int>(
+  (ref) => unreadNoticeCount(
+    ref.watch(notificationsProvider),
+    tenantId: ref.watch(bundledTenantPackProvider).slug,
+  ),
+);
 
 /// Four-tab bar matching production Belong. Paint follows the theme.
 ///
