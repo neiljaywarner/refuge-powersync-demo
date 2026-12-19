@@ -23,6 +23,8 @@ class AsyncSingleSendButton extends StatelessWidget {
     required this.inFlight,
     required this.onPressed,
     this.semanticLabel = 'Send',
+    this.semanticHint,
+    this.semanticsIdentifier,
   });
 
   /// True while the outbox write is still running.
@@ -34,11 +36,22 @@ class AsyncSingleSendButton extends StatelessWidget {
   /// Accessibility label.
   final String semanticLabel;
 
+  /// Optional accessibility hint.
+  final String? semanticHint;
+
+  /// Optional black-box `Semantics.identifier` for Maestro and BDD.
+  final String? semanticsIdentifier;
+
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      identifier: semanticsIdentifier,
       button: true,
+      enabled: !inFlight && onPressed != null,
       label: inFlight ? 'Sending' : semanticLabel,
+      hint: semanticHint,
+      excludeSemantics: true,
+      onTap: inFlight ? null : onPressed,
       child: FilledButton(
         key: const Key('feed_composer_send'),
         onPressed: inFlight ? null : onPressed,
@@ -98,16 +111,20 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: const Key('feed_composer_field'),
-          controller: _controller,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            hintText: 'Share a reflection…',
-            border: OutlineInputBorder(),
+        Semantics(
+          identifier: 'reflection_composer_input',
+          hint: 'Write a reflection for the feed',
+          child: TextField(
+            key: const Key('feed_composer_field'),
+            controller: _controller,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: 'Share a reflection…',
+              border: OutlineInputBorder(),
+            ),
+            minLines: 1,
+            maxLines: 4,
           ),
-          minLines: 1,
-          maxLines: 4,
         ),
         if (mentions.isNotEmpty)
           Padding(
@@ -120,7 +137,13 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerRight,
-          child: AsyncSingleSendButton(inFlight: inFlight, onPressed: _send),
+          child: AsyncSingleSendButton(
+            inFlight: inFlight,
+            onPressed: _send,
+            semanticLabel: 'Publish reflection',
+            semanticHint: 'Shares this reflection with the feed',
+            semanticsIdentifier: 'publish_reflection_button',
+          ),
         ),
       ],
     );
@@ -216,25 +239,48 @@ class ReflectionFeedCard extends ConsumerWidget {
             Wrap(
               spacing: 8,
               children: [
-                TextButton(
-                  key: Key('care_reaction_${note.id}'),
-                  onPressed: () => notifier.toggleCare(note.id),
-                  child: Text('Care ($careCount)'),
+                Semantics(
+                  identifier: 'care_reaction_${note.id}',
+                  button: true,
+                  label: 'Care ($careCount)',
+                  child: TextButton(
+                    key: Key('care_reaction_${note.id}'),
+                    onPressed: () => notifier.toggleCare(note.id),
+                    child: Text('Care ($careCount)'),
+                  ),
                 ),
-                TextButton(
-                  onPressed: () => notifier.toggleSaved(note.id),
-                  child: Text(saved ? 'Saved' : 'Save'),
+                Semantics(
+                  button: true,
+                  label: saved ? 'Saved' : 'Save',
+                  child: TextButton(
+                    onPressed: () => notifier.toggleSaved(note.id),
+                    child: Text(saved ? 'Saved' : 'Save'),
+                  ),
                 ),
                 if (commentsEnabled)
-                  TextButton(
-                    onPressed: () =>
-                        openReflectionThread(context, ref, note.id),
-                    child: const Text('Thread'),
+                  Semantics(
+                    button: true,
+                    label: 'Thread',
+                    child: TextButton(
+                      onPressed: () =>
+                          openReflectionThread(context, ref, note.id),
+                      child: const Text('Thread'),
+                    ),
                   ),
                 if (isAuthor)
-                  TextButton(
-                    onPressed: () => notifier.deleteReflection(note.id),
-                    child: const Text('Delete'),
+                  Semantics(
+                    identifier: 'delete_own_reflection_button',
+                    button: true,
+                    label: 'Delete my reflection: ${note.body}',
+                    hint: 'Removes this reflection from the feed',
+                    child: Tooltip(
+                      message: 'Delete my reflection: ${note.body}',
+                      child: TextButton(
+                        key: Key('delete_own_reflection_button_${note.id}'),
+                        onPressed: () => notifier.deleteReflection(note.id),
+                        child: const Text('Delete'),
+                      ),
+                    ),
                   )
                 else ...[
                   TextButton(
@@ -350,6 +396,7 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
                 Text('Thread', style: Theme.of(context).textTheme.titleMedium),
                 IconButton(
                   key: const Key('thread_sheet_close'),
+                  tooltip: 'Close thread',
                   onPressed: () {
                     ref.read(demoSessionProvider.notifier).closeThread();
                     Navigator.of(context).pop();
@@ -387,10 +434,15 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
               ),
             ),
             metrics.gapBox,
-            TextField(
-              key: const Key('thread_composer_field'),
-              controller: _controller,
-              decoration: const InputDecoration(hintText: 'Reply…'),
+            Semantics(
+              identifier: 'thread_composer_field',
+              textField: true,
+              label: 'Reply',
+              child: TextField(
+                key: const Key('thread_composer_field'),
+                controller: _controller,
+                decoration: const InputDecoration(hintText: 'Reply…'),
+              ),
             ),
             Align(
               alignment: Alignment.centerRight,
@@ -399,6 +451,7 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
                 inFlight: inFlight,
                 onPressed: _send,
                 semanticLabel: 'Send reply',
+                semanticsIdentifier: 'thread_composer_send',
               ),
             ),
           ],

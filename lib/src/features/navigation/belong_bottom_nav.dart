@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -48,6 +50,39 @@ final unreadNotificationCountProvider = Provider<int>(
   ),
 );
 
+/// WCAG contrast ratio between two opaque colors.
+@visibleForTesting
+double belongNavContrastRatio(Color foreground, Color background) {
+  final first = foreground.computeLuminance();
+  final second = background.computeLuminance();
+  final lighter = math.max(first, second);
+  final darker = math.min(first, second);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/// Label and icon ink that stays at WCAG AA against the bar surface.
+@visibleForTesting
+Color belongNavInk(ThemeData theme, {required bool selected}) {
+  final background = theme.scaffoldBackgroundColor;
+  final onSurface = theme.colorScheme.onSurface;
+  final preferred = selected ? theme.colorScheme.primary : onSurface;
+  final ink = belongNavContrastRatio(preferred, background) >= 4.5
+      ? preferred
+      : onSurface;
+  if (!selected) return ink;
+  final stronger = Color.lerp(ink, onSurface, 0.22)!;
+  return belongNavContrastRatio(stronger, background) >= 4.5 ? stronger : ink;
+}
+
+IconData _iconFor(BelongTab tab, {required bool selected}) => switch (tab) {
+  BelongTab.home => selected ? Icons.home : Icons.home_outlined,
+  BelongTab.notifications =>
+    selected ? Icons.notifications : Icons.notifications_outlined,
+  BelongTab.messages =>
+    selected ? Icons.chat_bubble : Icons.chat_bubble_outline,
+  BelongTab.search => selected ? Icons.search : Icons.search_outlined,
+};
+
 /// Four-tab bar matching production Belong. Paint follows the theme.
 ///
 /// The selected tab is stored here. Notifications shows a local empty state.
@@ -69,26 +104,33 @@ class BelongBottomNav extends ConsumerWidget {
       child: Material(
         key: const Key('belong_bottom_nav'),
         color: theme.scaffoldBackgroundColor,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: theme.colorScheme.primary)),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 64),
-            child: Row(
-              children: [
-                for (final tab in tabs)
-                  Expanded(
-                    child: _NavTab(
-                      tab: tab,
-                      selected: tab == current,
-                      unread: tab == BelongTab.notifications ? unread : 0,
-                      onTap: () {
-                        ref.read(belongTabProvider.notifier).state = tab;
-                      },
-                    ),
-                  ),
-              ],
+        child: SafeArea(
+          top: false,
+          maintainBottomViewPadding: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: theme.colorScheme.primary)),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    for (final tab in tabs)
+                      Expanded(
+                        child: _NavTab(
+                          tab: tab,
+                          selected: tab == current,
+                          unread: tab == BelongTab.notifications ? unread : 0,
+                          onTap: () {
+                            ref.read(belongTabProvider.notifier).state = tab;
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -113,15 +155,26 @@ class _NavTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = selected
-        ? theme.colorScheme.primary
-        : theme.textTheme.bodyMedium?.color;
+    final color = belongNavInk(theme, selected: selected);
     final semanticsId = switch (tab) {
       BelongTab.home => RefugeSemantics.bottomNavTabHome,
       BelongTab.notifications => RefugeSemantics.bottomNavTabNotifications,
       BelongTab.messages => RefugeSemantics.bottomNavTabMessages,
       BelongTab.search => RefugeSemantics.bottomNavTabSearch,
     };
+    final icon = Icon(
+      _iconFor(tab, selected: selected),
+      key: Key('bottom_nav_icon_${tab.name}'),
+      color: color,
+      size: 24,
+    );
+    final glyph = unread > 0
+        ? Badge.count(
+            key: const Key('bottom_nav_notifications_badge'),
+            count: unread,
+            child: icon,
+          )
+        : icon;
     final label = Text(
       tab.label,
       key: Key('bottom_nav_label_${tab.name}'),
@@ -144,15 +197,17 @@ class _NavTab extends StatelessWidget {
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
-          child: Center(
-            heightFactor: 1,
-            child: unread > 0
-                ? Badge.count(
-                    key: const Key('bottom_nav_notifications_badge'),
-                    count: unread,
-                    child: label,
-                  )
-                : label,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            child: Column(
+              mainAxisSize: .min,
+              mainAxisAlignment: .center,
+              children: [
+                glyph,
+                const SizedBox(height: 2),
+                FittedBox(fit: .scaleDown, child: label),
+              ],
+            ),
           ),
         ),
       ),

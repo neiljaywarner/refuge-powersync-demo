@@ -87,10 +87,17 @@ class AccountSafetySection extends ConsumerWidget {
                 child: const Text('Pause account'),
               ),
             if (standing != AccountStanding.deletionRequested)
-              TextButton(
-                key: const Key('account_delete'),
-                onPressed: () => showAccountDeletionDialog(context, ref),
-                child: const Text('Delete my account'),
+              Semantics(
+                identifier: 'delete_my_account_button',
+                button: true,
+                label: 'Delete account',
+                hint:
+                    'Opens account deletion. You can cancel before anything is deleted.',
+                child: TextButton(
+                  key: const Key('account_delete'),
+                  onPressed: () => showAccountDeletionDialog(context, ref),
+                  child: const Text('Delete my account'),
+                ),
               ),
           ],
         ),
@@ -128,18 +135,29 @@ Future<void> showAccountDeletionDialog(
   WidgetRef ref,
 ) => showDialog<void>(
   context: context,
-  builder: (context) => AlertDialog(
-    title: const Text('Delete your account?'),
-    content: const Text(
-      'This asks us to delete your account. Your notes stay until a later step finishes the deletion. You can still use the demo after you confirm.',
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Keep my account'),
+  builder: (context) => Semantics(
+    identifier: 'delete_my_account_dialog',
+    namesRoute: true,
+    label: 'Delete your account?',
+    child: AlertDialog(
+      title: const Text('Delete your account?'),
+      content: const Text(
+        'This asks us to delete your account. Your notes stay until a later step finishes the deletion. You can still use the demo after you confirm.',
       ),
-      const _DeletionConfirmButton(),
-    ],
+      actions: [
+        Semantics(
+          identifier: 'delete_my_account_cancel_button',
+          button: true,
+          label: 'Keep my account',
+          hint: 'Closes account deletion without requesting it',
+          child: TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Keep my account'),
+          ),
+        ),
+        const _DeletionConfirmButton(),
+      ],
+    ),
   ),
 );
 

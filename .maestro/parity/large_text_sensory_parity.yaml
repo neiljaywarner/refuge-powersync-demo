@@ -1,0 +1,140 @@
+appId: com.example.refuge_powersync_demo
+# Black-box large text / font scale and sensory comfort. Restores Standard and Sage.
+# V2 has no V1 saved-account login subflow; demoSignedIn defaults true.
+# Standard keeps the operating-system text scale, so a 1.5 system size can leave
+# the large-font layout in place. Open About from whichever home chrome is showing.
+# Expected RED until V2 implements the V1 About sensory chips and large-font chrome.
+name: "Large text and sensory comfort (parity)"
+tags:
+  - parity
+  - accessibility
+  - sensory
+  - black-box
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "feed_tab"
+    timeout: 60000
+
+# Restore Standard if a previous interrupted run left large text on.
+- runFlow:
+    when:
+      visible:
+        id: "large_font_open_drawer_button"
+    commands:
+      - tapOn:
+          id: "large_font_open_drawer_button"
+      - tapOn:
+          id: "banner_learn_more_button"
+      - scrollUntilVisible:
+          element:
+            id: "sensory_font_scale_standard"
+          direction: DOWN
+          timeout: 15000
+      - tapOn:
+          id: "sensory_font_scale_standard"
+      - extendedWaitUntil:
+          visible:
+            id: "feed_tab"
+          timeout: 15000
+
+- runFlow:
+    when:
+      visible:
+        id: "about_belong_info_button"
+    commands:
+      - tapOn:
+          id: "about_belong_info_button"
+- runFlow:
+    when:
+      notVisible:
+        id: "about_belong_dialog"
+      visible:
+        id: "large_font_open_drawer_button"
+    commands:
+      - tapOn:
+          id: "large_font_open_drawer_button"
+      - tapOn:
+          id: "banner_learn_more_button"
+- extendedWaitUntil:
+    visible:
+      id: "about_belong_dialog"
+    timeout: 15000
+- assertVisible:
+    id: "about_high_contrast_switch"
+- scrollUntilVisible:
+    element:
+      id: "sensory_font_scale_clarity"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "sensory_font_scale_clarity"
+
+# Max Clarity is 150 percent, which switches home into the large-text layout.
+- extendedWaitUntil:
+    visible:
+      id: "large_font_open_drawer_button"
+    timeout: 15000
+- assertVisible:
+    id: "large_font_share_thought_button"
+- assertVisible:
+    id: "bottom_nav_tab_home"
+- assertVisible:
+    id: "home_high_contrast_toggle_button"
+
+- tapOn:
+    id: "home_high_contrast_toggle_button"
+- tapOn:
+    id: "home_high_contrast_toggle_button"
+- assertVisible:
+    id: "large_font_share_thought_button"
+- assertVisible:
+    id: "bottom_nav_tab_home"
+
+# Restore Standard so the next run starts from the default in-app scale.
+- tapOn:
+    id: "large_font_open_drawer_button"
+- tapOn:
+    id: "banner_learn_more_button"
+- extendedWaitUntil:
+    visible:
+      id: "about_belong_dialog"
+    timeout: 15000
+- tapOn:
+    id: "about_sensory_theme_sage"
+- tapOn:
+    id: "large_font_open_drawer_button"
+- tapOn:
+    id: "banner_learn_more_button"
+- scrollUntilVisible:
+    element:
+      id: "sensory_font_scale_standard"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "sensory_font_scale_standard"
+- extendedWaitUntil:
+    visible:
+      id: "feed_tab"
+    timeout: 15000
+- assertVisible:
+    id: "feed_tab"
+- runFlow:
+    when:
+      visible:
+        id: "about_belong_info_button"
+    commands:
+      - assertVisible:
+          id: "about_belong_info_button"
+- runFlow:
+    when:
+      notVisible:
+        id: "about_belong_info_button"
+    commands:
+      - assertVisible:
+          id: "large_font_open_drawer_button"
