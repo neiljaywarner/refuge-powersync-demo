@@ -134,11 +134,9 @@ void main() {
           .widgetList<Text>(find.byType(Text))
           .map((w) => w.data)
           .whereType<String>()
-        .where(
-          (t) => t == 'Reading table' || t == 'Prayer' || t == 'Study',
-        )
-        .toList();
-    expect(titles, ['Reading table', 'Prayer', 'Study']);
+          .where((t) => t == 'Reading table' || t == 'Prayer' || t == 'Study')
+          .toList();
+      expect(titles, ['Reading table', 'Prayer', 'Study']);
 
       expect(find.text('A shared reading table'), findsOneWidget);
       expect(find.text('Requests and thanks'), findsOneWidget);
