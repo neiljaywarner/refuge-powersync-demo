@@ -11,6 +11,7 @@ import '../auth/auth_session.dart';
 import '../auth/firebase_persona_mapping.dart';
 import '../courses/courses_panel.dart';
 import '../feedback/about_tenant_dialog.dart';
+import '../feedback/feedback_models.dart';
 import '../feedback/vote_feedback_sheet.dart';
 import '../features/feature_config.dart';
 import '../features/member/member_profiles.dart';
@@ -163,6 +164,26 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   bundled.copy['welcomeBody'] ?? '',
                   style: theme.textTheme.bodyMedium,
                 ),
+                if (fontScale == FontScale.largest)
+                  Semantics(
+                    identifier: 'about_belong_info_button',
+                    button: true,
+                    label: 'About Belong',
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () => showAboutTenantDialog(
+                          context,
+                          tenantName: tenant.displayName,
+                          buildStamp: '0.1.0',
+                        ),
+                        child: Text(
+                          'About Belong',
+                          style: theme.textTheme.labelLarge,
+                        ),
+                      ),
+                    ),
+                  ),
                 metrics.gapBox,
                 const WeeklyStudyCard(),
                 metrics.gapBox,
@@ -195,11 +216,33 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         onPressed: () => showModalBottomSheet<void>(
                           context: context,
                           isScrollControlled: true,
-                          builder: (sheetContext) => SizedBox(
-                            height:
-                                MediaQuery.sizeOf(sheetContext).height * 0.85,
-                            child: const VoteFeedbackSheet(),
-                          ),
+                          builder: (sheetContext) {
+                            final keyboard = MediaQuery.viewInsetsOf(
+                              sheetContext,
+                            ).bottom;
+                            final sheetHeight =
+                                (MediaQuery.sizeOf(sheetContext).height *
+                                    0.85) -
+                                keyboard;
+                            return Padding(
+                              padding: MediaQuery.viewInsetsOf(sheetContext),
+                              child: SizedBox(
+                                height: sheetHeight,
+                                child: ProviderScope(
+                                  overrides: [
+                                    voteFeedbackSessionProvider
+                                        .overrideWithValue(
+                                          VoteFeedbackSession(
+                                            tenantId: tenant.slug,
+                                            voterId: session.personaId,
+                                          ),
+                                        ),
+                                  ],
+                                  child: const VoteFeedbackSheet(),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                         child: Text(
                           'Vote & Feedback',
@@ -264,7 +307,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   metrics.gapBox,
                   Semantics(
                     identifier: 'spaces_tab',
-                    button: true,
+                    container: true,
                     label: 'Spaces',
                     child: const SpacesDirectory(),
                   ),
