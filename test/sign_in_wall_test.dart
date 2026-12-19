@@ -1,3 +1,7 @@
+import 'dart:async';
+
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -66,8 +70,77 @@ void main() {
         expect(find.text(copy.messageFor(.wrongPassword)), findsOneWidget);
         expect(find.textContaining('firebase_auth'), findsNothing);
         expect(find.text('member@example.com'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const Key('sign_in_submit_button')),
+              )
+              .onPressed,
+          isNotNull,
+        );
       },
     );
+
+    testWidgets('sign-in failure after disposal does not throw', (
+      tester,
+    ) async {
+      final gateway = _PendingAuthGateway();
+
+      await tester.pumpWidget(_wall(gateway, onSessionChanged: _noopSession));
+
+      await tester.tap(find.byKey(const Key('sign_in_submit_button')));
+      await tester.pump();
+      await _removeWall(tester);
+
+      gateway.signIn.completeError(const AuthException(.unknown));
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('sign-in success after disposal does not report a session', (
+      tester,
+    ) async {
+      final gateway = _PendingAuthGateway();
+      var calls = 0;
+
+      await tester.pumpWidget(_wall(gateway, onSessionChanged: (_) => calls++));
+
+      await tester.tap(find.byKey(const Key('sign_in_submit_button')));
+      await tester.pump();
+      await _removeWall(tester);
+
+      gateway.signIn.complete(
+        const AuthSession(
+          status: .signedInVerified,
+          email: 'member@example.com',
+        ),
+      );
+      await tester.pump();
+
+      expect(calls, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('guest skip after disposal does not report a session', (
+      tester,
+    ) async {
+      final gateway = _PendingAuthGateway();
+      var calls = 0;
+
+      await tester.pumpWidget(_wall(gateway, onSessionChanged: (_) => calls++));
+
+      await tester.tap(find.byKey(const Key('guest_skip_button')));
+      await tester.pump();
+      await _removeWall(tester);
+
+      gateway.guest.complete(const AuthSession(status: .guest));
+      await tester.pump();
+
+      expect(calls, 0);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('VerificationBanner', () {
@@ -112,4 +185,61 @@ void main() {
       expect(find.byKey(const Key('verification_banner')), findsNothing);
     });
   });
+}
+
+void _noopSession(AuthSession session) {}
+
+Widget _wall(
+  AuthGateway gateway, {
+  required ValueChanged<AuthSession> onSessionChanged,
+}) {
+  return ProviderScope(
+    overrides: [authGatewayProvider.overrideWithValue(gateway)],
+    child: MaterialApp(
+      home: Scaffold(
+        body: SignInWall(
+          tenantName: 'Sanctuary Demo',
+          onSessionChanged: onSessionChanged,
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _removeWall(WidgetTester tester) {
+  return tester.pumpWidget(
+    const MaterialApp(home: Scaffold(body: SizedBox.shrink())),
+  );
+}
+
+class _PendingAuthGateway implements AuthGateway {
+  final signIn = Completer<AuthSession>();
+  final guest = Completer<AuthSession>();
+
+  @override
+  Future<AuthSession> signInWithEmail(String email, String password) =>
+      signIn.future;
+
+  @override
+  Future<AuthSession> continueAsGuest() => guest.future;
+
+  @override
+  Future<AuthSession> registerWithEmail(String email, String password) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> resendVerification() {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> sendPasswordReset(String email) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> signOut() {
+    throw UnimplementedError();
+  }
 }

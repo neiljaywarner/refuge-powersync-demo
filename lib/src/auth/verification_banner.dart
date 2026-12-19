@@ -1,3 +1,5 @@
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:refuge_powersync_demo/src/auth/auth_session.dart';
 

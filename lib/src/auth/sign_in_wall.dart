@@ -1,3 +1,5 @@
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -34,13 +36,18 @@ class SignInWall extends HookConsumerWidget {
           emailController.text.trim(),
           passwordController.text,
         );
+        if (!context.mounted) return;
         onSessionChanged(session);
       } on AuthException catch (e) {
+        if (!context.mounted) return;
         errorMessage.value = errorCopy.messageForException(e);
       } catch (_) {
+        if (!context.mounted) return;
         errorMessage.value = errorCopy.messageFor(.unknown);
       } finally {
-        isSubmitting.value = false;
+        if (context.mounted) {
+          isSubmitting.value = false;
+        }
       }
     }
 
@@ -50,9 +57,12 @@ class SignInWall extends HookConsumerWidget {
       errorMessage.value = null;
       try {
         final session = await gateway.continueAsGuest();
+        if (!context.mounted) return;
         onSessionChanged(session);
       } finally {
-        isSubmitting.value = false;
+        if (context.mounted) {
+          isSubmitting.value = false;
+        }
       }
     }
 
