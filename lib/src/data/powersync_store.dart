@@ -96,15 +96,19 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   }) : deadLetters = deadLetters ?? DeadLetterLog();
 
   /// Opens a persistent database file at [path] for [endpoints] and [config].
-  factory LivePowerSyncStore.open({
+  ///
+  /// Awaits [ps.PowerSyncDatabase.initialize] before returning so callers can
+  /// subscribe to SQLite `watch` streams without racing an unopened database.
+  static Future<LivePowerSyncStore> open({
     required String path,
     required RefugeEndpointConfig endpoints,
     required FeatureConfig config,
     required Future<String?> Function() getFirebaseIdToken,
     DeadLetterLog? deadLetters,
-  }) {
+  }) async {
     final log = deadLetters ?? DeadLetterLog();
     final db = ps.PowerSyncDatabase(schema: schemaFor(config), path: path);
+    await db.initialize();
     final connector = RefugePowerSyncConnector(
       gatewayBaseUrl: endpoints.gatewayBaseUrl,
       powerSyncUrl: endpoints.powerSyncUrl,
@@ -351,6 +355,15 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   }
 }
 
+/// Store opened by [RefugeBootstrapApp] in the root [ProviderScope].
+///
+/// Riverpod 2 mounts providers without `dependencies` on the root container, so
+/// bootstrap writes the live store here instead of a nested [ProviderScope].
+final bootstrappedSanctuarySyncStoreProvider =
+    StateProvider<SanctuarySyncStore?>((ref) => null);
+
 /// Optional SQLite-backed PowerSync store; defaults to `null` for fast offline
 /// widget tests until configured via `--dart-define` or test overrides.
-final sanctuarySyncStoreProvider = Provider<SanctuarySyncStore?>((ref) => null);
+final sanctuarySyncStoreProvider = Provider<SanctuarySyncStore?>(
+  (ref) => ref.watch(bootstrappedSanctuarySyncStoreProvider),
+);
