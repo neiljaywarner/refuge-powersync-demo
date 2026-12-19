@@ -46,21 +46,41 @@ class SensorySettingsDrawer extends ConsumerWidget {
                 ),
               const Divider(),
               for (final pick in SensoryMode.values)
-                ListTile(
-                  leading: Icon(pick.icon),
-                  title: Text(pick.label),
+                Semantics(
+                  identifier: switch (pick) {
+                    SensoryMode.sage => 'about_sensory_theme_sage',
+                    SensoryMode.contrast => 'about_high_contrast_switch',
+                    _ => 'sensory_theme_${pick.name}',
+                  },
+                  button: true,
+                  label: pick.label,
                   selected: mode == pick,
-                  trailing: mode == pick ? const Icon(Icons.check) : null,
+                  excludeSemantics: true,
                   onTap: () => persistSensoryMode(context, pick),
+                  child: ListTile(
+                    leading: Icon(pick.icon),
+                    title: Text(pick.label),
+                    selected: mode == pick,
+                    trailing: mode == pick ? const Icon(Icons.check) : null,
+                    onTap: () => persistSensoryMode(context, pick),
+                  ),
                 ),
               const Divider(),
               ListTile(title: Text('Font scale (${scale.name})')),
               for (final pick in FontScale.values)
-                ListTile(
-                  title: Text(pick.name),
+                Semantics(
+                  identifier: _fontScaleSemanticsId(pick),
+                  button: true,
+                  label: pick.name,
                   selected: scale == pick,
-                  trailing: scale == pick ? const Icon(Icons.check) : null,
+                  excludeSemantics: true,
                   onTap: () => persistSensoryFontScale(context, pick),
+                  child: ListTile(
+                    title: Text(pick.name),
+                    selected: scale == pick,
+                    trailing: scale == pick ? const Icon(Icons.check) : null,
+                    onTap: () => persistSensoryFontScale(context, pick),
+                  ),
                 ),
               SwitchListTile(
                 title: const Text('Use system text size'),
@@ -85,3 +105,11 @@ class SensorySettingsDrawer extends ConsumerWidget {
     );
   }
 }
+
+/// V1 Slice 4 font-scale ids mapped onto V2 [FontScale] steps.
+String _fontScaleSemanticsId(FontScale scale) => switch (scale) {
+  FontScale.small => 'sensory_font_scale_standard',
+  FontScale.medium => 'sensory_font_scale_medium',
+  FontScale.large => 'sensory_font_scale_large',
+  FontScale.largest => 'sensory_font_scale_clarity',
+};

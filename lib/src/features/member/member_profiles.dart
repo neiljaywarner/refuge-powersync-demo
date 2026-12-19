@@ -523,54 +523,70 @@ class MemberProfileSheet extends HookConsumerWidget {
           listedInDirectory: listed.value,
         );
 
-    return Padding(
-      padding: metrics.pagePadding,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: MemberInitialsAvatar(
-              displayName: nameController.text,
-              avatarUrl: row.avatarUrl,
-              radius: 36,
+    return Semantics(
+      identifier: 'member_profile_dialog',
+      namesRoute: true,
+      label: 'Member Profile',
+      explicitChildNodes: true,
+      child: Padding(
+        padding: metrics.pagePadding,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: MemberInitialsAvatar(
+                displayName: nameController.text,
+                avatarUrl: row.avatarUrl,
+                radius: 36,
+              ),
             ),
-          ),
-          metrics.gapBox,
-          TextField(
-            key: const Key(MemberSemantics.profileDisplayNameField),
-            controller: nameController,
-            enabled: !saving,
-            decoration: const InputDecoration(labelText: 'Display name'),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Listed in member directory'),
-            value: listed.value,
-            onChanged: saving ? null : (value) => listed.value = value,
-          ),
-          if (profiles.saveError != null)
-            Text(
-              'Could not save profile. Try again.',
-              style: Theme.of(context).textTheme.bodyMedium,
+            metrics.gapBox,
+            Semantics(
+              identifier: 'profile_display_name_field',
+              textField: true,
+              label: 'Display name',
+              hint: 'Display name shown on your reflections',
+              child: TextField(
+                key: const Key(MemberSemantics.profileDisplayNameField),
+                controller: nameController,
+                enabled: !saving,
+                decoration: const InputDecoration(labelText: 'Display name'),
+              ),
             ),
-          metrics.gapBox,
-          FilledButton(
-            onPressed: saving ? null : save,
-            child: saving
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Semantics(
-                    identifier: MemberSemantics.profileSave,
-                    button: true,
-                    label: 'Save profile',
-                    child: const Text('Save profile'),
-                  ),
-          ),
-        ],
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Listed in member directory'),
+              value: listed.value,
+              onChanged: saving ? null : (value) => listed.value = value,
+            ),
+            if (profiles.saveError != null)
+              Text(
+                'Could not save profile. Try again.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            metrics.gapBox,
+            Semantics(
+              identifier: 'profile_save_button',
+              button: true,
+              enabled: !saving,
+              label: 'Save Profile',
+              hint: 'Saves display name, bio, and fellowship details',
+              excludeSemantics: true,
+              onTap: saving ? null : save,
+              child: FilledButton(
+                onPressed: saving ? null : save,
+                child: saving
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Save profile'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -606,10 +622,14 @@ class MemberProfileButton extends ConsumerWidget {
       identifier: RefugeSemantics.profileAvatarButton,
       button: true,
       label: 'Open profile',
-      child: TextButton.icon(
-        onPressed: () => showMemberProfileSheet(context, memberId),
-        icon: MemberInitialsAvatar(displayName: label, radius: 16),
-        label: Text(label),
+      hint: 'Opens your member profile',
+      child: Tooltip(
+        message: 'Open profile',
+        child: TextButton.icon(
+          onPressed: () => showMemberProfileSheet(context, memberId),
+          icon: MemberInitialsAvatar(displayName: label, radius: 16),
+          label: Text(label),
+        ),
       ),
     );
   }
