@@ -183,7 +183,14 @@ class DemoSession {
     offline: false,
     reflections: const [],
     comments: const [],
-    messages: const [],
+    messages: const [
+      DirectNote(
+        id: 'dm-jordan',
+        senderId: 'jordan',
+        recipientId: 'maya',
+        body: 'Checking in before Sunday gathering.',
+      ),
+    ],
     crud: const [],
     feedSort: FeedSort.newest,
     toneFilter: ToneFilter.all,

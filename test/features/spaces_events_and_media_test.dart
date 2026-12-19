@@ -59,13 +59,14 @@ void main() {
       await iSendTheComposerAndWait(tester);
       await theLongReflectionAppearsOnce(tester);
     });
-    testWidgets('''Calm media is shown and composer attach is absent''', (
-      tester,
-    ) async {
-      await theBelongSignedInDemoIsRunning(tester);
-      await iSeeText(tester, 'Calm media');
-      await iDontSeeText(tester, 'Attach media');
-      await theComposerHasNoAttachMediaControl(tester);
-    });
+    testWidgets(
+      '''Empty calm media stays collapsed and composer attach is absent''',
+      (tester) async {
+        await theBelongSignedInDemoIsRunning(tester);
+        await iDontSeeText(tester, 'Calm media');
+        await iDontSeeText(tester, 'Attach media');
+        await theComposerHasNoAttachMediaControl(tester);
+      },
+    );
   });
 }

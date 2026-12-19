@@ -108,13 +108,14 @@ void main() {
       );
     });
 
-    testWidgets('Reduced motion shows a still calm media frame', (
+    testWidgets('Reduced motion hides the empty calm media frame', (
       tester,
     ) async {
       await _pumpReducedMotion(tester);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byType(CalmMediaPost));
-      expect(find.byKey(const Key('calm_media_still')), findsOneWidget);
+      expect(find.byType(CalmMediaPost), findsOneWidget);
+      expect(find.text('Calm media'), findsNothing);
+      expect(find.byKey(const Key('calm_media_still')), findsNothing);
       expect(find.byKey(const Key('calm_media_motion')), findsNothing);
     });
   });

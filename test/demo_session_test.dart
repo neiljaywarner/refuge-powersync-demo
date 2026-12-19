@@ -90,8 +90,9 @@ void main() {
     notifier.sendMessage();
 
     final session = scope.read(demoSessionProvider);
-    expect(session.messages, hasLength(2));
-    expect(session.messages.first.body, 'Hello Alex');
+    expect(session.messages, hasLength(3));
+    expect(session.messages.first.body, 'Checking in before Sunday gathering.');
+    expect(session.messages[1].body, 'Hello Alex');
     expect(session.messages.last.recipientId, 'maya');
     expect(session.messages.last.body, 'Hello Maya');
     expect(
@@ -137,7 +138,11 @@ void main() {
     scope.read(demoSessionProvider.notifier).sendMessage();
 
     final session = scope.read(demoSessionProvider);
-    expect(session.messages, isEmpty);
+    expect(session.messages, hasLength(1));
+    expect(
+      session.messages.single.body,
+      'Checking in before Sunday gathering.',
+    );
     expect(
       session.crud.map((entry) => entry.table),
       isNot(contains('direct_messages')),

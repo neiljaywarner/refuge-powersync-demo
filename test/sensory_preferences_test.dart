@@ -357,6 +357,76 @@ void main() {
       expect(decodePreferenceMap(encoded)['font_scale'], 'largest');
     });
 
+    test('manual font scale turns off system text size', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(container.read(followSystemTextScalerProvider), isTrue);
+      await persistSensoryFontScaleForContainer(container, FontScale.large);
+      expect(container.read(fontScaleProvider), FontScale.large);
+      expect(container.read(followSystemTextScalerProvider), isFalse);
+    });
+
+    test('restart restores the saved system text-size policy', () async {
+      String? encoded;
+      final store = JsonEncodedSensoryPersistence(
+        readRaw: () async => encoded,
+        writeRaw: (value) async => encoded = value,
+      );
+      final first = ProviderContainer(
+        overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+      );
+      addTearDown(first.dispose);
+      await persistSensoryFontScaleForContainer(first, FontScale.largest);
+      expect(decodePreferenceMap(encoded)['font_scale'], 'largest');
+      expect(decodePreferenceMap(encoded)['follow_system_text_scale'], 'false');
+
+      final second = ProviderContainer(
+        overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+      );
+      addTearDown(second.dispose);
+      await second.read(sensoryBootstrapProvider.future);
+      expect(second.read(fontScaleProvider), FontScale.largest);
+      expect(second.read(followSystemTextScalerProvider), isFalse);
+    });
+
+    test('restart restores an explicit system text-size choice', () async {
+      String? encoded;
+      final store = JsonEncodedSensoryPersistence(
+        readRaw: () async => encoded,
+        writeRaw: (value) async => encoded = value,
+      );
+      final first = ProviderContainer(
+        overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+      );
+      addTearDown(first.dispose);
+      await persistSensoryFontScaleForContainer(first, FontScale.large);
+      await persistFollowSystemTextScalerForContainer(first, true);
+      expect(decodePreferenceMap(encoded)['font_scale'], 'large');
+      expect(decodePreferenceMap(encoded)['follow_system_text_scale'], 'true');
+
+      final second = ProviderContainer(
+        overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+      );
+      addTearDown(second.dispose);
+      await second.read(sensoryBootstrapProvider.future);
+      expect(second.read(fontScaleProvider), FontScale.large);
+      expect(second.read(followSystemTextScalerProvider), isTrue);
+    });
+
+    test('older stores with a saved scale keep system text size off', () async {
+      final store = JsonEncodedSensoryPersistence(
+        readRaw: () async => '{"font_scale":"large"}',
+        writeRaw: (value) async {},
+      );
+      final container = ProviderContainer(
+        overrides: [sensoryPersistenceProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+      await container.read(sensoryBootstrapProvider.future);
+      expect(container.read(fontScaleProvider), FontScale.large);
+      expect(container.read(followSystemTextScalerProvider), isFalse);
+    });
+
     test(
       'clears font-scale failure after mode save persists the pending scale',
       () async {
@@ -526,6 +596,14 @@ final class _FontScaleWriteFailsPersistence implements SensoryPersistence {
   }
 
   @override
+  Future<bool?> readFollowSystemTextScaler() =>
+      _inner.readFollowSystemTextScaler();
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) =>
+      _inner.writeFollowSystemTextScaler(follow);
+
+  @override
   Future<void> writeMode(SensoryMode mode) => _inner.writeMode(mode);
 }
 
@@ -557,6 +635,14 @@ final class _FontScaleReadStalledJsonPersistence implements SensoryPersistence {
 
   @override
   Future<void> writeFontScale(FontScale scale) => _inner.writeFontScale(scale);
+
+  @override
+  Future<bool?> readFollowSystemTextScaler() =>
+      _inner.readFollowSystemTextScaler();
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) =>
+      _inner.writeFollowSystemTextScaler(follow);
 
   @override
   Future<void> writeMode(SensoryMode mode) => _inner.writeMode(mode);
@@ -592,6 +678,14 @@ final class _ModeReadStalledJsonPersistence implements SensoryPersistence {
   Future<void> writeFontScale(FontScale scale) => _inner.writeFontScale(scale);
 
   @override
+  Future<bool?> readFollowSystemTextScaler() =>
+      _inner.readFollowSystemTextScaler();
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) =>
+      _inner.writeFollowSystemTextScaler(follow);
+
+  @override
   Future<void> writeMode(SensoryMode mode) => _inner.writeMode(mode);
 }
 
@@ -614,6 +708,12 @@ final class _ModeReadStalledPersistence implements SensoryPersistence {
 
   @override
   Future<void> writeFontScale(FontScale scale) async {}
+
+  @override
+  Future<bool?> readFollowSystemTextScaler() async => null;
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) async {}
 
   @override
   Future<void> writeMode(SensoryMode mode) async {}
@@ -641,6 +741,12 @@ final class _StalledSensoryPersistence implements SensoryPersistence {
 
   @override
   Future<void> writeFontScale(FontScale scale) async {}
+
+  @override
+  Future<bool?> readFollowSystemTextScaler() async => null;
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) async {}
 
   @override
   Future<void> writeMode(SensoryMode mode) async {}

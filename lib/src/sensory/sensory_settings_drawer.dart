@@ -105,8 +105,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
                   title: const Text('Use system text size'),
                   value: followSystem,
                   onChanged: (value) =>
-                      ref.read(followSystemTextScalerProvider.notifier).state =
-                          value,
+                      persistFollowSystemTextScaler(context, value),
                 ),
               ),
               Semantics(

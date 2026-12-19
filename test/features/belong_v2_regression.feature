@@ -111,10 +111,10 @@ Feature: Belong V2 merged member journeys
     When I scroll until I see {'Note 20'} text
     Then I see {'Note 20'} text
 
-  Scenario: Messages tab shows the empty direct-message state
+  Scenario: Messages tab shows the seeded Jordan thread
     Given the belong signed in demo is running
     When Maya opens the Messages tab
-    Then I see {'No messages yet'} text
+    Then I see {'Checking in before Sunday gathering.'} text
 
   Scenario: Spaces directory lists sanctuary spaces in sort order
     Given the belong signed in demo is running

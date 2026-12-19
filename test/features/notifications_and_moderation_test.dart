@@ -37,7 +37,7 @@ void main() {
         await theBelongSignedInDemoIsRunning(tester);
         await iOpenTheNotificationsTab(tester);
         await iTapText(tester, 'Direct message from Jordan');
-        await iSeeText(tester, 'No messages yet');
+        await iSeeText(tester, 'Checking in before Sunday gathering.');
         await iOpenTheNotificationsTab(tester);
         await iSeeText(tester, 'Notifications (1 unread)');
       },

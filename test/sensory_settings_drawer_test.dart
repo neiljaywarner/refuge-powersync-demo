@@ -104,6 +104,14 @@ final class _FlakySensoryPersistence implements SensoryPersistence {
   }
 
   @override
+  Future<bool?> readFollowSystemTextScaler() async => null;
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) async {
+    if (!allowWrites) throw StateError('blocked');
+  }
+
+  @override
   Future<void> writeMode(SensoryMode mode) async {
     if (!allowWrites) throw StateError('blocked');
     lastMode = mode;
@@ -130,6 +138,12 @@ final class _SlowSensoryPersistence implements SensoryPersistence {
 
   @override
   Future<void> writeFontScale(FontScale scale) async {}
+
+  @override
+  Future<bool?> readFollowSystemTextScaler() async => null;
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) async {}
 
   @override
   Future<void> writeMode(SensoryMode mode) async {

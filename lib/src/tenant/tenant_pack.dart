@@ -203,7 +203,7 @@ class BundledTenantPack {
           ),
       ],
       comments: const [],
-      messages: const [],
+      messages: DemoSession.initial.messages,
       crud: const [],
     );
   }

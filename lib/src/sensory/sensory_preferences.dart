@@ -100,6 +100,9 @@ const sensoryPreferenceModeStorageKey = 'sensory_mode';
 /// JSON key for persisted font scale names.
 const sensoryPreferenceFontScaleStorageKey = 'font_scale';
 
+/// JSON key for whether the OS text scaler is merged with [FontScale].
+const sensoryPreferenceFollowSystemStorageKey = 'follow_system_text_scale';
+
 /// Persists sensory choices across reloads (in-memory in tests).
 abstract interface class SensoryPersistence {
   /// Stored sensory mode name.
@@ -114,6 +117,12 @@ abstract interface class SensoryPersistence {
   /// Writes [scale] by enum name.
   Future<void> writeFontScale(FontScale scale);
 
+  /// Stored system text-scaling policy. Null means the default (follow).
+  Future<bool?> readFollowSystemTextScaler();
+
+  /// Writes whether the OS text scaler is merged with the in-app scale.
+  Future<void> writeFollowSystemTextScaler(bool follow);
+
   /// Storage keys included in the last successful serialized write.
   Set<String> get lastCommittedPreferenceKeys;
 }
@@ -122,6 +131,7 @@ abstract interface class SensoryPersistence {
 final class InMemorySensoryPersistence implements SensoryPersistence {
   SensoryMode? _mode;
   FontScale? _scale;
+  bool? _followSystem;
   Set<String> _lastCommittedKeys = const {};
 
   @override
@@ -131,23 +141,34 @@ final class InMemorySensoryPersistence implements SensoryPersistence {
   Future<FontScale?> readFontScale() async => _scale;
 
   @override
+  Future<bool?> readFollowSystemTextScaler() async => _followSystem;
+
+  @override
   Future<SensoryMode?> readMode() async => _mode;
 
   @override
   Future<void> writeFontScale(FontScale scale) async {
     _scale = scale;
-    _lastCommittedKeys = {
-      if (_mode != null) sensoryPreferenceModeStorageKey,
-      sensoryPreferenceFontScaleStorageKey,
-    };
+    _rememberCommittedKeys();
+  }
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) async {
+    _followSystem = follow;
+    _rememberCommittedKeys();
   }
 
   @override
   Future<void> writeMode(SensoryMode mode) async {
     _mode = mode;
+    _rememberCommittedKeys();
+  }
+
+  void _rememberCommittedKeys() {
     _lastCommittedKeys = {
-      sensoryPreferenceModeStorageKey,
+      if (_mode != null) sensoryPreferenceModeStorageKey,
       if (_scale != null) sensoryPreferenceFontScaleStorageKey,
+      if (_followSystem != null) sensoryPreferenceFollowSystemStorageKey,
     };
   }
 }
@@ -257,6 +278,19 @@ final class _JsonPreferenceStore {
 
   Future<void> writeFontScale(FontScale scale) =>
       _enqueue((map) => map[sensoryPreferenceFontScaleStorageKey] = scale.name);
+
+  Future<bool?> readFollowSystemTextScaler() async {
+    final raw = (await _readMap())[sensoryPreferenceFollowSystemStorageKey];
+    if (raw == 'true') return true;
+    if (raw == 'false') return false;
+    return null;
+  }
+
+  Future<void> writeFollowSystemTextScaler(bool follow) => _enqueue(
+    (map) => map[sensoryPreferenceFollowSystemStorageKey] = follow
+        ? 'true'
+        : 'false',
+  );
 }
 
 /// JSON file persistence for sensory choices (survives process restart).
@@ -290,10 +324,18 @@ final class FileSensoryPersistence implements SensoryPersistence {
   Future<FontScale?> readFontScale() => _store.readFontScale();
 
   @override
+  Future<bool?> readFollowSystemTextScaler() =>
+      _store.readFollowSystemTextScaler();
+
+  @override
   Future<SensoryMode?> readMode() => _store.readMode();
 
   @override
   Future<void> writeFontScale(FontScale scale) => _store.writeFontScale(scale);
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) =>
+      _store.writeFollowSystemTextScaler(follow);
 
   @override
   Future<void> writeMode(SensoryMode mode) => _store.writeMode(mode);
@@ -323,10 +365,18 @@ final class JsonEncodedSensoryPersistence implements SensoryPersistence {
   Future<FontScale?> readFontScale() => _store.readFontScale();
 
   @override
+  Future<bool?> readFollowSystemTextScaler() =>
+      _store.readFollowSystemTextScaler();
+
+  @override
   Future<SensoryMode?> readMode() => _store.readMode();
 
   @override
   Future<void> writeFontScale(FontScale scale) => _store.writeFontScale(scale);
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) =>
+      _store.writeFollowSystemTextScaler(follow);
 
   @override
   Future<void> writeMode(SensoryMode mode) => _store.writeMode(mode);
@@ -356,10 +406,18 @@ final class WebSensoryPersistence implements SensoryPersistence {
   Future<FontScale?> readFontScale() => _store.readFontScale();
 
   @override
+  Future<bool?> readFollowSystemTextScaler() =>
+      _store.readFollowSystemTextScaler();
+
+  @override
   Future<SensoryMode?> readMode() => _store.readMode();
 
   @override
   Future<void> writeFontScale(FontScale scale) => _store.writeFontScale(scale);
+
+  @override
+  Future<void> writeFollowSystemTextScaler(bool follow) =>
+      _store.writeFollowSystemTextScaler(follow);
 
   @override
   Future<void> writeMode(SensoryMode mode) => _store.writeMode(mode);
@@ -419,7 +477,9 @@ Future<void> _reconcileSensorySaveFailure(
         container.read(sensorySaveFailureProvider.notifier).state = null;
       }
     case SensoryPersistField.fontScale:
-      if (await store.readFontScale() == container.read(fontScaleProvider)) {
+      if (await store.readFontScale() == container.read(fontScaleProvider) &&
+          await store.readFollowSystemTextScaler() ==
+              container.read(followSystemTextScalerProvider)) {
         container.read(sensorySaveFailureProvider.notifier).state = null;
       }
   }
@@ -441,6 +501,10 @@ Future<void> _persistSensoryPreferences(ProviderContainer container) async {
   final writeScale =
       container.read(sensoryFontScaleHydratedProvider) ||
       container.read(sensoryFontScaleDirtyProvider);
+  final writeFollow =
+      writeScale ||
+      container.read(sensoryFontScaleHydratedProvider) ||
+      container.read(sensoryUserFollowSystemMutationGenerationProvider) > 0;
   Object? modeFailure;
   Object? scaleFailure;
   if (writeMode) {
@@ -453,6 +517,15 @@ Future<void> _persistSensoryPreferences(ProviderContainer container) async {
   if (writeScale) {
     try {
       await store.writeFontScale(scale);
+    } on Object catch (error) {
+      scaleFailure = error;
+    }
+  }
+  if (writeFollow && scaleFailure == null) {
+    try {
+      await store.writeFollowSystemTextScaler(
+        container.read(followSystemTextScalerProvider),
+      );
     } on Object catch (error) {
       scaleFailure = error;
     }
@@ -523,7 +596,31 @@ Future<void> persistSensoryFontScaleForContainer(
       .read(sensoryUserFontScaleMutationGenerationProvider.notifier)
       .update((v) => v + 1);
   container.read(fontScaleProvider.notifier).state = scale;
+  container.read(followSystemTextScalerProvider.notifier).state = false;
+  container
+      .read(sensoryUserFollowSystemMutationGenerationProvider.notifier)
+      .update((v) => v + 1);
   container.read(sensoryFontScaleDirtyProvider.notifier).state = true;
+  await _persistSensoryPreferences(container);
+}
+
+/// Updates the system text-scaling policy and persists it with font scale.
+Future<void> persistFollowSystemTextScaler(BuildContext context, bool follow) =>
+    persistFollowSystemTextScalerForContainer(
+      ProviderScope.containerOf(context),
+      follow,
+    );
+
+/// Container-backed follow-system persist for tests and drawer safety.
+@visibleForTesting
+Future<void> persistFollowSystemTextScalerForContainer(
+  ProviderContainer container,
+  bool follow,
+) async {
+  container
+      .read(sensoryUserFollowSystemMutationGenerationProvider.notifier)
+      .update((v) => v + 1);
+  container.read(followSystemTextScalerProvider.notifier).state = follow;
   await _persistSensoryPreferences(container);
 }
 
@@ -568,6 +665,11 @@ final sensoryUserFontScaleMutationGenerationProvider = StateProvider<int>(
   (ref) => 0,
 );
 
+/// Bumped when the member changes the system text-scaling policy.
+final sensoryUserFollowSystemMutationGenerationProvider = StateProvider<int>(
+  (ref) => 0,
+);
+
 /// True after bootstrap has finished reading mode from persistence.
 final sensoryModeHydratedProvider = StateProvider<bool>((ref) => false);
 
@@ -588,6 +690,9 @@ final sensoryBootstrapProvider = FutureProvider<void>((ref) async {
   final scaleLoadGeneration = ref.read(
     sensoryUserFontScaleMutationGenerationProvider,
   );
+  final followLoadGeneration = ref.read(
+    sensoryUserFollowSystemMutationGenerationProvider,
+  );
   final store = ref.read(sensoryPersistenceProvider);
   final mode = await store.readMode();
   ref.read(sensoryModeHydratedProvider.notifier).state = true;
@@ -597,11 +702,23 @@ final sensoryBootstrapProvider = FutureProvider<void>((ref) async {
     ref.read(sensoryModeProvider.notifier).state = mode;
   }
   final scale = await store.readFontScale();
+  final follow = await store.readFollowSystemTextScaler();
   ref.read(sensoryFontScaleHydratedProvider.notifier).state = true;
   if (scale != null &&
       scaleLoadGeneration ==
           ref.read(sensoryUserFontScaleMutationGenerationProvider)) {
     ref.read(fontScaleProvider.notifier).state = scale;
+  }
+  if (followLoadGeneration ==
+      ref.read(sensoryUserFollowSystemMutationGenerationProvider)) {
+    if (follow != null) {
+      ref.read(followSystemTextScalerProvider.notifier).state = follow;
+    } else if (scale != null &&
+        scaleLoadGeneration ==
+            ref.read(sensoryUserFontScaleMutationGenerationProvider)) {
+      // Older stores saved a manual scale without the policy key.
+      ref.read(followSystemTextScalerProvider.notifier).state = false;
+    }
   }
 });
 
@@ -616,10 +733,17 @@ abstract final class SensoryLayoutGuard {
 /// Calm media frame that respects reduced motion with a still image.
 class CalmMediaPost extends StatelessWidget {
   /// Creates a calm media card.
-  const CalmMediaPost({super.key});
+  ///
+  /// [hasAudio] stays false until a real clip is attached, which keeps the
+  /// empty placeholder from filling the viewport.
+  const CalmMediaPost({super.key, this.hasAudio = false});
+
+  /// Whether a real audio clip is attached to this post.
+  final bool hasAudio;
 
   @override
   Widget build(BuildContext context) {
+    if (!hasAudio) return const SizedBox.shrink();
     final disableMotion = MediaQuery.disableAnimationsOf(context);
     return Card(
       child: Padding(
@@ -654,13 +778,11 @@ class _CalmStillFrame extends StatelessWidget {
         aspectRatio: 16 / 9,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: scheme.primaryContainer,
+            color: scheme.surface,
             borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: scheme.onSurface),
           ),
-          child: Icon(
-            Icons.landscape_outlined,
-            color: scheme.onPrimaryContainer,
-          ),
+          child: Icon(Icons.landscape_outlined, color: scheme.onSurface),
         ),
       ),
     );
@@ -681,12 +803,13 @@ class _CalmMotionFrame extends StatelessWidget {
         aspectRatio: 16 / 9,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [scheme.primary, scheme.secondary],
-            ),
+            color: scheme.surface,
             borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: scheme.onSurface),
           ),
-          child: const Center(child: Icon(Icons.play_circle_outline)),
+          child: Center(
+            child: Icon(Icons.play_circle_outline, color: scheme.onSurface),
+          ),
         ),
       ),
     );
