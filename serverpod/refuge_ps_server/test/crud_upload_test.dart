@@ -827,12 +827,12 @@ void main() {
       final first = bootstrapSanctuaryTables(sql);
       final second = bootstrapSanctuaryTables(sql);
       await Future.wait([first, second]);
-      expect(sql.executes, 13);
+      expect(sql.executes, 14);
 
       final failing = _SchemaCounter(failFirst: true);
       await expectLater(bootstrapSanctuaryTables(failing), throwsStateError);
       await bootstrapSanctuaryTables(failing);
-      expect(failing.executes, 14);
+      expect(failing.executes, 15);
     },
   );
 
@@ -1392,7 +1392,7 @@ void main() {
       );
       expect(replaced.statusCode, 200);
       expect(replaced.body, {'applied': 1});
-      expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 4);
       expect(
         await _column(opened.database, 'sanctuary_spaces', 'space-1', 'title'),
         'Shared',
@@ -1403,7 +1403,7 @@ void main() {
         crud: [_delete('sanctuary_spaces', 'space-1')],
       );
       expect(deleted.body, {'applied': 1});
-      expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 3);
     });
 
     test(
@@ -1477,7 +1477,7 @@ void main() {
       );
       expect(response.statusCode, 200);
       expect(response.body, {'applied': 2});
-      expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 4);
       expect(await _count(opened.database, 'sanctuary_reflections'), 1);
     });
 
@@ -1496,7 +1496,7 @@ void main() {
         ],
       );
       expect(response.statusCode, 403);
-      expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 3);
       expect(await _count(opened.database, 'sanctuary_reflections'), 0);
     });
 
@@ -1547,7 +1547,7 @@ void main() {
         );
         expect(rejected.statusCode, 409);
         expect(rejected.body, {'error': 'referenced row is missing'});
-        expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+        expect(await _count(opened.database, 'sanctuary_spaces'), 3);
       },
     );
 
@@ -1563,7 +1563,7 @@ void main() {
       );
       expect(rejected.statusCode, 409);
       expect(rejected.body, {'error': 'row conflicts with an existing value'});
-      expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 3);
     });
 
     test('replaying the same put keeps one row and applies the rest', () async {
@@ -1584,7 +1584,7 @@ void main() {
       expect(first.statusCode, 200);
       expect(replay.statusCode, 200);
       expect(replay.body, {'applied': 2});
-      expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 4);
       expect(await _count(opened.database, 'sanctuary_reflections'), 1);
       expect(
         await _column(opened.database, 'sanctuary_spaces', 'space-1', 'slug'),
@@ -1613,7 +1613,7 @@ void main() {
         expect(rejected.body, {
           'error': 'row conflicts with an existing value',
         });
-        expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+        expect(await _count(opened.database, 'sanctuary_spaces'), 4);
         expect(
           await _column(opened.database, 'sanctuary_spaces', 'space-1', 'slug'),
           'quiet',
@@ -1641,7 +1641,7 @@ void main() {
       );
       expect(rejected.statusCode, 409);
       expect(rejected.body, {'error': 'required column is null'});
-      expect(await _count(opened.database, 'sanctuary_spaces'), 1);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 4);
       expect(
         await _text(opened.database, 'sanctuary_reflections', 'reflection-1'),
         'A quiet note',
@@ -1753,7 +1753,7 @@ void main() {
       );
       expect(replay.statusCode, 200);
       expect(replay.body, {'applied': 3});
-      expect(await _count(opened.database, 'sanctuary_spaces'), 2);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 5);
       expect(
         await _column(opened.database, 'sanctuary_spaces', 'space-a', 'slug'),
         'b',
@@ -2013,7 +2013,7 @@ void main() {
       );
       expect(rejected.statusCode, 409);
       expect(rejected.body, {'error': 'invalid column value'});
-      expect(await _count(opened.database, 'sanctuary_spaces'), 0);
+      expect(await _count(opened.database, 'sanctuary_spaces'), 3);
     });
 
     test('chunked bodies A then B then A keep the last body', () async {

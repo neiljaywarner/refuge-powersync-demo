@@ -177,3 +177,10 @@ BEGIN
   END IF;
 END
 $$;
+
+INSERT INTO public.sanctuary_spaces (id, slug, title, description, sort_order)
+VALUES
+  ('space-notes', 'notes', 'Notes', 'A shared reading table', 0),
+  ('space-prayer', 'prayer', 'Prayer', 'Requests and thanks', 1),
+  ('space-study', 'study', 'Study', 'Passages and questions', 2)
+ON CONFLICT (id) DO NOTHING;
