@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 import 'package:refuge_powersync_demo/main.dart';
+import 'package:refuge_powersync_demo/src/courses/courses_panel.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
 import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
@@ -48,7 +49,9 @@ void main() {
     expect($('Community'), findsNothing);
     expect($('Messages'), findsNothing);
     expect($('Send the same note twice'), findsNothing);
-    expect(find.byType(EmptyStateCard), findsOneWidget);
+    expect(find.byType(CoursesPanel), findsOneWidget);
+    expect(find.text(CoursesPanel.lessonLine), findsOneWidget);
+    expect(find.byType(EmptyStateCard), findsNothing);
   });
 
   patrolWidgetTest('community only shows the feed and messages', ($) async {
