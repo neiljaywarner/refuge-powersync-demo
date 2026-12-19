@@ -30,6 +30,7 @@ class AboutTenantDialog extends StatelessWidget {
       explicitChildNodes: true,
       child: AlertDialog(
         key: const Key('about_tenant_dialog'),
+        scrollable: true,
         title: Text(tenantName, key: const Key('about_tenant_name')),
         content: Column(
           mainAxisSize: .min,

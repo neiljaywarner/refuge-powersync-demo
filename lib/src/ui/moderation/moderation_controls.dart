@@ -186,6 +186,7 @@ Future<void> showReportSheet({
   final viewerId = ref.read(demoSessionProvider).personaId;
   return showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     builder: (context) => _ReportSheet(
       viewerId: viewerId,
       kind: kind,
@@ -217,61 +218,69 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.9;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Tell us what is wrong',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            RadioGroup<ReportReason>(
-              groupValue: _reason,
-              onChanged: (value) => setState(() => _reason = value),
-              child: Column(
-                children: [
-                  for (final reason in ReportReason.values)
-                    RadioListTile<ReportReason>(
-                      key: Key('report_reason_${reason.name}'),
-                      title: Text(reason.label),
-                      value: reason,
-                    ),
-                ],
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton(
-                key: const Key('report_submit'),
-                onPressed: _reason == null
-                    ? null
-                    : () {
-                        ref
-                            .read(moderationProvider.notifier)
-                            .reportContent(
-                              viewerId: widget.viewerId,
-                              kind: widget.kind,
-                              targetId: widget.targetId,
-                              authorId: widget.authorId,
-                              reason: _reason!,
+        padding: EdgeInsets.only(bottom: insetBottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Tell us what is wrong',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                RadioGroup<ReportReason>(
+                  groupValue: _reason,
+                  onChanged: (value) => setState(() => _reason = value),
+                  child: Column(
+                    children: [
+                      for (final reason in ReportReason.values)
+                        RadioListTile<ReportReason>(
+                          key: Key('report_reason_${reason.name}'),
+                          title: Text(reason.label),
+                          value: reason,
+                        ),
+                    ],
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    key: const Key('report_submit'),
+                    onPressed: _reason == null
+                        ? null
+                        : () {
+                            ref
+                                .read(moderationProvider.notifier)
+                                .reportContent(
+                                  viewerId: widget.viewerId,
+                                  kind: widget.kind,
+                                  targetId: widget.targetId,
+                                  authorId: widget.authorId,
+                                  reason: _reason!,
+                                );
+                            Navigator.of(context).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Report saved. A person will look at this.',
+                                ),
+                              ),
                             );
-                        Navigator.of(context).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Report saved. A person will look at this.',
-                            ),
-                          ),
-                        );
-                      },
-                child: const Text('Send report'),
-              ),
+                          },
+                    child: const Text('Send report'),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
