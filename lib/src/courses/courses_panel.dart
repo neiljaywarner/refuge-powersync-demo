@@ -4,6 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../features/feature_config.dart';
+import 'course_video_playback.dart';
+import 'course_video_player.dart';
+
+/// Demo catalog lesson shown in the courses panel.
+final courseLessonProvider = Provider<CourseLesson>((ref) => demoCourseLesson);
 
 /// Short courses panel. Visible only when [FeatureConfig.courses] is on.
 class CoursesPanel extends ConsumerWidget {
@@ -22,11 +27,14 @@ class CoursesPanel extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
+    final lesson = ref.watch(courseLessonProvider);
     return Column(
       crossAxisAlignment: .stretch,
       children: [
         Text(title, style: theme.textTheme.titleMedium),
-        Text(lessonLine, style: theme.textTheme.bodyMedium),
+        Text(lesson.title, style: theme.textTheme.bodyMedium, softWrap: true),
+        const SizedBox(height: 8),
+        CourseVideoPlayer(playback: lesson.video, lessonTitle: lesson.title),
       ],
     );
   }
