@@ -37,10 +37,19 @@ class SensorySettingsDrawer extends ConsumerWidget {
                   content: Text(saveFailure.message),
                   leading: const Icon(Icons.error_outline),
                   actions: [
-                    TextButton(
-                      key: const Key('sensory_save_retry'),
-                      onPressed: () => retrySensorySave(context),
-                      child: const Text('Retry'),
+                    Semantics(
+                      identifier: 'sensory_save_retry',
+                      button: true,
+                      label: 'Retry',
+                      hint: 'Retries saving sensory settings',
+                      child: TextButton(
+                        key: const Key('sensory_save_retry'),
+                        onPressed: () => retrySensorySave(context),
+                        child: const Tooltip(
+                          message: 'Retry saving sensory settings',
+                          child: Text('Retry'),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -54,6 +63,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
                   },
                   button: true,
                   label: pick.label,
+                  hint: 'Applies the ${pick.label} sensory theme',
                   selected: mode == pick,
                   excludeSemantics: true,
                   onTap: () => persistSensoryMode(context, pick),
@@ -72,6 +82,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
                   identifier: _fontScaleSemanticsId(pick),
                   button: true,
                   label: pick.name,
+                  hint: 'Sets the in-app font scale to ${pick.name}',
                   selected: scale == pick,
                   excludeSemantics: true,
                   onTap: () => persistSensoryFontScale(context, pick),
@@ -82,21 +93,36 @@ class SensorySettingsDrawer extends ConsumerWidget {
                     onTap: () => persistSensoryFontScale(context, pick),
                   ),
                 ),
-              SwitchListTile(
-                title: const Text('Use system text size'),
-                value: followSystem,
-                onChanged: (value) =>
-                    ref.read(followSystemTextScalerProvider.notifier).state =
-                        value,
-              ),
-              SwitchListTile(
-                title: const Text('Calm soundscapes (preview)'),
-                subtitle: const Text(
-                  'Contract only — no audio in the MIT demo.',
+              Semantics(
+                identifier: 'sensory_follow_system_text_size',
+                toggled: followSystem,
+                label: 'Use system text size',
+                hint:
+                    'Uses the device text size together with the in-app font scale',
+                child: SwitchListTile(
+                  title: const Text('Use system text size'),
+                  value: followSystem,
+                  onChanged: (value) =>
+                      ref.read(followSystemTextScalerProvider.notifier).state =
+                          value,
                 ),
-                value: soundscapeOn,
-                onChanged: (value) =>
-                    ref.read(soundscapeEnabledProvider.notifier).state = value,
+              ),
+              Semantics(
+                identifier: 'sensory_soundscape_preview',
+                toggled: soundscapeOn,
+                label: 'Calm soundscapes (preview)',
+                hint:
+                    'Turns the calm soundscape preview on or off. This demo plays no audio.',
+                child: SwitchListTile(
+                  title: const Text('Calm soundscapes (preview)'),
+                  subtitle: const Text(
+                    'Contract only — no audio in the MIT demo.',
+                  ),
+                  value: soundscapeOn,
+                  onChanged: (value) =>
+                      ref.read(soundscapeEnabledProvider.notifier).state =
+                          value,
+                ),
               ),
             ],
           ),

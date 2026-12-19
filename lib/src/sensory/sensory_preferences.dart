@@ -647,7 +647,9 @@ class _CalmStillFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
+      identifier: 'calm_media_still',
       label: 'Calm still image',
+      hint: 'Shows a still image while reduced motion is on',
       child: AspectRatio(
         aspectRatio: 16 / 9,
         child: DecoratedBox(
@@ -672,7 +674,9 @@ class _CalmMotionFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
+      identifier: 'calm_media_motion',
       label: 'Calm animated preview',
+      hint: 'Shows a looping calm preview',
       child: AspectRatio(
         aspectRatio: 16 / 9,
         child: DecoratedBox(
