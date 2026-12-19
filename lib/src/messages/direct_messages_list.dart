@@ -77,24 +77,33 @@ class DirectMessagesList extends StatelessWidget {
     final metrics = RefugeMetrics.of(context);
     final visible = directMessagesForPersona(messages, personaId);
 
-    return Column(
-      crossAxisAlignment: .stretch,
-      children: [
-        Semantics(
-          header: true,
-          label: 'Messages',
-          child: Text('Messages', style: theme.textTheme.titleLarge),
-        ),
-        metrics.gapBox,
-        if (visible.isEmpty)
-          const EmptyStateCard(
-            icon: Icons.mail_outline_rounded,
-            title: 'No messages yet',
-            message: 'Notes for this person will appear here.',
-          )
-        else
-          for (final message in visible) _DirectMessageTile(message: message),
-      ],
+    final children = <Widget>[
+      Semantics(
+        header: true,
+        child: Text('Messages', style: theme.textTheme.titleLarge),
+      ),
+      metrics.gapBox,
+      if (visible.isEmpty)
+        const EmptyStateCard(
+          icon: Icons.mail_outline_rounded,
+          title: 'No messages yet',
+          message: 'Notes for this person will appear here.',
+        )
+      else
+        for (final message in visible) _DirectMessageTile(message: message),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!constraints.hasBoundedHeight) {
+          return Column(
+            crossAxisAlignment: .stretch,
+            mainAxisSize: .min,
+            children: children,
+          );
+        }
+        return ListView(children: children);
+      },
     );
   }
 }
