@@ -361,11 +361,14 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     final startsOffline = ref.watch(demoStartsOfflineProvider);
     if (store != null) _bindStore(store, connect: !startsOffline);
     if (store == null && ref.watch(applyTenantSeedProvider)) {
-      return ref.watch(bundledTenantPackProvider).seededSession();
+      return ref
+          .watch(bundledTenantPackProvider)
+          .seededSession()
+          .copyWith(offline: startsOffline);
     }
     return DemoSession.initial.copyWith(
       offline: startsOffline,
-      liveSyncState: startsOffline ? .offline : null,
+      liveSyncState: store != null && startsOffline ? .offline : null,
       deadLetters: store?.currentDeadLetters ?? const [],
     );
   }

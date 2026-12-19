@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // material_ui is not shipped in this Flutter SDK yet. The material library
 // is the supported import until that package exists.
 // ignore: deprecated_member_use
@@ -14,10 +16,17 @@ import 'src/tenant/tenant_pack.dart';
 import 'src/ui/demo_screen.dart';
 import 'src/ui/refuge_theme.dart' show refugeTheme;
 
-/// Boots the bundled tenant pack, then hands off to [RefugePowerSyncDemoApp].
+/// Boots the bundled tenant pack and PowerSync store, then hands off to
+/// [RefugePowerSyncDemoApp].
 class RefugeBootstrapApp extends ConsumerStatefulWidget {
   /// Creates the bootstrap shell.
-  const RefugeBootstrapApp({super.key});
+  ///
+  /// [openStore] overrides the default environment-based PowerSync open path
+  /// and is intended for tests.
+  const RefugeBootstrapApp({super.key, this.openStore});
+
+  /// Optional store opener used instead of [LivePowerSyncStore.open].
+  final Future<SanctuarySyncStore?> Function()? openStore;
 
   @override
   ConsumerState<RefugeBootstrapApp> createState() => _RefugeBootstrapAppState();
@@ -26,24 +35,63 @@ class RefugeBootstrapApp extends ConsumerStatefulWidget {
 class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
   var _ready = false;
   Object? _loadError;
+  SanctuarySyncStore? _store;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadTenant());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  Future<void> _loadTenant() async {
-    setState(() => _loadError = null);
+  @override
+  void dispose() {
+    final store = _store;
+    _store = null;
+    if (store != null) unawaited(store.close());
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loadError = null;
+      _ready = false;
+    });
+    SanctuarySyncStore? opened;
     try {
       final pack = await BundledTenantPack.loadBundled(kDefaultTenantSlug);
-      if (!mounted) return;
+      opened = await _openStore();
+      if (!mounted) {
+        await opened?.close();
+        return;
+      }
+      final previous = _store;
+      _store = opened;
+      if (previous != null) unawaited(previous.close());
       ref.read(bundledTenantPackProvider.notifier).show(pack);
       setState(() => _ready = true);
     } catch (error) {
+      await opened?.close();
       if (!mounted) return;
       setState(() => _loadError = error);
     }
+  }
+
+  Future<SanctuarySyncStore?> _openStore() async {
+    final override = widget.openStore;
+    if (override != null) return override();
+    final endpoints = RefugeEndpointConfig.fromEnvironment();
+    if (endpoints == null) return null;
+    return LivePowerSyncStore.open(
+      path: 'refuge_powersync.db',
+      endpoints: endpoints,
+      config: const FeatureConfig(
+        courses: true,
+        community: true,
+        directMessages: true,
+        comments: true,
+      ),
+      getFirebaseIdToken: currentFirebaseIdToken,
+    );
   }
 
   @override
@@ -55,11 +103,8 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
             child: Column(
               mainAxisSize: .min,
               children: [
-                Text('Failed to load tenant pack: $_loadError'),
-                ElevatedButton(
-                  onPressed: _loadTenant,
-                  child: const Text('Retry'),
-                ),
+                Text('Failed to start: $_loadError'),
+                ElevatedButton(onPressed: _load, child: const Text('Retry')),
               ],
             ),
           ),
@@ -71,7 +116,13 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
         home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
-    return const RefugePowerSyncDemoApp();
+    final store = _store;
+    return ProviderScope(
+      overrides: [
+        if (store != null) sanctuarySyncStoreProvider.overrideWithValue(store),
+      ],
+      child: const RefugePowerSyncDemoApp(),
+    );
   }
 }
 
@@ -119,28 +170,7 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
   }
 }
 
-Future<void> main() async {
+void main() {
   enableWebSemanticsForAutomation();
-  final endpoints = RefugeEndpointConfig.fromEnvironment();
-  final store = endpoints == null
-      ? null
-      : await LivePowerSyncStore.open(
-          path: 'refuge_powersync.db',
-          endpoints: endpoints,
-          config: const FeatureConfig(
-            courses: true,
-            community: true,
-            directMessages: true,
-            comments: true,
-          ),
-          getFirebaseIdToken: currentFirebaseIdToken,
-        );
-  runApp(
-    ProviderScope(
-      overrides: [
-        if (store != null) sanctuarySyncStoreProvider.overrideWithValue(store),
-      ],
-      child: const RefugeBootstrapApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: RefugeBootstrapApp()));
 }

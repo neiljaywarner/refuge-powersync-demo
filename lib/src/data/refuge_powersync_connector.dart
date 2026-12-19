@@ -97,12 +97,13 @@ String sanitizeDeadLetterMessage(String raw) {
     RegExp(r'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+'),
     '[redacted-jwt]',
   );
-  text = text.replaceAll(
+  text = text.replaceAllMapped(
     RegExp(
-      r'(firebaseIdToken|idToken|access_token|refresh_token|authorization)\s*[:=]\s*[^,\s}]+',
+      '["\']?(firebaseIdToken|idToken|access_token|refresh_token|authorization)'
+      '["\']?\\s*[:=]\\s*["\']?[^"\',\\s}]+["\']?',
       caseSensitive: false,
     ),
-    r'$1=[redacted]',
+    (match) => '${match[1]}=[redacted]',
   );
   if (text.length <= deadLetterInspectorMessageLimit) return text;
   return '${text.substring(0, deadLetterInspectorMessageLimit)}…';

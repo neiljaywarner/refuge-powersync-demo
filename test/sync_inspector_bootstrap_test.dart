@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'dart:io';
 
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:refuge_powersync_demo/main.dart';
 import 'package:refuge_powersync_demo/src/data/powersync_store.dart';
 import 'package:refuge_powersync_demo/src/data/refuge_powersync_connector.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
+import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
 import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
@@ -74,6 +79,20 @@ void main() {
       );
       expect(write.line, isNot(contains(jwt)));
     });
+
+    test(
+      'sanitizer redacts quoted JSON credential fields before truncation',
+      () {
+        const secret = 'opaque-refresh-secret-value';
+        final sanitized = sanitizeDeadLetterMessage(
+          '{"refresh_token":"$secret","firebaseIdToken":"$secret"}',
+        );
+        expect(sanitized, isNot(contains(secret)));
+        expect(sanitized, contains('refresh_token=[redacted]'));
+        expect(sanitized, contains('firebaseIdToken=[redacted]'));
+        expect(sanitized, isNot(contains(r'$1=')));
+      },
+    );
   });
 
   group('DemoSessionNotifier store bootstrap', () {
@@ -111,6 +130,68 @@ void main() {
       expect(session.offline, isTrue);
       expect(store.connectCalls, 0);
     });
+
+    test(
+      'seeded sessions honor startup offline when no live store is attached',
+      () {
+        const pack = BundledTenantPack(
+          slug: 'belong',
+          displayName: 'Belong',
+          primaryColorHex: '#0F766E',
+          featureConfig: FeatureConfig.communityOnly,
+          copy: {},
+          showWeeklyStudyCard: false,
+          seedReflections: [
+            TenantSeedReflection(
+              id: 'seed-1',
+              authorName: 'Seed',
+              body: 'Seeded note',
+            ),
+          ],
+        );
+        final container = ProviderContainer(
+          overrides: [
+            featureConfigProvider.overrideWithValue(
+              FeatureConfig.communityOnly,
+            ),
+            applyTenantSeedProvider.overrideWithValue(true),
+            demoStartsOfflineProvider.overrideWithValue(true),
+            bundledTenantPackProvider.overrideWith(
+              () => _PinnedBundledTenantPack(pack),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final session = container.read(demoSessionProvider);
+        expect(session.offline, isTrue);
+        expect(session.liveSyncState, isNull);
+        expect(session.reflections.single.body, 'Seeded note');
+      },
+    );
+
+    test(
+      'startup offline without a store keeps pending count on local crud',
+      () {
+        final container = ProviderContainer(
+          overrides: [
+            featureConfigProvider.overrideWithValue(
+              FeatureConfig.communityOnly,
+            ),
+            demoStartsOfflineProvider.overrideWithValue(true),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(demoSessionProvider.notifier);
+        notifier.postReflection('Queued while offline');
+        final session = container.read(demoSessionProvider);
+        expect(session.offline, isTrue);
+        expect(session.liveSyncState, isNull);
+        expect(session.effectivePendingCount, session.crud.length);
+        expect(session.effectivePendingCount, greaterThan(0));
+      },
+    );
 
     test(
       'records a local CONNECT error without crashing when connect throws',
@@ -233,6 +314,27 @@ void main() {
       },
     );
   });
+
+  group('RefugeBootstrapApp store initialize', () {
+    testWidgets(
+      'shows retry when PowerSync initialize fails instead of skipping runApp',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: RefugeBootstrapApp(
+              openStore: () async => throw StateError('sqlite init failed'),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Failed to start:'), findsOneWidget);
+        expect(find.textContaining('sqlite init failed'), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      },
+    );
+  });
 }
 
 /// Stream-backed store that records connect/disconnect for bootstrap tests.
@@ -304,4 +406,13 @@ class _RecordingSyncStore implements SanctuarySyncStore {
 
   @override
   Future<void> close() async {}
+}
+
+class _PinnedBundledTenantPack extends ActiveBundledTenantPack {
+  _PinnedBundledTenantPack(this.pack);
+
+  final BundledTenantPack pack;
+
+  @override
+  BundledTenantPack build() => pack;
 }
