@@ -97,4 +97,101 @@ void main() {
       expect(find.text('A note meant for Alex.'), findsNothing);
     },
   );
+
+  List<DirectMessageRow> twentyMayaNotes() => [
+    for (var i = 1; i <= 20; i++)
+      DirectMessageRow(
+        id: 'dm-maya-$i',
+        senderName: 'Alex',
+        body: 'Note $i',
+        createdAt: DateTime.utc(2026, 12, 16, 18, i),
+        personaId: 'maya',
+      ),
+  ];
+
+  void bindPhoneViewport(WidgetTester tester) {
+    tester.view.physicalSize = const Size(390, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  testWidgets('heading semantics announce Messages once', (tester) async {
+    final handle = tester.ensureSemantics();
+
+    await tester.pumpWidget(
+      app(messagesEnabled: true, personaId: 'maya', messages: [mayaNote]),
+    );
+
+    expect(find.bySemanticsLabel('Messages'), findsOneWidget);
+    expect(find.bySemanticsLabel('Messages\nMessages'), findsNothing);
+    expect(
+      tester.getSemantics(find.text('Messages')),
+      matchesSemantics(label: 'Messages', isHeader: true),
+    );
+    handle.dispose();
+  });
+
+  testWidgets(
+    'scrolls to the 20th matching row on a phone-sized viewport without overflow',
+    (tester) async {
+      bindPhoneViewport(tester);
+
+      await tester.pumpWidget(
+        app(
+          messagesEnabled: true,
+          personaId: 'maya',
+          messages: twentyMayaNotes(),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Note 1'), findsOneWidget);
+      expect(find.text('Note 20'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('Note 20'),
+        300,
+        scrollable: find.byType(Scrollable),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Note 20'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'unconstrained host can scroll a long matching list without overflow',
+    (tester) async {
+      bindPhoneViewport(tester);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: refugeTheme(SensoryMode.sage),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: DirectMessagesList(
+                messagesEnabled: true,
+                personaId: 'maya',
+                messages: twentyMayaNotes(),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+
+      await tester.scrollUntilVisible(
+        find.text('Note 20'),
+        300,
+        scrollable: find.byType(Scrollable),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Note 20'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
