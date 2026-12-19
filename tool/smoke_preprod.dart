@@ -12,19 +12,28 @@ Future<void> main(List<String> args) async {
     'https://bemademo.refugesite.com',
   );
 
+  const deadline = Duration(seconds: 15);
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
-    final health = await _get(client, '$gatewayBase/healthz');
+    final health = await _get(client, '$gatewayBase/healthz').timeout(deadline);
     _expectStatus('GET /healthz', health.status, 200);
     final decoded = jsonDecode(health.body) as Map<String, Object?>;
     if (decoded['status'] != 'ok') {
       throw StateError('Unexpected /healthz payload: ${health.body}');
     }
 
-    final token = await _postJson(client, '$gatewayBase/api/auth/token', '{}');
+    final token = await _postJson(
+      client,
+      '$gatewayBase/api/auth/token',
+      '{}',
+    ).timeout(deadline);
     _expectStatus('POST /api/auth/token (empty)', token.status, 400);
 
-    final stream = await _postJson(client, '$powerSyncBase/sync/stream', '{}');
+    final stream = await _postJson(
+      client,
+      '$powerSyncBase/sync/stream',
+      '{}',
+    ).timeout(deadline);
     _expectStatus('POST /sync/stream (unauth)', stream.status, 401);
 
     stdout.writeln(
