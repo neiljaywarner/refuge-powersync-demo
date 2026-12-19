@@ -4,6 +4,7 @@ import 'dart:io';
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
@@ -316,6 +317,8 @@ void main() {
   });
 
   group('RefugeBootstrapApp store initialize', () {
+    setUp(rootBundle.clear);
+
     testWidgets(
       'shows retry when PowerSync initialize fails instead of skipping runApp',
       (tester) async {
@@ -332,6 +335,63 @@ void main() {
         expect(find.textContaining('sqlite init failed'), findsOneWidget);
         expect(find.text('Retry'), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'successful bootstrap binds the store and persists edits to SQLite',
+      (tester) async {
+        final tempDir = Directory.systemTemp.createTempSync('refuge_ps_ui_');
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+        late final LivePowerSyncStore store;
+        // PowerSync initialize uses real I/O that FakeAsync never completes.
+        await tester.runAsync(() async {
+          store = await LivePowerSyncStore.open(
+            path: '${tempDir.path}/boot.sqlite',
+            endpoints: const RefugeEndpointConfig(
+              gatewayBaseUrl: 'http://127.0.0.1:8182',
+              powerSyncUrl: 'http://127.0.0.1:8085',
+            ),
+            config: FeatureConfig.communityOnly,
+            getFirebaseIdToken: () async => null,
+          );
+        });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [demoStartsOfflineProvider.overrideWithValue(true)],
+            child: RefugeBootstrapApp(openStore: () async => store),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(RefugePowerSyncDemoApp), findsOneWidget);
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(RefugePowerSyncDemoApp)),
+        );
+        expect(container.read(sanctuarySyncStoreProvider), same(store));
+
+        // Persist uses real SQLite I/O, so the write must start on the real
+        // async clock; FakeAsync never completes that Future.
+        await tester.runAsync(() async {
+          container
+              .read(demoSessionProvider.notifier)
+              .postReflection('Bootstrap persisted note');
+          await container.read(demoSessionProvider.notifier).flush();
+        });
+        await tester.pump();
+
+        final row = await tester.runAsync(
+          () => store.database.get(
+            'SELECT count(*) AS count FROM sanctuary_reflections',
+          ),
+        );
+        expect(row!['count'], 1);
+        expect(
+          container.read(demoSessionProvider).reflections.single.body,
+          'Bootstrap persisted note',
+        );
       },
     );
   });

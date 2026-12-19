@@ -67,6 +67,7 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
       final previous = _store;
       _store = opened;
       if (previous != null) unawaited(previous.close());
+      ref.read(bootstrappedSanctuarySyncStoreProvider.notifier).state = opened;
       ref.read(bundledTenantPackProvider.notifier).show(pack);
       setState(() => _ready = true);
     } catch (error) {
@@ -116,13 +117,7 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
         home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
-    final store = _store;
-    return ProviderScope(
-      overrides: [
-        if (store != null) sanctuarySyncStoreProvider.overrideWithValue(store),
-      ],
-      child: const RefugePowerSyncDemoApp(),
-    );
+    return const RefugePowerSyncDemoApp();
   }
 }
 

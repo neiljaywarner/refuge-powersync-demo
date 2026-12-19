@@ -355,6 +355,15 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   }
 }
 
+/// Store opened by [RefugeBootstrapApp] in the root [ProviderScope].
+///
+/// Riverpod 2 mounts providers without `dependencies` on the root container, so
+/// bootstrap writes the live store here instead of a nested [ProviderScope].
+final bootstrappedSanctuarySyncStoreProvider =
+    StateProvider<SanctuarySyncStore?>((ref) => null);
+
 /// Optional SQLite-backed PowerSync store; defaults to `null` for fast offline
 /// widget tests until configured via `--dart-define` or test overrides.
-final sanctuarySyncStoreProvider = Provider<SanctuarySyncStore?>((ref) => null);
+final sanctuarySyncStoreProvider = Provider<SanctuarySyncStore?>(
+  (ref) => ref.watch(bootstrappedSanctuarySyncStoreProvider),
+);
