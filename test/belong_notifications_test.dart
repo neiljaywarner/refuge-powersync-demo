@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 import 'package:refuge_powersync_demo/src/features/navigation/belong_bottom_nav.dart';
+import 'package:refuge_powersync_demo/src/features/notifications/notifications_provider.dart';
 import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
 
 void main() {
@@ -16,6 +17,9 @@ void main() {
       overrides: [
         featureConfigProvider.overrideWithValue(config),
         demoClockProvider.overrideWithValue(clock),
+        notificationsProvider.overrideWith(
+          (ref) => NotificationsNotifier(const []),
+        ),
         unreadNotificationCountProvider.overrideWith((ref) => unread),
       ],
       child: const RefugePowerSyncDemoApp(),
@@ -55,6 +59,6 @@ void main() {
     await tester.tap(find.byKey(const Key('bottom_nav_tab_notifications')));
     await tester.pump();
 
-    expect(find.text('2 unread'), findsOneWidget);
+    expect(find.text('Notifications (2 unread)'), findsOneWidget);
   });
 }
