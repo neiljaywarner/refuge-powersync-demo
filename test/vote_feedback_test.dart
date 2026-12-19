@@ -81,6 +81,7 @@ void main() {
     expect(validateOptionalContact('   '), isNull);
     expect(validateOptionalContact('hello@example.com'), isNull);
     expect(validateOptionalContact('+1 555 0100'), isNull);
+    expect(validateOptionalContact('(555) 010-0123'), isNull);
   });
 
   test('optional contact rejects a malformed non-blank value', () {
@@ -88,6 +89,13 @@ void main() {
     expect(error, isNotNull);
     expect(error, contains('email'));
     expect(error, contains('phone'));
+  });
+
+  test('optional contact rejects punctuation-only phone strings', () {
+    expect(validateOptionalContact('1------'), isNotNull);
+    expect(validateOptionalContact('12-34'), isNotNull);
+    expect(isValidPhoneContact('1------'), isFalse);
+    expect(isValidPhoneContact('+1 555 0100'), isTrue);
   });
 
   test('guest vote persists without inflating count on repeat or reload', () {
@@ -205,4 +213,235 @@ void main() {
     expect(find.textContaining('Sanctuary'), findsNothing);
     expect(find.textContaining('@'), findsNothing);
   });
+
+  testWidgets(
+    'About dialog stays overflow-free on a small phone with enlarged text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: refugeTheme(.sage),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(3)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showAboutTenantDialog(
+                  context,
+                  tenantName: 'Harbor House',
+                  buildStamp: 'qa-2026.12.19',
+                ),
+                child: const Text('Open about'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open about'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('about_tenant_dialog')), findsOneWidget);
+      expect(find.byKey(const Key('about_build_stamp')), findsOneWidget);
+      expect(find.textContaining('home screen'), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
+
+      await tester.drag(
+        find.byKey(const Key('about_tenant_dialog')),
+        const Offset(0, -120),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Close'), findsOneWidget);
+    },
+  );
+
+  test(
+    're-submit clears the stale error for a field that is now valid',
+    () async {
+      final store = seededStore();
+      final container = containerFor(store: store, voterId: 'guest-1');
+      addTearDown(container.dispose);
+      final notifier = container.read(voteFeedbackProvider.notifier);
+
+      expect(
+        await notifier.submitFeedback(
+          message: 'Please add a calmer night mode.',
+          optionalContact: 'not-a-contact',
+        ),
+        isFalse,
+      );
+      expect(container.read(voteFeedbackProvider).contactError, isNotNull);
+      expect(container.read(voteFeedbackProvider).messageError, isNull);
+
+      expect(
+        await notifier.submitFeedback(
+          message: '   ',
+          optionalContact: 'hello@example.com',
+        ),
+        isFalse,
+      );
+      expect(container.read(voteFeedbackProvider).contactError, isNull);
+      expect(container.read(voteFeedbackProvider).messageError, isNotNull);
+
+      expect(
+        await notifier.submitFeedback(message: '', optionalContact: '1------'),
+        isFalse,
+      );
+      expect(container.read(voteFeedbackProvider).contactError, isNotNull);
+      expect(container.read(voteFeedbackProvider).messageError, isNotNull);
+      expect(store.submittedFeedback, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'correcting contact then sending a blank note drops the old error',
+    (tester) async {
+      final store = seededStore();
+      final container = containerFor(store: store, voterId: 'guest-1');
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(harness(container, const VoteFeedbackSheet()));
+      await tester.enterText(
+        find.byKey(const Key('feedback_message_field')),
+        'Please add a calmer night mode.',
+      );
+      await tester.enterText(
+        find.byKey(const Key('feedback_contact_field')),
+        '1------',
+      );
+      await tester.tap(find.byKey(const Key('feedback_submit_button')));
+      await tester.pump();
+
+      expect(find.byKey(const Key('feedback_contact_error')), findsOneWidget);
+      expect(find.byKey(const Key('feedback_message_error')), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const Key('feedback_message_field')),
+        '',
+      );
+      await tester.enterText(
+        find.byKey(const Key('feedback_contact_field')),
+        '+1 555 0100',
+      );
+      await tester.tap(find.byKey(const Key('feedback_submit_button')));
+      await tester.pump();
+
+      expect(find.byKey(const Key('feedback_contact_error')), findsNothing);
+      expect(find.byKey(const Key('feedback_message_error')), findsOneWidget);
+      expect(store.submittedFeedback, isEmpty);
+    },
+  );
+
+  test('shared store snapshots hide another session private notes', () async {
+    final store = seededStore();
+    final memberA = containerFor(store: store, voterId: 'member-a');
+    final memberB = containerFor(store: store, voterId: 'member-b');
+    addTearDown(memberA.dispose);
+    addTearDown(memberB.dispose);
+
+    expect(
+      await memberA
+          .read(voteFeedbackProvider.notifier)
+          .submitFeedback(
+            message: 'Member A private note',
+            optionalContact: 'a@example.com',
+          ),
+      isTrue,
+    );
+    memberB.read(voteFeedbackProvider.notifier).reload();
+
+    expect(
+      memberA.read(voteFeedbackProvider).submittedFeedback.single.message,
+      'Member A private note',
+    );
+    expect(memberB.read(voteFeedbackProvider).submittedFeedback, isEmpty);
+    expect(store.submittedFeedback, hasLength(1));
+    expect(
+      store
+          .submittedFeedbackFor(
+            const VoteFeedbackSession(tenantId: tenantId, voterId: 'member-a'),
+          )
+          .single
+          .optionalContact,
+      'a@example.com',
+    );
+    expect(
+      memberA.read(voteFeedbackProvider).successMessage,
+      contains('this device'),
+    );
+    expect(
+      memberA.read(voteFeedbackProvider).successMessage,
+      isNot(contains('sent')),
+    );
+  });
+
+  test(
+    'resetSession clears one voter without touching the other session',
+    () async {
+      final store = seededStore();
+      const sessionA = VoteFeedbackSession(
+        tenantId: tenantId,
+        voterId: 'member-a',
+      );
+      const sessionB = VoteFeedbackSession(
+        tenantId: tenantId,
+        voterId: 'member-b',
+      );
+      final memberA = containerFor(store: store, voterId: 'member-a');
+      final memberB = containerFor(store: store, voterId: 'member-b');
+      addTearDown(memberA.dispose);
+      addTearDown(memberB.dispose);
+
+      await memberA.read(voteFeedbackProvider.notifier).castVote(featureId);
+      await memberB.read(voteFeedbackProvider.notifier).castVote(featureId);
+      await memberA
+          .read(voteFeedbackProvider.notifier)
+          .submitFeedback(message: 'A note');
+      await memberB
+          .read(voteFeedbackProvider.notifier)
+          .submitFeedback(message: 'B note');
+
+      store.resetSession(sessionA);
+      memberA.read(voteFeedbackProvider.notifier).reload();
+      memberB.read(voteFeedbackProvider.notifier).reload();
+
+      expect(
+        memberA.read(voteFeedbackProvider).featureById(featureId).voteCount,
+        1,
+      );
+      expect(
+        memberA.read(voteFeedbackProvider).featureById(featureId).hasVoted,
+        isFalse,
+      );
+      expect(memberA.read(voteFeedbackProvider).submittedFeedback, isEmpty);
+      expect(
+        memberB.read(voteFeedbackProvider).featureById(featureId).hasVoted,
+        isTrue,
+      );
+      expect(
+        memberB.read(voteFeedbackProvider).submittedFeedback.single.message,
+        'B note',
+      );
+      expect(store.submittedFeedbackFor(sessionB), hasLength(1));
+
+      store.reset();
+      memberA.read(voteFeedbackProvider.notifier).reload();
+      memberB.read(voteFeedbackProvider.notifier).reload();
+      expect(
+        memberB.read(voteFeedbackProvider).featureById(featureId).voteCount,
+        0,
+      );
+      expect(store.submittedFeedback, isEmpty);
+      expect(memberB.read(voteFeedbackProvider).submittedFeedback, isEmpty);
+    },
+  );
 }

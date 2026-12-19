@@ -47,6 +47,8 @@ class FeedbackSubmission {
     required this.message,
     required this.optionalContact,
     required this.createdAt,
+    required this.tenantId,
+    required this.voterId,
   });
 
   /// Note body.
@@ -57,6 +59,16 @@ class FeedbackSubmission {
 
   /// UTC timestamp of the send.
   final DateTime createdAt;
+
+  /// Tenant that owns this private note.
+  final String tenantId;
+
+  /// Voter that owns this private note.
+  final String voterId;
+
+  /// Whether [session] is the owner of this submission.
+  bool ownedBy(VoteFeedbackSession session) =>
+      tenantId == session.tenantId && voterId == session.voterId;
 }
 
 /// Tenant and voter identity for idempotent votes.
@@ -86,7 +98,7 @@ class VoteFeedbackState {
   /// Feature cards with the current voter's flags.
   final List<FeatureVoteItem> features;
 
-  /// Feedback already accepted by the store.
+  /// Private notes owned by the current session, oldest first.
   final List<FeedbackSubmission> submittedFeedback;
 
   /// True while a send is in flight.
@@ -150,13 +162,23 @@ String deterministicVoteId({
 }
 
 final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-final _phonePattern = RegExp(r'^\+?[0-9][0-9\s().-]{6,}$');
+final _phoneCharsPattern = RegExp(r'^\+?[0-9\s().-]+$');
+final _nonDigitPattern = RegExp(r'\D');
+const _minPhoneDigits = 7;
+const _maxPhoneDigits = 15;
+
+/// True when [value] is a phone number with enough digits, ignoring punctuation.
+bool isValidPhoneContact(String value) {
+  if (!_phoneCharsPattern.hasMatch(value)) return false;
+  final digits = value.replaceAll(_nonDigitPattern, '');
+  return digits.length >= _minPhoneDigits && digits.length <= _maxPhoneDigits;
+}
 
 /// Returns null when [value] is blank, an email, or a phone number.
 String? validateOptionalContact(String? value) {
   final trimmed = value?.trim() ?? '';
   if (trimmed.isEmpty) return null;
-  if (_emailPattern.hasMatch(trimmed) || _phonePattern.hasMatch(trimmed)) {
+  if (_emailPattern.hasMatch(trimmed) || isValidPhoneContact(trimmed)) {
     return null;
   }
   return 'Enter a valid email or phone number, or leave this blank.';
@@ -174,11 +196,17 @@ class VoteFeedbackStore {
   final Map<String, Set<String>> _voteIdsByFeature = {};
   final List<FeedbackSubmission> _submittedFeedback = [];
 
-  /// Accepted private feedback, oldest first.
+  /// Accepted private feedback from every session, oldest first.
   List<FeedbackSubmission> get submittedFeedback =>
       List<FeedbackSubmission>.unmodifiable(_submittedFeedback);
 
-  /// Snapshot of tallies for [session].
+  /// Private notes owned by [session], oldest first.
+  List<FeedbackSubmission> submittedFeedbackFor(VoteFeedbackSession session) =>
+      List<FeedbackSubmission>.unmodifiable(
+        _submittedFeedback.where((submission) => submission.ownedBy(session)),
+      );
+
+  /// Snapshot of tallies and this session's private notes.
   VoteFeedbackState snapshot(VoteFeedbackSession session) => VoteFeedbackState(
     features: [
       for (final feature in _catalog)
@@ -195,7 +223,7 @@ class VoteFeedbackStore {
               false,
         ),
     ],
-    submittedFeedback: submittedFeedback,
+    submittedFeedback: submittedFeedbackFor(session),
   );
 
   /// Records an idempotent vote for [session] on [featureId].
@@ -225,9 +253,39 @@ class VoteFeedbackStore {
     if (!votes.add(voteId)) votes.remove(voteId);
   }
 
-  /// Appends a validated private submission.
-  void addFeedback(FeedbackSubmission submission) =>
-      _submittedFeedback.add(submission);
+  /// Appends a validated private submission owned by [session].
+  void addFeedback({
+    required VoteFeedbackSession session,
+    required FeedbackSubmission submission,
+  }) => _submittedFeedback.add(
+    FeedbackSubmission(
+      message: submission.message,
+      optionalContact: submission.optionalContact,
+      createdAt: submission.createdAt,
+      tenantId: session.tenantId,
+      voterId: session.voterId,
+    ),
+  );
+
+  /// Drops votes and private notes for [session] while leaving other sessions.
+  void resetSession(VoteFeedbackSession session) {
+    for (final feature in _catalog) {
+      _voteIdsByFeature[feature.id]?.remove(
+        deterministicVoteId(
+          tenantId: session.tenantId,
+          featureId: feature.id,
+          voterId: session.voterId,
+        ),
+      );
+    }
+    _submittedFeedback.removeWhere((submission) => submission.ownedBy(session));
+  }
+
+  /// Clears every vote and private note in this in-memory store.
+  void reset() {
+    _voteIdsByFeature.clear();
+    _submittedFeedback.clear();
+  }
 }
 
 /// Default local feature cards for the Vote & Feedback sheet.
@@ -302,14 +360,14 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
   }) async {
     if (_submitInFlight) return false;
     final contactError = validateOptionalContact(optionalContact);
-    if (contactError != null) {
-      state = state.copyWith(contactError: contactError, successMessage: null);
-      return false;
-    }
     final trimmed = message.trim();
-    if (trimmed.isEmpty) {
+    final messageError = trimmed.isEmpty
+        ? 'Write a short note before sending.'
+        : null;
+    if (contactError != null || messageError != null) {
       state = state.copyWith(
-        messageError: 'Write a short note before sending.',
+        contactError: contactError,
+        messageError: messageError,
         successMessage: null,
       );
       return false;
@@ -325,19 +383,23 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
       await Future<void>.delayed(const Duration(milliseconds: 80));
       final contact = optionalContact?.trim();
       _store.addFeedback(
-        FeedbackSubmission(
+        session: _session,
+        submission: FeedbackSubmission(
           message: trimmed,
           optionalContact: (contact == null || contact.isEmpty)
               ? null
               : contact,
           createdAt: DateTime.now().toUtc(),
+          tenantId: _session.tenantId,
+          voterId: _session.voterId,
         ),
       );
       state = _store
           .snapshot(_session)
           .copyWith(
             submitting: false,
-            successMessage: 'Thanks. Your note was sent privately.',
+            successMessage:
+                'Thanks. Your note was saved privately on this device.',
           );
       return true;
     } finally {
