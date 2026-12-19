@@ -33,6 +33,8 @@ jobs:
           git checkout -- pubspec.yaml
           dart analyze --fatal-infos
           cp "$RUNNER_TEMP/pubspec.resolved.yaml" pubspec.yaml
+      - name: BDD widget tests
+        run: flutter test test/features --reporter expanded
       - name: Test
         run: flutter test
 
