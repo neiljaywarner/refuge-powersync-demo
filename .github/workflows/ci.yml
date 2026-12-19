@@ -36,7 +36,22 @@ jobs:
       - name: BDD widget tests
         run: flutter test test/features --reporter expanded
       - name: Test
-        run: flutter test
+        run: |
+          flutter test --coverage
+          awk -F: '
+            /^LF:/ { lf += $2 }
+            /^LH:/ { lh += $2 }
+            END {
+              pct = (lf > 0) ? (100.0 * lh / lf) : 0
+              printf "LCOV summary: LF=%d LH=%d coverage=%.2f%%\n", lf, lh, pct
+            }
+          ' coverage/lcov.info
+      - name: Upload LCOV coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: lcov
+          path: coverage/lcov.info
+          retention-days: 7
 
   powersync-roundtrip:
     runs-on: ubuntu-latest
