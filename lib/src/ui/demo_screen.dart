@@ -67,6 +67,43 @@ class RefugeDemoScreen extends HookConsumerWidget {
         ))
           note,
     ];
+    final inbox = [
+      for (final message in session.messages)
+        if (message.senderId == session.personaId ||
+            message.recipientId == session.personaId)
+          message,
+    ];
+    void openVoteFeedback() {
+      final voteSession = VoteFeedbackSession(
+        tenantId: tenant.slug,
+        voterId: session.personaId,
+      );
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheetContext) {
+          final keyboardInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
+          final screenHeight = MediaQuery.sizeOf(sheetContext).height;
+          final closedHeight = screenHeight * 0.85;
+          final sheetHeight = keyboardInset > 0
+              ? (screenHeight - keyboardInset).clamp(0.0, closedHeight)
+              : closedHeight;
+          return ProviderScope(
+            overrides: [
+              voteFeedbackSessionProvider.overrideWithValue(voteSession),
+              voteFeedbackProvider.overrideWith(VoteFeedbackController.new),
+            ],
+            child: Padding(
+              padding: .only(bottom: keyboardInset),
+              child: SizedBox(
+                height: sheetHeight,
+                child: const VoteFeedbackSheet(),
+              ),
+            ),
+          );
+        },
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -76,6 +113,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
             button: true,
             label: 'Sensory settings',
             excludeSemantics: true,
+            onTap: () => Scaffold.of(context).openDrawer(),
             child: IconButton(
               tooltip: 'Sensory settings',
               icon: const Icon(Icons.tune),
@@ -114,6 +152,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   button: true,
                   label: _syncChipLabel(session),
                   excludeSemantics: true,
+                  onTap: () =>
+                      sessionNotifier.setOffline(value: !session.offline),
                   child: LiveSyncStatusChip(
                     state: session.effectiveSyncState,
                     pendingCount: session.effectivePendingCount,
@@ -165,6 +205,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       label: 'Sensory theme',
                       hint: 'Switches to the next sensory theme',
                       excludeSemantics: true,
+                      onTap: () => persistSensoryMode(context, next),
                       child: TextButton(
                         onPressed: () => persistSensoryMode(context, next),
                         child: Text(
@@ -215,49 +256,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       button: true,
                       label: 'Vote & Feedback',
                       excludeSemantics: true,
+                      onTap: openVoteFeedback,
                       child: TextButton(
-                        onPressed: () {
-                          final voteSession = VoteFeedbackSession(
-                            tenantId: tenant.slug,
-                            voterId: session.personaId,
-                          );
-                          showModalBottomSheet<void>(
-                            context: context,
-                            isScrollControlled: true,
-                            builder: (sheetContext) {
-                              final keyboardInset = MediaQuery.viewInsetsOf(
-                                sheetContext,
-                              ).bottom;
-                              final screenHeight = MediaQuery.sizeOf(
-                                sheetContext,
-                              ).height;
-                              final closedHeight = screenHeight * 0.85;
-                              final sheetHeight = keyboardInset > 0
-                                  ? (screenHeight - keyboardInset).clamp(
-                                      0.0,
-                                      closedHeight,
-                                    )
-                                  : closedHeight;
-                              return ProviderScope(
-                                overrides: [
-                                  voteFeedbackSessionProvider.overrideWithValue(
-                                    voteSession,
-                                  ),
-                                  voteFeedbackProvider.overrideWith(
-                                    VoteFeedbackController.new,
-                                  ),
-                                ],
-                                child: Padding(
-                                  padding: .only(bottom: keyboardInset),
-                                  child: SizedBox(
-                                    height: sheetHeight,
-                                    child: const VoteFeedbackSheet(),
-                                  ),
-                                ),
-                              );
-                            },
-                          );
-                        },
+                        onPressed: openVoteFeedback,
                         child: Text(
                           'Vote & Feedback',
                           style: theme.textTheme.labelLarge,
@@ -286,13 +287,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         ),
                       ),
                       metrics.gapBox,
-                      Semantics(
-                        identifier: 'spaces_tab',
-                        container: true,
-                        label: 'Spaces',
-                        excludeSemantics: true,
-                        child: const SpacesDirectory(),
-                      ),
+                      const SpacesDirectory(),
                       metrics.gapBox,
                       const FeedComposer(),
                       metrics.gapBox,
@@ -334,6 +329,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                           button: true,
                           label: 'Reflection composer',
                           excludeSemantics: true,
+                          onTap: sessionNotifier.repeatReflection,
                           child: TextButton(
                             onPressed: sessionNotifier.repeatReflection,
                             child: Text(
@@ -358,7 +354,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   if (tab == BelongTab.notifications)
                     const NotificationsPanel(),
                   if (tab == BelongTab.messages && config.messagesEnabled) ...[
-                    if (session.messages.isEmpty)
+                    if (inbox.isEmpty)
                       EmptyStateCard(
                         icon: Icons.mail_outline_rounded,
                         title: 'No messages yet',
@@ -366,8 +362,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
                             ? 'This demo keeps direct messages on the device.'
                             : 'Messages with neighbors appear here.',
                       ),
-                    if (session.messages.isNotEmpty)
-                      for (final message in session.messages)
+                    if (inbox.isNotEmpty)
+                      for (final message in inbox)
                         Text(message.body, style: theme.textTheme.bodyLarge),
                     TextButton(
                       onPressed: sessionNotifier.sendMessage,
@@ -394,6 +390,7 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     button: true,
                     label: 'Sync inspector',
                     excludeSemantics: true,
+                    onTap: () => _showSyncInspector(context, session),
                     child: TextButton(
                       onPressed: () => _showSyncInspector(context, session),
                       child: Text(

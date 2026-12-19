@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+// material_ui is not shipped in this Flutter SDK yet.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
@@ -91,6 +94,58 @@ void main() {
       find.text('Notes stay on this device until the gateway accepts them.'),
       findsNothing,
     );
+  });
+
+  testWidgets('home keeps space filters reachable to assistive tech', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final pack = _readBelongPack();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bundledTenantPackProvider.overrideWith(
+              () => _PinnedBundledTenantPack(pack),
+            ),
+            demoSignedInProvider.overrideWithValue(true),
+          ],
+          child: const RefugePowerSyncDemoApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsIdentifier('spaces_tab'), findsOneWidget);
+      expect(find.bySemanticsIdentifier('spaces_filter_all'), findsOneWidget);
+      expect(find.bySemanticsIdentifier('space_tile_notes'), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('messages inbox stays scoped to the active persona', (
+    tester,
+  ) async {
+    final pack = _readBelongPack();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bundledTenantPackProvider.overrideWith(
+            () => _PinnedBundledTenantPack(pack),
+          ),
+          demoSignedInProvider.overrideWithValue(true),
+        ],
+        child: const RefugePowerSyncDemoApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bottom_nav_tab_messages')));
+    await tester.pumpAndSettle();
+    expect(find.text('Checking in before Sunday gathering.'), findsOneWidget);
+
+    await tester.tap(find.text('Alex'));
+    await tester.pumpAndSettle();
+    expect(find.text('Checking in before Sunday gathering.'), findsNothing);
+    expect(find.text('No messages yet'), findsOneWidget);
   });
 
   test(

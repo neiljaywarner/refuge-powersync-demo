@@ -194,6 +194,7 @@ class _NavTab extends StatelessWidget {
       container: true,
       label: '${tab.label} tab',
       excludeSemantics: true,
+      onTap: onTap,
       child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(

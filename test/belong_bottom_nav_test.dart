@@ -108,6 +108,21 @@ void main() {
     expect(find.byKey(const Key('feed_composer_field')), findsNothing);
   });
 
+  testWidgets('bottom tabs expose a semantics tap action', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(navHarness());
+      await tester.pump();
+      final search = tester.getSemantics(
+        find.byKey(const Key('bottom_nav_tab_search')),
+      );
+      expect(search.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      expect(search.label, 'Search tab');
+    } finally {
+      semantics.dispose();
+    }
+  });
+
   testWidgets('the bar stays a short strip and the body keeps height', (
     tester,
   ) async {
