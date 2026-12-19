@@ -86,7 +86,7 @@ void main() {
     }
   });
 
-  testWidgets('feed composer keeps the existing reflection field identifier', (
+  testWidgets('feed composer keeps the Slice 4 reflection input identifier', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -106,12 +106,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.bySemanticsIdentifier('feed_composer_field'), findsOneWidget);
+      expect(
+        find.bySemanticsIdentifier('reflection_composer_input'),
+        findsOneWidget,
+      );
       expect(
         tester
-            .getSemantics(find.bySemanticsIdentifier('feed_composer_field'))
+            .getSemantics(
+              find.bySemanticsIdentifier('reflection_composer_input'),
+            )
             .hint,
-        'Writes a reflection on this device',
+        'Write a reflection for the feed',
       );
       expect(
         find.bySemanticsIdentifier('composer_add_meme_button'),
