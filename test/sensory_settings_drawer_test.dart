@@ -103,6 +103,11 @@ void main() {
     );
     scaffoldKey.currentState!.openDrawer();
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Audio preview is not available yet'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Audio preview is not available yet'), findsOneWidget);
   });
 
