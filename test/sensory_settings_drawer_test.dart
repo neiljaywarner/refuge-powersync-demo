@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/src/sensory/sensory_preferences.dart';
 import 'package:refuge_powersync_demo/src/sensory/sensory_settings_drawer.dart';
+import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
 import 'package:refuge_powersync_demo/src/ui/moderation/moderation_controls.dart';
 
 import 'dart:async';
@@ -90,6 +91,7 @@ void main() {
     final scaffoldKey = GlobalKey<ScaffoldState>();
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [devChromeEnabledProvider.overrideWithValue(false)],
         child: MaterialApp(
           home: Scaffold(
             key: scaffoldKey,
