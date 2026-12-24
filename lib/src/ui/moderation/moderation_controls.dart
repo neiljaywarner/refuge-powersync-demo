@@ -140,7 +140,7 @@ class _AccountSettingsSheet extends ConsumerWidget {
     );
     final theme = Theme.of(context);
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
