@@ -116,10 +116,13 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
-          ),
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            );
+          },
           home: Builder(
             builder: (context) => TextButton(
               onPressed: () => showAccountSettingsSheet(context),
