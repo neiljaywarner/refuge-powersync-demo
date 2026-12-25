@@ -156,12 +156,17 @@ void main() {
     (tester) async {
       for (final mode in SensoryMode.values) {
         await tester.pumpWidget(navHarness(mode: mode));
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         final nav = tester.widget<Material>(
           find.byKey(const Key('belong_bottom_nav')),
         );
         final background = nav.color!;
+        expect(
+          background,
+          refugeTheme(mode).scaffoldBackgroundColor,
+          reason: '$mode nav background should match settled theme',
+        );
         for (final name in tabNames) {
           for (final selected in [false, true]) {
             final other = name == 'home' ? 'search' : 'home';
@@ -224,7 +229,7 @@ void main() {
       );
 
       final label = tester.renderObject<RenderParagraph>(
-        find.byKey(const Key('bottom_nav_label_notifications')),
+        find.byKey(Key('bottom_nav_label_notifications')),
       );
       expect(label.didExceedMaxLines, isFalse);
       expect(
