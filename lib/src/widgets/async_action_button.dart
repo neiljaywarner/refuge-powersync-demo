@@ -90,8 +90,12 @@ class _AsyncActionButtonState extends State<AsyncActionButton> {
         : Stack(
             alignment: .center,
             children: [
-              Opacity(opacity: 0, child: IgnorePointer(child: _idleChild)),
-              const _BusySpinner(),
+              Opacity(
+                opacity: 0,
+                alwaysIncludeSemantics: true,
+                child: IgnorePointer(child: _idleChild),
+              ),
+              const ExcludeSemantics(child: _BusySpinner()),
             ],
           );
 
