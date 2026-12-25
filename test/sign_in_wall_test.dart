@@ -71,6 +71,10 @@ void main() {
         final expectedError = copy.messageFor(.wrongPassword);
         expect(find.text(expectedError), findsOneWidget);
         expect(
+          find.bySemanticsLabel(RegExp(RegExp.escape(expectedError))),
+          findsOneWidget,
+        );
+        expect(
           tester.getSemantics(find.text(expectedError)).label,
           expectedError,
         );
