@@ -130,7 +130,6 @@ class SignInWall extends HookConsumerWidget {
                   Semantics(
                     identifier: 'sign_in_error_message',
                     liveRegion: true,
-                    label: errorMessage.value,
                     child: Text(
                       errorMessage.value!,
                       style: TextStyle(
