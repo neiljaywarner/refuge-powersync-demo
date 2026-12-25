@@ -14,6 +14,7 @@ import 'src/features/feature_config.dart';
 import 'src/sensory/sensory_preferences.dart';
 import 'src/tenant/tenant_pack.dart';
 import 'src/ui/demo_screen.dart';
+import 'src/ui/demo_session.dart';
 import 'src/ui/refuge_theme.dart' show refugeTheme;
 
 /// Boots the bundled tenant pack and PowerSync store, then hands off to
@@ -36,6 +37,7 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
   var _ready = false;
   Object? _loadError;
   SanctuarySyncStore? _store;
+  Future<void> Function()? _flushPendingWrites;
 
   @override
   void initState() {
@@ -46,9 +48,27 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
   @override
   void dispose() {
     final store = _store;
+    final flush = _flushPendingWrites;
     _store = null;
-    if (store != null) unawaited(store.close());
+    _flushPendingWrites = null;
+    if (store != null) {
+      final pendingWrites = flush?.call() ?? Future<void>.value();
+      unawaited(_closeStoreAfterFlush(store, pendingWrites));
+    }
     super.dispose();
+  }
+
+  Future<void> _closeStoreAfterFlush(
+    SanctuarySyncStore store,
+    Future<void> pendingWrites,
+  ) async {
+    try {
+      await pendingWrites;
+    } catch (_) {
+      // Queued write errors are handled by DemoSessionNotifier; always close store.
+    } finally {
+      await store.close();
+    }
   }
 
   Future<void> _load() async {
@@ -65,10 +85,17 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
         return;
       }
       final previous = _store;
+      final previousFlush = _flushPendingWrites;
       _store = opened;
-      if (previous != null) unawaited(previous.close());
+      if (previous != null) {
+        final pendingWrites = previousFlush?.call() ?? Future<void>.value();
+        unawaited(_closeStoreAfterFlush(previous, pendingWrites));
+      }
       ref.read(bootstrappedSanctuarySyncStoreProvider.notifier).state = opened;
       ref.read(bundledTenantPackProvider.notifier).show(pack);
+      _flushPendingWrites = opened == null
+          ? null
+          : ref.read(demoSessionProvider.notifier).flush;
       setState(() => _ready = true);
     } catch (error) {
       await opened?.close();

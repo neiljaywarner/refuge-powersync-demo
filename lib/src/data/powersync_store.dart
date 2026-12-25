@@ -9,6 +9,24 @@ import '../ui/demo_session.dart';
 import 'powersync_schema.dart';
 import 'refuge_powersync_connector.dart';
 
+/// Runs [initialize] and closes the underlying SQLite pool via [closePool] if
+/// initialization throws, so a subsequent retry never leaks an open pool (`#190`).
+Future<void> initializeWithCleanup({
+  required Future<void> Function() initialize,
+  required Future<void> Function() closePool,
+}) async {
+  try {
+    await initialize();
+  } catch (_) {
+    try {
+      await closePool();
+    } catch (_) {
+      // Best-effort cleanup; always preserve the original initialization error.
+    }
+    rethrow;
+  }
+}
+
 /// Read-only view of one fellowship space synced from `sanctuary_spaces`.
 final class SpaceSummary {
   /// Creates a space summary.
@@ -99,6 +117,8 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   ///
   /// Awaits [ps.PowerSyncDatabase.initialize] before returning so callers can
   /// subscribe to SQLite `watch` streams without racing an unopened database.
+  /// If initialization fails, closes the underlying SQLite pool before rethrowing
+  /// so retries never leak a duplicate pool on the same file (`#190`).
   static Future<LivePowerSyncStore> open({
     required String path,
     required RefugeEndpointConfig endpoints,
@@ -108,7 +128,10 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   }) async {
     final log = deadLetters ?? DeadLetterLog();
     final db = ps.PowerSyncDatabase(schema: schemaFor(config), path: path);
-    await db.initialize();
+    await initializeWithCleanup(
+      initialize: db.initialize,
+      closePool: db.database.close,
+    );
     final connector = RefugePowerSyncConnector(
       gatewayBaseUrl: endpoints.gatewayBaseUrl,
       powerSyncUrl: endpoints.powerSyncUrl,
