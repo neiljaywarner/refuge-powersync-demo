@@ -37,6 +37,7 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
   var _ready = false;
   Object? _loadError;
   SanctuarySyncStore? _store;
+  Future<void> Function()? _flushPendingWrites;
 
   @override
   void initState() {
@@ -47,16 +48,15 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
   @override
   void dispose() {
     final store = _store;
+    final flush = _flushPendingWrites;
     _store = null;
+    _flushPendingWrites = null;
     if (store != null) {
-      final pendingWrites = _pendingWrites();
+      final pendingWrites = flush?.call() ?? Future<void>.value();
       unawaited(_closeStoreAfterFlush(store, pendingWrites));
     }
     super.dispose();
   }
-
-  Future<void> _pendingWrites() =>
-      _ready ? ref.read(demoSessionProvider.notifier).flush() : .value();
 
   Future<void> _closeStoreAfterFlush(
     SanctuarySyncStore store,
@@ -85,15 +85,17 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
         return;
       }
       final previous = _store;
-      final pendingWrites = previous == null
-          ? Future<void>.value()
-          : ref.read(demoSessionProvider.notifier).flush();
+      final previousFlush = _flushPendingWrites;
       _store = opened;
       if (previous != null) {
+        final pendingWrites = previousFlush?.call() ?? Future<void>.value();
         unawaited(_closeStoreAfterFlush(previous, pendingWrites));
       }
       ref.read(bootstrappedSanctuarySyncStoreProvider.notifier).state = opened;
       ref.read(bundledTenantPackProvider.notifier).show(pack);
+      _flushPendingWrites = opened == null
+          ? null
+          : ref.read(demoSessionProvider.notifier).flush;
       setState(() => _ready = true);
     } catch (error) {
       await opened?.close();
