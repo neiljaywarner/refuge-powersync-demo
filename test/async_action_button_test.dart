@@ -176,17 +176,33 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('child-only buttons keep the child accessible name', (
+  testWidgets('child-only buttons keep the child accessible name while busy', (
     tester,
   ) async {
+    final gate = Completer<void>();
     final handle = tester.ensureSemantics();
 
     await tester.pumpWidget(
       harness(
-        AsyncActionButton(onPressed: () async {}, child: const Text('Save')),
+        AsyncActionButton(
+          onPressed: () => gate.future,
+          child: const Text('Save'),
+        ),
       ),
     );
 
+    expect(find.bySemanticsLabel('Save'), findsOneWidget);
+
+    await tester.tap(find.byType(AsyncActionButton));
+    await tester.pump();
+
+    expect(spinner(), findsOneWidget);
+    expect(find.bySemanticsLabel('Save'), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(spinner(), findsNothing);
     expect(find.bySemanticsLabel('Save'), findsOneWidget);
     handle.dispose();
   });

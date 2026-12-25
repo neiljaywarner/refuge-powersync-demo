@@ -83,7 +83,17 @@ class _AsyncActionButtonState extends State<AsyncActionButton> {
     final idleLabel = widget.semanticLabel ?? widget.label;
     final semanticsLabel = _busy ? (widget.busyLabel ?? idleLabel) : idleLabel;
     final onPressed = _enabled ? _handlePressed : null;
-    final child = _busy ? const _BusySpinner() : _idleChild;
+    final child = !_busy
+        ? _idleChild
+        : semanticsLabel != null
+        ? const _BusySpinner()
+        : Stack(
+            alignment: .center,
+            children: [
+              Opacity(opacity: 0, child: IgnorePointer(child: _idleChild)),
+              const _BusySpinner(),
+            ],
+          );
 
     final button = switch (widget.variant) {
       .filled => FilledButton(
