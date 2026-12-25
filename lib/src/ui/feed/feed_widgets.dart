@@ -140,7 +140,7 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
           child: AsyncSingleSendButton(
             inFlight: inFlight,
             onPressed: _send,
-            semanticLabel: 'Publish reflection',
+            semanticLabel: 'Send reflection',
             semanticHint: 'Shares this reflection with the feed',
             semanticsIdentifier: 'publish_reflection_button',
           ),

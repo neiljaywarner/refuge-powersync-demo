@@ -571,7 +571,7 @@ class MemberProfileSheet extends HookConsumerWidget {
               button: true,
               enabled: !saving,
               label: 'Save Profile',
-              hint: 'Saves display name, bio, and fellowship details',
+              hint: 'Saves display name and member directory visibility',
               excludeSemantics: true,
               onTap: saving ? null : save,
               child: FilledButton(
