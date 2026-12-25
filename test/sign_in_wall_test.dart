@@ -39,8 +39,9 @@ void main() {
     });
 
     testWidgets(
-      'wrong password shows friendly copy and preserves email field',
+      'wrong password shows friendly copy once in semantics and preserves email field',
       (tester) async {
+        final semantics = tester.ensureSemantics();
         await tester.pumpWidget(
           ProviderScope(
             child: MaterialApp(
@@ -67,7 +68,12 @@ void main() {
         await tester.pumpAndSettle();
 
         const copy = AuthErrorCopy.tenantDefault();
-        expect(find.text(copy.messageFor(.wrongPassword)), findsOneWidget);
+        final expectedError = copy.messageFor(.wrongPassword);
+        expect(find.text(expectedError), findsOneWidget);
+        expect(
+          tester.getSemantics(find.text(expectedError)).label,
+          expectedError,
+        );
         expect(find.textContaining('firebase_auth'), findsNothing);
         expect(find.text('member@example.com'), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -79,6 +85,7 @@ void main() {
               .onPressed,
           isNotNull,
         );
+        semantics.dispose();
       },
     );
 
