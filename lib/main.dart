@@ -14,6 +14,7 @@ import 'src/features/feature_config.dart';
 import 'src/sensory/sensory_preferences.dart';
 import 'src/tenant/tenant_pack.dart';
 import 'src/ui/demo_screen.dart';
+import 'src/ui/demo_session.dart';
 import 'src/ui/refuge_theme.dart' show refugeTheme;
 
 /// Boots the bundled tenant pack and PowerSync store, then hands off to
@@ -47,8 +48,27 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
   void dispose() {
     final store = _store;
     _store = null;
-    if (store != null) unawaited(store.close());
+    if (store != null) {
+      final pendingWrites = _pendingWrites();
+      unawaited(_closeStoreAfterFlush(store, pendingWrites));
+    }
     super.dispose();
+  }
+
+  Future<void> _pendingWrites() =>
+      _ready ? ref.read(demoSessionProvider.notifier).flush() : .value();
+
+  Future<void> _closeStoreAfterFlush(
+    SanctuarySyncStore store,
+    Future<void> pendingWrites,
+  ) async {
+    try {
+      await pendingWrites;
+    } catch (_) {
+      // Queued write errors are handled by DemoSessionNotifier; always close store.
+    } finally {
+      await store.close();
+    }
   }
 
   Future<void> _load() async {
@@ -65,8 +85,13 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
         return;
       }
       final previous = _store;
+      final pendingWrites = previous == null
+          ? Future<void>.value()
+          : ref.read(demoSessionProvider.notifier).flush();
       _store = opened;
-      if (previous != null) unawaited(previous.close());
+      if (previous != null) {
+        unawaited(_closeStoreAfterFlush(previous, pendingWrites));
+      }
       ref.read(bootstrappedSanctuarySyncStoreProvider.notifier).state = opened;
       ref.read(bundledTenantPackProvider.notifier).show(pack);
       setState(() => _ready = true);
