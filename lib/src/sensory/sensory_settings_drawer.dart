@@ -117,9 +117,11 @@ class SensorySettingsDrawer extends ConsumerWidget {
                     'Turns the calm soundscape preview on or off. This demo plays no audio.',
                 child: SwitchListTile(
                   title: const Text('Calm soundscapes (preview)'),
-                  subtitle: devChrome
-                      ? const Text('Contract only — no audio in the MIT demo.')
-                      : null,
+                  subtitle: Text(
+                    devChrome
+                        ? 'Contract only — no audio in the MIT demo.'
+                        : 'Audio preview is not available yet',
+                  ),
                   value: soundscapeOn,
                   onChanged: (value) =>
                       ref.read(soundscapeEnabledProvider.notifier).state =

@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/src/sensory/sensory_preferences.dart';
 import 'package:refuge_powersync_demo/src/sensory/sensory_settings_drawer.dart';
+import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
+import 'package:refuge_powersync_demo/src/ui/moderation/moderation_controls.dart';
+
 import 'dart:async';
 
 import 'package:refuge_ui/refuge_ui.dart';
@@ -79,6 +82,71 @@ void main() {
     expect(find.byType(SensorySettingsDrawer), findsNothing);
     store.releaseWrite();
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('soundscape row explains unavailability in public copy', (
+    tester,
+  ) async {
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [devChromeEnabledProvider.overrideWithValue(false)],
+        child: MaterialApp(
+          home: Scaffold(
+            key: scaffoldKey,
+            drawer: const Drawer(child: SensorySettingsDrawer()),
+            body: const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    scaffoldKey.currentState!.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Audio preview is not available yet'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Audio preview is not available yet'), findsOneWidget);
+  });
+
+  testWidgets('account settings sheet scrolls on short large-text screens', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(640, 260)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            );
+          },
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showAccountSettingsSheet(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(SingleChildScrollView),
+      ),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.byKey(const Key('account_delete')));
     expect(tester.takeException(), isNull);
   });
 }
