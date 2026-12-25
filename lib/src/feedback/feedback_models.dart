@@ -81,6 +81,16 @@ class VoteFeedbackSession {
 
   /// Guest or member id. Repeat votes reuse this id.
   final String voterId;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoteFeedbackSession &&
+          other.tenantId == tenantId &&
+          other.voterId == voterId;
+
+  @override
+  int get hashCode => Object.hash(tenantId, voterId);
 }
 
 /// Sheet and tally state for [VoteFeedbackController].
@@ -319,6 +329,7 @@ final voteFeedbackSessionProvider = Provider<VoteFeedbackSession>(
 /// Idempotent votes and private feedback validation.
 class VoteFeedbackController extends Notifier<VoteFeedbackState> {
   var _submitInFlight = false;
+  var _disposed = false;
 
   VoteFeedbackStore get _store => ref.read(voteFeedbackStoreProvider);
 
@@ -326,6 +337,8 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
 
   @override
   VoteFeedbackState build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
     ref.watch(voteFeedbackStoreProvider);
     ref.watch(voteFeedbackSessionProvider);
     return _store.snapshot(_session);
@@ -372,6 +385,8 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
       );
       return false;
     }
+    final session = _session;
+    final store = _store;
     _submitInFlight = true;
     state = state.copyWith(
       submitting: true,
@@ -381,21 +396,22 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
     );
     try {
       await Future<void>.delayed(const Duration(milliseconds: 80));
+      if (_disposed || _session != session) return false;
       final contact = optionalContact?.trim();
-      _store.addFeedback(
-        session: _session,
+      store.addFeedback(
+        session: session,
         submission: FeedbackSubmission(
           message: trimmed,
           optionalContact: (contact == null || contact.isEmpty)
               ? null
               : contact,
           createdAt: DateTime.now().toUtc(),
-          tenantId: _session.tenantId,
-          voterId: _session.voterId,
+          tenantId: session.tenantId,
+          voterId: session.voterId,
         ),
       );
-      state = _store
-          .snapshot(_session)
+      state = store
+          .snapshot(session)
           .copyWith(
             submitting: false,
             successMessage:
@@ -404,7 +420,7 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
       return true;
     } finally {
       _submitInFlight = false;
-      if (state.submitting) {
+      if (!_disposed && state.submitting) {
         state = state.copyWith(submitting: false);
       }
     }

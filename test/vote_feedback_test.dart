@@ -444,4 +444,66 @@ void main() {
       expect(memberB.read(voteFeedbackProvider).submittedFeedback, isEmpty);
     },
   );
+
+  test(
+    'switching session mid-flight never stores feedback under the new session',
+    () async {
+      final store = seededStore();
+      const sessionA = VoteFeedbackSession(
+        tenantId: tenantId,
+        voterId: 'member-a',
+      );
+      const sessionB = VoteFeedbackSession(
+        tenantId: tenantId,
+        voterId: 'member-b',
+      );
+      final activeSession = StateProvider<VoteFeedbackSession>((_) => sessionA);
+      final container = ProviderContainer(
+        overrides: [
+          voteFeedbackStoreProvider.overrideWithValue(store),
+          voteFeedbackSessionProvider.overrideWith(
+            (ref) => ref.watch(activeSession),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final submission = container
+          .read(voteFeedbackProvider.notifier)
+          .submitFeedback(message: 'Session A note');
+      container.read(activeSession.notifier).state = sessionB;
+      container.read(voteFeedbackProvider);
+
+      expect(await submission, isFalse);
+      expect(store.submittedFeedbackFor(sessionB), isEmpty);
+      expect(store.submittedFeedback, isEmpty);
+      expect(container.read(voteFeedbackProvider).submittedFeedback, isEmpty);
+    },
+  );
+
+  test(
+    'disposing the container mid-flight cancels submitFeedback without throwing',
+    () async {
+      final store = seededStore();
+      final container = containerFor(store: store, voterId: 'member-a');
+
+      final submission = container
+          .read(voteFeedbackProvider.notifier)
+          .submitFeedback(message: 'In-flight note');
+      container.dispose();
+
+      expect(await submission, isFalse);
+      expect(store.submittedFeedback, isEmpty);
+    },
+  );
+
+  test('VoteFeedbackSession compares by tenantId and voterId value', () {
+    final first = VoteFeedbackSession(tenantId: tenantId, voterId: 'member-a');
+    final equal = VoteFeedbackSession(tenantId: tenantId, voterId: 'member-a');
+    final other = VoteFeedbackSession(tenantId: tenantId, voterId: 'member-b');
+
+    expect(first, equals(equal));
+    expect(first.hashCode, equals(equal.hashCode));
+    expect(first, isNot(equals(other)));
+  });
 }
