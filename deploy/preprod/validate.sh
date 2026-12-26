@@ -16,6 +16,7 @@ require_file() {
 
 require_file "$preprod/compose.yaml"
 require_file "$preprod/Caddyfile.snippet"
+require_file "$preprod/Caddyfile.serverpod.snippet"
 require_file "$preprod/.env.example"
 require_file "$preprod/.gitignore"
 require_file "$preprod/RUNBOOK.md"
@@ -84,6 +85,58 @@ has "$preprod/Caddyfile.snippet" "/healthz"
 has "$preprod/Caddyfile.snippet" "refuge_ps_live_powersync:8080"
 has "$preprod/Caddyfile.snippet" "refuge_ps_live_gateway:8080"
 has "$preprod/Caddyfile.snippet" "demo.refugesite.com"
+
+has "$preprod/Caddyfile.serverpod.snippet" "(refuge_ps_serverpod_routes)"
+has "$preprod/Caddyfile.serverpod.snippet" "/sync*"
+has "$preprod/Caddyfile.serverpod.snippet" "/write-checkpoint*"
+has "$preprod/Caddyfile.serverpod.snippet" "/probes*"
+has "$preprod/Caddyfile.serverpod.snippet" "/powersync*"
+has "$preprod/Caddyfile.serverpod.snippet" "/healthz"
+has "$preprod/Caddyfile.serverpod.snippet" "/batch"
+has "$preprod/Caddyfile.serverpod.snippet" "/api/*"
+has "$preprod/Caddyfile.serverpod.snippet" "refuge_ps_serverpod_powersync:8080"
+has "$preprod/Caddyfile.serverpod.snippet" "refuge_ps_serverpod_api:8082"
+has "$preprod/Caddyfile.serverpod.snippet" "refuge_ps_serverpod_net"
+has "$preprod/Caddyfile.serverpod.snippet" "SPA fallback"
+if grep -Eq 'refuge_ps_live_(powersync|gateway|postgres|net)' \
+  "$preprod/Caddyfile.serverpod.snippet"; then
+  fail "Serverpod Caddy snippet must not target refuge_ps_live containers"
+fi
+if grep -Eq 'belong-dev\.refugesite\.com[[:space:]]*\{' \
+  "$preprod/Caddyfile.serverpod.snippet"; then
+  fail "Serverpod Caddy snippet must not open a belong-dev site block"
+fi
+if grep -Eq 'bemademo\.refugesite\.com[[:space:]]*\{' \
+  "$preprod/Caddyfile.serverpod.snippet"; then
+  fail "Serverpod Caddy snippet must not open a bemademo site block"
+fi
+python3 - "$preprod/Caddyfile.serverpod.snippet" <<'PY'
+import sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+routes_at = text.find("(refuge_ps_serverpod_routes)")
+if routes_at < 0:
+    raise SystemExit("Serverpod snippet missing (refuge_ps_serverpod_routes)")
+block = text[routes_at:]
+needed = (
+    "handle /sync*",
+    "handle /write-checkpoint*",
+    "handle /probes*",
+    "handle /powersync*",
+    "handle /healthz",
+    "handle /batch",
+    "handle /api/*",
+    "refuge_ps_serverpod_powersync:8080",
+    "refuge_ps_serverpod_api:8082",
+)
+for needle in needed:
+    if needle not in block:
+        raise SystemExit(f"Serverpod routes missing {needle}")
+if "try_files" in block:
+    raise SystemExit(
+        "Serverpod named routes must not include the SPA try_files fallback"
+    )
+PY
 
 if grep -Eq '(^|[^A-Za-z0-9])demo\.refugesite\.com[[:space:]]*\{' "$preprod/Caddyfile.snippet"; then
   fail "Caddy snippet must not open a demo.refugesite.com site block"
@@ -276,6 +329,34 @@ if command -v caddy >/dev/null 2>&1; then
 import ${preprod}/Caddyfile.snippet
 EOF
   caddy validate --config "$caddyfile" --adapter caddyfile
+  serverpod_caddyfile="$tmp/Caddyfile.serverpod"
+  cat >"$serverpod_caddyfile" <<EOF
+{
+	admin off
+	auto_https off
+}
+import ${preprod}/Caddyfile.serverpod.snippet
+:80 {
+	root * /srv/sites/belong-dev
+	import refuge_ps_serverpod_routes
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}
+EOF
+  python3 - "$serverpod_caddyfile" <<'PY'
+import sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+import_at = text.find("import refuge_ps_serverpod_routes")
+spa_at = text.find("try_files {path} /index.html")
+if import_at < 0 or spa_at < 0 or import_at > spa_at:
+    raise SystemExit(
+        "Serverpod routes must be imported before the SPA try_files fallback"
+    )
+PY
+  caddy validate --config "$serverpod_caddyfile" --adapter caddyfile
 elif command -v docker >/dev/null 2>&1; then
   cat >"$caddyfile" <<EOF
 {
@@ -287,6 +368,38 @@ EOF
   docker run --rm \
     -v "$caddyfile:/etc/caddy/Caddyfile:ro" \
     -v "$preprod/Caddyfile.snippet:/snippet/Caddyfile.snippet:ro" \
+    caddy:2 \
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  serverpod_caddyfile="$tmp/Caddyfile.serverpod"
+  cat >"$serverpod_caddyfile" <<EOF
+{
+	admin off
+	auto_https off
+}
+import /snippet/Caddyfile.serverpod.snippet
+:80 {
+	root * /srv/sites/belong-dev
+	import refuge_ps_serverpod_routes
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}
+EOF
+  python3 - "$serverpod_caddyfile" <<'PY'
+import sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+import_at = text.find("import refuge_ps_serverpod_routes")
+spa_at = text.find("try_files {path} /index.html")
+if import_at < 0 or spa_at < 0 or import_at > spa_at:
+    raise SystemExit(
+        "Serverpod routes must be imported before the SPA try_files fallback"
+    )
+PY
+  docker run --rm \
+    -v "$serverpod_caddyfile:/etc/caddy/Caddyfile:ro" \
+    -v "$preprod/Caddyfile.serverpod.snippet:/snippet/Caddyfile.serverpod.snippet:ro" \
     caddy:2 \
     caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 else
