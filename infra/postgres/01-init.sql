@@ -97,7 +97,7 @@ VALUES
   ('space-notes', 'notes', 'Notes', 'A shared reading table', 0),
   ('space-prayer', 'prayer', 'Prayer', 'Requests and thanks', 1),
   ('space-study', 'study', 'Study', 'Passages and questions', 2)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO public.app_users (id, handle, display_name, password_hash, role_label)
 VALUES
