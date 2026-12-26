@@ -39,6 +39,9 @@ class CourseVideoPlayer extends HookWidget {
   /// Copy shown after Play when a source is configured.
   static const playingMessage = 'Playing lesson video';
 
+  /// Neutral copy shown when no thumbnail exists or while it is loading.
+  static const previewPlaceholderMessage = 'Lesson video preview';
+
   /// Copy shown when the thumbnail cannot load.
   static const offlinePreviewMessage = 'Preview unavailable offline';
 
@@ -86,7 +89,6 @@ class CourseVideoPlayer extends HookWidget {
                 Semantics(
                   identifier: fallbackSemanticsId,
                   liveRegion: true,
-                  label: fallbackMessage,
                   child: Text(
                     fallbackMessage,
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -99,7 +101,6 @@ class CourseVideoPlayer extends HookWidget {
                 Semantics(
                   identifier: playerSemanticsId,
                   liveRegion: true,
-                  label: playingMessage,
                   child: Text(
                     playingMessage,
                     style: theme.textTheme.bodyMedium,
@@ -139,9 +140,14 @@ class _CourseVideoFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final thumbnail = playback.thumbnailUri;
-    final fallback = _CourseVideoStubArt(
+    final neutralStub = _CourseVideoStubArt(
       playing: playing,
       configured: playback.isConfigured,
+    );
+    final offlineStub = _CourseVideoStubArt(
+      playing: playing,
+      configured: playback.isConfigured,
+      offlineFailure: true,
     );
 
     return ClipRRect(
@@ -149,16 +155,16 @@ class _CourseVideoFrame extends StatelessWidget {
       child: AspectRatio(
         aspectRatio: 16 / 9,
         child: thumbnail == null
-            ? fallback
+            ? neutralStub
             : Image.network(
                 thumbnail.toString(),
                 fit: .cover,
-                errorBuilder: (context, error, stackTrace) => fallback,
+                errorBuilder: (context, error, stackTrace) => offlineStub,
                 loadingBuilder: (context, child, progress) {
                   if (progress == null) return child;
                   return ColoredBox(
                     color: scheme.surfaceContainerHighest,
-                    child: fallback,
+                    child: neutralStub,
                   );
                 },
               ),
@@ -168,10 +174,15 @@ class _CourseVideoFrame extends StatelessWidget {
 }
 
 class _CourseVideoStubArt extends StatelessWidget {
-  const _CourseVideoStubArt({required this.playing, required this.configured});
+  const _CourseVideoStubArt({
+    required this.playing,
+    required this.configured,
+    this.offlineFailure = false,
+  });
 
   final bool playing;
   final bool configured;
+  final bool offlineFailure;
 
   @override
   Widget build(BuildContext context) {
@@ -184,10 +195,13 @@ class _CourseVideoStubArt extends StatelessWidget {
     final label = configured
         ? (playing
               ? CourseVideoPlayer.playingMessage
-              : CourseVideoPlayer.offlinePreviewMessage)
+              : offlineFailure
+              ? CourseVideoPlayer.offlinePreviewMessage
+              : CourseVideoPlayer.previewPlaceholderMessage)
         : CourseVideoPlayer.fallbackMessage;
 
     return Semantics(
+      container: true,
       label: label,
       child: ColoredBox(
         color: scheme.primaryContainer,
