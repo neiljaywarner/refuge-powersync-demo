@@ -118,17 +118,25 @@ class MemberProfilePersistence {
     );
   }
 
-  /// Upserts one row and persists the full map.
+  /// Upserts one row into the isolated v2 blob while preserving unknown fields.
   Future<void> upsert(MemberProfileRow row) async {
     final memory = _memory;
     if (memory != null) {
       memory[row.id] = row;
       return;
     }
-    final next = {...readAll(), row.id: row};
-    member_profile_storage.writeMemberProfilesJson(
-      _encodeMemberProfileBlob(next),
+    final raw = _decodeRawMemberProfileMap(
+      member_profile_storage.readMemberProfilesJson(),
     );
+    final existing = raw[row.id];
+    raw[row.id] = {
+      if (existing is Map<String, dynamic>) ...existing,
+      'display_name': row.displayName,
+      'listed_in_directory': row.listedInDirectory,
+      'avatar_url': row.avatarUrl,
+      'bio': row.bio,
+    };
+    member_profile_storage.writeMemberProfilesJson(jsonEncode(raw));
   }
 
   /// Clears device or in-memory rows (BDD scenario starts).
@@ -161,19 +169,23 @@ class MemberProfileDeviceStore {
 void resetMemberProfileDeviceStore() =>
     MemberProfilePersistence.device().reset();
 
-Map<String, MemberProfileRow> _decodeMemberProfileBlob(String? raw) {
+Map<String, dynamic> _decodeRawMemberProfileMap(String? raw) {
   if (raw == null || raw.isEmpty) return {};
   try {
     final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, dynamic>) return {};
-    return {
-      for (final MapEntry(:key, :value) in decoded.entries)
-        if (value is Map<String, dynamic>)
-          key: _memberProfileRowFromJson(value, key),
-    };
+    return decoded is Map<String, dynamic> ? decoded : {};
   } on FormatException {
     return {};
   }
+}
+
+Map<String, MemberProfileRow> _decodeMemberProfileBlob(String? raw) {
+  final decoded = _decodeRawMemberProfileMap(raw);
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      if (value is Map<String, dynamic>)
+        key: _memberProfileRowFromJson(value, key),
+  };
 }
 
 MemberProfileRow _memberProfileRowFromJson(
@@ -186,17 +198,6 @@ MemberProfileRow _memberProfileRowFromJson(
   avatarUrl: json['avatar_url'] as String?,
   bio: json['bio'] as String? ?? '',
 );
-
-String _encodeMemberProfileBlob(Map<String, MemberProfileRow> rows) =>
-    jsonEncode({
-      for (final MapEntry(:key, :value) in rows.entries)
-        key: {
-          'display_name': value.displayName,
-          'listed_in_directory': value.listedInDirectory,
-          'avatar_url': value.avatarUrl,
-          'bio': value.bio,
-        },
-    });
 
 /// Deterministic initials (up to two graphemes).
 String memberInitials(String displayName) {
@@ -641,8 +642,7 @@ class MemberProfileSheet extends HookConsumerWidget {
               identifier: 'delete_my_account_button',
               button: true,
               label: 'Delete account',
-              hint:
-                  'Opens account deletion. You can cancel before anything is deleted.',
+              hint: 'Opens account deletion. You can cancel before anything is deleted.',
               child: TextButton(
                 onPressed: () => showAccountDeletionDialog(context, ref),
                 child: const Text('Delete my account'),
