@@ -201,6 +201,7 @@ class _CourseVideoStubArt extends StatelessWidget {
         : CourseVideoPlayer.fallbackMessage;
 
     return Semantics(
+      container: true,
       label: label,
       child: ColoredBox(
         color: scheme.primaryContainer,
