@@ -22,7 +22,9 @@ cp serverpod/.env.example serverpod/.env
 ```
 
 Keep `serverpod/.env.example` (and the root `.env.example`) using non-runnable
-`replace-me` placeholders as enforced by `tool/ci_guard.dart`.
+`replace-me` placeholders. `tool/ci_guard.dart` enforces `replace-me`
+placeholders for the Forgejo token and `PS_JWK_K`; keep database password
+entries as `replace-me` as well.
 
 Generate a fresh unpadded base64url HS256 signing key (`>= 32` decoded bytes)
 and replace every `replace-me` value in `serverpod/.env`:
@@ -41,13 +43,38 @@ Ensure:
   `postgres`), `POSTGRES_PORT` (default `55433`), `PS_HOST_PORT` (default
   `8085`), and `SERVERPOD_WEB_PORT` (default `8182`).
 
-Load `serverpod/.env` into the current shell when running operator commands
-below (avoids hardcoding ports or passing passwords on the command line):
+Read only the non-secret connection values needed by the operator shell without
+sourcing `serverpod/.env` as shell code (Compose `.env` values are not shell-
+escaped and must never be evaluated with `.` / `source`):
 
 ```sh
-set -a
-. ./serverpod/.env
-set +a
+read_env_var() {
+  python3 -c '
+import sys
+key = sys.argv[1]
+val = ""
+with open("serverpod/.env", encoding="utf-8") as f:
+    for line in f:
+        line = line.rstrip("\r\n")
+        if not line or line.lstrip().startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() == key:
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("\"", "\x27"):
+                v = v[1:-1]
+            val = v
+print(val, end="")
+' "$1"
+}
+
+POSTGRES_USER="$(read_env_var POSTGRES_USER)"
+POSTGRES_USER="${POSTGRES_USER:-postgres}"
+POSTGRES_PORT="$(read_env_var POSTGRES_PORT)"
+POSTGRES_PORT="${POSTGRES_PORT:-55433}"
+PS_HOST_PORT="$(read_env_var PS_HOST_PORT)"
+PS_HOST_PORT="${PS_HOST_PORT:-8085}"
+SERVERPOD_WEB_PORT="$(read_env_var SERVERPOD_WEB_PORT)"
+SERVERPOD_WEB_PORT="${SERVERPOD_WEB_PORT:-8182}"
 ```
 
 ## 2. Database Provisioning & Role Password Rotation
@@ -67,40 +94,43 @@ set +a
 ```sh
 docker compose -f serverpod/compose.yaml --env-file serverpod/.env up -d postgres
 
-export PGPASSWORD="${POSTGRES_PASSWORD}"
-attempts=0
-max_attempts=60
-until docker compose -f serverpod/compose.yaml --env-file serverpod/.env exec -T \
+PGPASSWORD="$(read_env_var POSTGRES_PASSWORD)"
+export PGPASSWORD
+deadline=$(( $(date +%s) + 60 ))
+until timeout 5 docker compose -f serverpod/compose.yaml --env-file serverpod/.env exec -T \
   -e PGPASSWORD postgres \
-  psql -h 127.0.0.1 -U "${POSTGRES_USER:-postgres}" -d refuge_powersync -tAc 'SELECT 1' >/dev/null 2>&1; do
-  attempts=$((attempts + 1))
-  if [ "${attempts}" -ge "${max_attempts}" ]; then
-    echo "Timed out waiting for postgres TCP readiness after ${max_attempts}s." >&2
+  psql -h 127.0.0.1 -U "${POSTGRES_USER}" -d refuge_powersync -tAc 'SELECT 1' >/dev/null 2>&1; do
+  if [ "$(date +%s)" -ge "${deadline}" ]; then
+    echo "Timed out waiting for postgres TCP readiness after 60s." >&2
     unset PGPASSWORD
     exit 1
   fi
   sleep 1
 done
 
-# Read target role passwords interactively into shell variables (never pass as
-# CLI arguments) and pass them via stdin \getenv + psql :'var' literal quoting
-# so special characters never undergo shell or SQL expansion.
+# Install echo restoration before disabling echo so Ctrl-C restores the terminal.
+trap 'stty echo' EXIT INT TERM
 stty -echo
 printf 'New password for powersync_role: '; IFS= read -r POWERSYNC_ROLE_PASSWORD; printf '\n'
 printf 'New password for refuge_app: '; IFS= read -r REFUGE_APP_PASSWORD; printf '\n'
 stty echo
+trap - EXIT INT TERM
 export POWERSYNC_ROLE_PASSWORD REFUGE_APP_PASSWORD
 
+# Pass passwords via container env + stdin \getenv + psql :'var' literal quoting
+# so special characters never undergo shell or SQL expansion. Preserve psql's
+# exit status across cleanup.
 docker compose -f serverpod/compose.yaml --env-file serverpod/.env exec -T \
   -e PGPASSWORD -e POWERSYNC_ROLE_PASSWORD -e REFUGE_APP_PASSWORD postgres \
-  psql -h 127.0.0.1 -U "${POSTGRES_USER:-postgres}" -d refuge_powersync -v ON_ERROR_STOP=1 <<'SQL'
+  psql -h 127.0.0.1 -U "${POSTGRES_USER}" -d refuge_powersync -v ON_ERROR_STOP=1 <<'SQL'
 \getenv powersync_pw POWERSYNC_ROLE_PASSWORD
 \getenv app_pw REFUGE_APP_PASSWORD
 ALTER ROLE powersync_role WITH PASSWORD :'powersync_pw';
 ALTER ROLE refuge_app WITH PASSWORD :'app_pw';
 SQL
-
+rc=$?
 unset PGPASSWORD POWERSYNC_ROLE_PASSWORD REFUGE_APP_PASSWORD
+(exit "$rc")
 ```
 
 - An **existing database** that lacks `crud_upload_receipts` or sanctuary tables
@@ -112,8 +142,8 @@ unset PGPASSWORD POWERSYNC_ROLE_PASSWORD REFUGE_APP_PASSWORD
 
 ```sh
 psql -v ON_ERROR_STOP=1 --single-transaction \
-  -h 127.0.0.1 -p "${POSTGRES_PORT:-55433}" \
-  -d refuge_powersync -U "${POSTGRES_USER:-postgres}" \
+  -h 127.0.0.1 -p "${POSTGRES_PORT}" \
+  -d refuge_powersync -U "${POSTGRES_USER}" \
   -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'refuge_admin') THEN CREATE ROLE refuge_admin NOLOGIN; END IF; END \$\$;" \
   -f serverpod/refuge_ps_server/sql/sanctuary_crud.sql
 ```
@@ -137,19 +167,19 @@ docker compose -f serverpod/compose.yaml --env-file serverpod/.env up -d --build
 1. **Postgres logical replication:**
    ```sh
    docker compose -f serverpod/compose.yaml --env-file serverpod/.env exec -T postgres \
-     psql -U "${POSTGRES_USER:-postgres}" -d refuge_powersync -tAc 'SHOW wal_level'
+     psql -U "${POSTGRES_USER}" -d refuge_powersync -tAc 'SHOW wal_level'
    ```
    Expected: `logical`.
 2. **PowerSync Open Edition:**
    ```sh
-   curl -fsS "http://127.0.0.1:${PS_HOST_PORT:-8085}/probes/liveness"
+   curl -fsS "http://127.0.0.1:${PS_HOST_PORT}/probes/liveness"
    ```
 3. **Serverpod web & endpoints:**
    ```sh
-   curl -fsS "http://127.0.0.1:${SERVERPOD_WEB_PORT:-8182}/healthz"
+   curl -fsS "http://127.0.0.1:${SERVERPOD_WEB_PORT}/healthz"
    ```
    ```sh
-   curl -sS -o /dev/null -w '%{http_code}\n' -X POST "http://127.0.0.1:${SERVERPOD_WEB_PORT:-8182}/api/auth/token" \
+   curl -sS -o /dev/null -w '%{http_code}\n' -X POST "http://127.0.0.1:${SERVERPOD_WEB_PORT}/api/auth/token" \
      -H 'Content-Type: application/json' -d '{}'
    ```
    Expected: `200` on `/healthz` and `400` on empty `{}` token exchange.
