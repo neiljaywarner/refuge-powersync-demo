@@ -4,8 +4,22 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_testing/refuge_testing.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
+import '../feedback/about_tenant_dialog.dart';
 import '../tenant/tenant_pack.dart';
 import 'sensory_preferences.dart';
+
+/// Opens About from the large-text drawer path.
+void showAboutTenantDialogFromDrawer(BuildContext context) {
+  final container = ProviderScope.containerOf(context);
+  final pack = container.read(bundledTenantPackProvider);
+  showAboutTenantDialog(
+    context,
+    tenantName: pack.displayName,
+    buildStamp: '0.1.0',
+    copy: pack.copy,
+    showSensoryControls: true,
+  );
+}
 
 /// Navigation drawer entries for sensory accessibility settings.
 ///
@@ -25,7 +39,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
     final saveFailure = ref.watch(sensorySaveFailureProvider);
 
     return Semantics(
-      identifier: RefugeSemantics.sensoryThemeToggleButton,
+      identifier: 'sensory_settings_drawer',
       container: true,
       label: 'Sensory settings',
       child: Drawer(
@@ -33,6 +47,23 @@ class SensorySettingsDrawer extends ConsumerWidget {
           child: ListView(
             children: [
               const ListTile(title: Text('Sensory settings')),
+              Semantics(
+                identifier: 'banner_learn_more_button',
+                button: true,
+                label: 'Learn more',
+                hint: 'Opens About and comfort settings',
+                child: ListTile(
+                  title: const Text('Learn more'),
+                  onTap: () async {
+                    final navigator = Navigator.of(context);
+                    final hostContext = navigator.context;
+                    await navigator.maybePop();
+                    if (hostContext.mounted) {
+                      showAboutTenantDialogFromDrawer(hostContext);
+                    }
+                  },
+                ),
+              ),
               if (saveFailure != null)
                 MaterialBanner(
                   key: const Key('sensory_save_error_banner'),

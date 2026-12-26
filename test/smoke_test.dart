@@ -9,6 +9,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/main.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 import 'package:refuge_powersync_demo/src/tenant/tenant_pack.dart';
+import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
 import 'package:refuge_ui/refuge_ui.dart';
 
 import '../tool/ci_guard.dart';
@@ -136,6 +137,21 @@ void main() {
         ],
         child: const RefugePowerSyncDemoApp(),
       ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(RefugePowerSyncDemoApp)),
+    );
+    final session = container.read(demoSessionProvider);
+    container.read(demoSessionProvider.notifier).state = session.copyWith(
+      messages: const [
+        DirectNote(
+          id: 'dm-jordan',
+          senderId: 'jordan',
+          recipientId: 'maya',
+          body: 'Checking in before Sunday gathering.',
+        ),
+      ],
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('bottom_nav_tab_messages')));

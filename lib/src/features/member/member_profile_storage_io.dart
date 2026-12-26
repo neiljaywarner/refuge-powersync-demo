@@ -9,7 +9,7 @@ String? _deviceStoragePath;
 void setMemberProfileDeviceStoragePath(String path) =>
     _deviceStoragePath = path;
 
-String _resolvePath() {
+String _resolveLegacyPath() {
   final test = testMemberProfileStoragePath;
   if (test != null) return test;
   final device = _deviceStoragePath;
@@ -17,18 +17,28 @@ String _resolvePath() {
   return '${Directory.systemTemp.path}/refuge_powersync_demo/member_profiles.json';
 }
 
-/// Reads the persisted JSON blob from disk.
+String _resolvePath() {
+  final legacy = _resolveLegacyPath();
+  if (legacy.endsWith('.json')) {
+    return '${legacy.substring(0, legacy.length - 5)}_v2.json';
+  }
+  return legacy;
+}
+
+/// Reads the persisted JSON blob from disk (falling back read-only to v1).
 String? readMemberProfilesJson() {
   try {
-    final file = File(_resolvePath());
-    if (!file.existsSync()) return null;
-    return file.readAsStringSync();
+    final v2 = File(_resolvePath());
+    if (v2.existsSync()) return v2.readAsStringSync();
+    final legacy = File(_resolveLegacyPath());
+    if (legacy.existsSync()) return legacy.readAsStringSync();
+    return null;
   } on FileSystemException {
     return null;
   }
 }
 
-/// Writes the JSON blob to disk.
+/// Writes the JSON blob to the isolated v2 file on disk.
 void writeMemberProfilesJson(String json) {
   try {
     final file = File(_resolvePath());
@@ -39,12 +49,14 @@ void writeMemberProfilesJson(String json) {
   }
 }
 
-/// Clears persisted rows (scenario reset).
+/// Clears persisted v2 and legacy v1 rows (scenario reset).
 void clearMemberProfilesJsonStorage() {
-  try {
-    final file = File(_resolvePath());
-    if (file.existsSync()) file.deleteSync();
-  } on FileSystemException {
-    // Ignore missing or locked files.
+  for (final path in {_resolvePath(), _resolveLegacyPath()}) {
+    try {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    } on FileSystemException {
+      // Ignore missing or locked files.
+    }
   }
 }

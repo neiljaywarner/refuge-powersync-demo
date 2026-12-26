@@ -3,8 +3,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../tenant/tenant_pack.dart';
 import 'notifications_model.dart';
 
-/// Default sample notices for the demo, scoped per tenant.
-List<NotificationNotice> defaultDemoNotices(String tenantId) => [
+/// Sample notices used by widget tests that exercise unread and deep-link paths.
+List<NotificationNotice> seededDemoNotices(String tenantId) => [
   NotificationNotice(
     id: '$tenantId-notice-1',
     tenantId: tenantId,
@@ -36,6 +36,9 @@ List<NotificationNotice> defaultDemoNotices(String tenantId) => [
     createdAt: DateTime(2026, 12, 15, 9, 0),
   ),
 ];
+
+/// Live demo starts with an empty inbox so Slice 1 black-box copy matches V1.
+List<NotificationNotice> defaultDemoNotices(String tenantId) => const [];
 
 /// Manages [NotificationNotice] items for the active session.
 class NotificationsNotifier extends StateNotifier<List<NotificationNotice>> {

@@ -1,5 +1,6 @@
 // material_ui is not shipped in this Flutter SDK yet.
 // ignore_for_file: deprecated_member_use
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -149,6 +150,61 @@ void main() {
       final restored = second.read(memberProfilesProvider).byId['jordan'];
       expect(restored?.displayName, 'Jordan File');
       expect(restored?.listedInDirectory, isFalse);
+    },
+  );
+
+  test(
+    'v2 write isolates bio from legacy v1 writes and preserves unknown fields',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('member_profiles_v2');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final legacyFile = File('${dir.path}/member_profiles.json');
+      final v2File = File('${dir.path}/member_profiles_v2.json');
+      testMemberProfileStoragePath = legacyFile.path;
+
+      legacyFile.writeAsStringSync(
+        jsonEncode({
+          'maya': {
+            'display_name': 'Maya Legacy',
+            'listed_in_directory': true,
+            'avatar_url': null,
+            'extra_flag': 'keep-me',
+          },
+        }),
+      );
+
+      final persistence = MemberProfilePersistence.device();
+      expect(persistence.readAll()['maya']?.displayName, 'Maya Legacy');
+
+      await persistence.upsert(
+        const MemberProfileRow(
+          id: 'maya',
+          displayName: 'Maya V2',
+          listedInDirectory: true,
+          bio: 'Quietly building.',
+        ),
+      );
+
+      // Simulate an older v1 writer overwriting the legacy file without bio.
+      legacyFile.writeAsStringSync(
+        jsonEncode({
+          'maya': {
+            'display_name': 'Maya Old Build',
+            'listed_in_directory': true,
+            'avatar_url': null,
+          },
+        }),
+      );
+
+      final restored = persistence.readAll()['maya'];
+      expect(restored?.displayName, 'Maya V2');
+      expect(restored?.bio, 'Quietly building.');
+
+      final rawV2 =
+          jsonDecode(v2File.readAsStringSync()) as Map<String, dynamic>;
+      final mayaJson = rawV2['maya'] as Map<String, dynamic>;
+      expect(mayaJson['extra_flag'], 'keep-me');
+      expect(mayaJson['bio'], 'Quietly building.');
     },
   );
 

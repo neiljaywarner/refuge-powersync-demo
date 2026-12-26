@@ -57,9 +57,10 @@ class NotificationsPanel extends ConsumerWidget {
                   ),
                 ),
               Semantics(
-                identifier: 'notifications_preferences_button',
+                identifier: 'notification-preferences-button',
                 button: true,
-                hint: 'Opens notification preferences',
+                label: 'Notification preferences',
+                hint: 'Opens calm notification preferences',
                 child: IconButton(
                   key: const Key('notifications_preferences_button'),
                   tooltip: 'Notification preferences',
@@ -192,16 +193,16 @@ class NotificationPreferencesSheet extends ConsumerWidget {
             crossAxisAlignment: .stretch,
             children: [
               Text(
-                'Notification preferences',
+                'Calm Notification Ethics',
                 style: theme.textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
               Semantics(
-                identifier: 'dm_alerts_switch',
+                identifier: 'toggle-notifications-switch',
                 toggled: prefs.dmAlertsEnabled,
                 hint: 'Turns quiet direct-message alerts on or off',
                 child: SwitchListTile(
-                  key: const Key('dm_alerts_switch'),
+                  key: const ValueKey('toggle-notifications-switch'),
                   title: const Text('Direct message alerts'),
                   subtitle: const Text(
                     'Quietly notify when a member messages you',
@@ -227,10 +228,21 @@ class NotificationPreferencesSheet extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               Semantics(
+                identifier: 'save-notification-preferences-button',
+                button: true,
+                label: 'Save & Return',
+                hint: 'Saves notification preferences and closes the sheet',
+                child: FilledButton(
+                  key: const ValueKey('save-notification-preferences-button'),
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Save & Return'),
+                ),
+              ),
+              Semantics(
                 identifier: 'preferences_done_button',
                 button: true,
                 hint: 'Closes notification preferences',
-                child: FilledButton(
+                child: TextButton(
                   key: const Key('preferences_done_button'),
                   onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Done'),

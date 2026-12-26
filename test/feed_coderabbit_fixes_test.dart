@@ -315,5 +315,6 @@ void main() {
     notifier.postReflection('No thread');
     await tester.pump();
     expect(find.text('Thread'), findsNothing);
+    expect(find.text('Reply'), findsNothing);
   });
 }

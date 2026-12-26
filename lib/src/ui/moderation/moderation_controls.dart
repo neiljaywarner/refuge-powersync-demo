@@ -232,39 +232,106 @@ String _labelFor(String memberId) =>
     memberId;
 
 /// Opens the calm deletion confirm. The confirm button shows a spinner.
-Future<void> showAccountDeletionDialog(
-  BuildContext context,
-  WidgetRef ref,
-) => showDialog<void>(
-  context: context,
-  builder: (context) => Semantics(
-    identifier: 'delete_my_account_dialog',
-    namesRoute: true,
-    label: 'Delete your account?',
-    child: AlertDialog(
-      title: const Text('Delete your account?'),
-      content: const Text(
-        'This asks us to delete your account. Your notes stay until a later step finishes the deletion. You can still use the demo after you confirm.',
-      ),
-      actions: [
-        Semantics(
-          identifier: 'delete_my_account_cancel_button',
-          button: true,
-          label: 'Keep my account',
-          hint: 'Closes account deletion without requesting it',
-          child: TextButton(
+Future<void> showAccountDeletionDialog(BuildContext context, WidgetRef ref) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => const _AccountDeletionDialog(),
+    );
+
+class _AccountDeletionDialog extends ConsumerStatefulWidget {
+  const _AccountDeletionDialog();
+
+  @override
+  ConsumerState<_AccountDeletionDialog> createState() =>
+      _AccountDeletionDialogState();
+}
+
+class _AccountDeletionDialogState
+    extends ConsumerState<_AccountDeletionDialog> {
+  final _confirm = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _confirm.addListener(_onConfirmChanged);
+  }
+
+  void _onConfirmChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    _confirm.removeListener(_onConfirmChanged);
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      identifier: 'delete_my_account_dialog',
+      namesRoute: true,
+      label: 'Delete your account?',
+      child: AlertDialog(
+        title: const Text('Delete your account?'),
+        content: _DeletionConfirmBody(controller: _confirm),
+        actions: [
+          Semantics(
+            identifier: 'delete_my_account_cancel_button',
+            button: true,
+            label: 'Cancel',
+            hint: 'Closes account deletion without requesting it',
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+          ),
+          TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Keep my account'),
           ),
+          _DeletionConfirmButton(confirmed: _confirm.text.trim() == 'DELETE'),
+        ],
+      ),
+    );
+  }
+}
+
+class _DeletionConfirmBody extends StatelessWidget {
+  const _DeletionConfirmBody({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'This asks us to delete your account. Your notes stay until a later step finishes the deletion. You can still use the demo after you confirm.',
         ),
-        const _DeletionConfirmButton(),
+        const SizedBox(height: 12),
+        const Text('Type DELETE to confirm'),
+        Semantics(
+          identifier: 'delete_my_account_confirm_field',
+          textField: true,
+          label: 'Type DELETE to confirm',
+          hint: 'Type DELETE to confirm account deletion',
+          child: TextField(
+            key: const Key('delete_my_account_confirm_field'),
+            controller: controller,
+            decoration: const InputDecoration(hintText: 'DELETE'),
+          ),
+        ),
       ],
-    ),
-  ),
-);
+    );
+  }
+}
 
 class _DeletionConfirmButton extends ConsumerWidget {
-  const _DeletionConfirmButton();
+  const _DeletionConfirmButton({required this.confirmed});
+
+  final bool confirmed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -274,20 +341,21 @@ class _DeletionConfirmButton extends ConsumerWidget {
     final personaId = ref.watch(
       demoSessionProvider.select((session) => session.personaId),
     );
+    final enabled = confirmed && !inFlight;
     return Semantics(
       identifier: 'delete_my_account_confirm_button',
       button: true,
-      enabled: !inFlight,
+      enabled: enabled,
       hint: 'Requests account deletion. Nothing is erased in this step.',
       child: TextButton(
         key: const Key('account_delete_confirm'),
-        onPressed: inFlight
-            ? null
-            : () async {
+        onPressed: enabled
+            ? () async {
                 final notifier = ref.read(moderationProvider.notifier);
                 await notifier.requestAccountDeletion(personaId);
                 if (context.mounted) Navigator.of(context).pop();
-              },
+              }
+            : null,
         child: inFlight
             ? const SizedBox(
                 key: Key('account_delete_spinner'),

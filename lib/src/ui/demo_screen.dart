@@ -49,9 +49,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
     final fontScale = ref.watch(fontScaleProvider);
     final theme = Theme.of(context);
     final metrics = RefugeMetrics.of(context);
-    final next = mode == SensoryMode.contrast
-        ? SensoryMode.sage
-        : SensoryMode.contrast;
+    final activeThemeId = mode == SensoryMode.clean
+        ? 'active_sensory_theme_clean'
+        : 'active_sensory_theme_sage';
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
     final tab = ref.watch(belongTabProvider);
     final devChrome = ref.watch(devChromeEnabledProvider);
@@ -124,7 +124,11 @@ class RefugeDemoScreen extends HookConsumerWidget {
         title: Text(tenant.displayName, style: theme.textTheme.titleLarge),
         actions: [
           if (fontScale != FontScale.largest)
-            _AboutBelongButton(tenantName: tenant.displayName, iconOnly: true),
+            _AboutBelongButton(
+              tenantName: tenant.displayName,
+              copy: bundled.copy,
+              iconOnly: true,
+            ),
           if (config.community && fontScale != FontScale.largest)
             signedIn
                 ? MemberProfileButton(memberId: session.personaId)
@@ -176,12 +180,20 @@ class RefugeDemoScreen extends HookConsumerWidget {
               children: [
                 if (signedIn) const AccountPausedBanner(),
                 if (fontScale == FontScale.largest) ...[
+                  _LargeFontChrome(mode: mode),
+                  metrics.gapBox,
                   _AboutBelongButton(
                     tenantName: tenant.displayName,
+                    copy: bundled.copy,
                     iconOnly: false,
                   ),
                   metrics.gapBox,
                 ],
+                Semantics(
+                  identifier: activeThemeId,
+                  label: mode.label,
+                  child: const SizedBox.shrink(),
+                ),
                 Wrap(
                   spacing: metrics.gap,
                   runSpacing: metrics.gap,
@@ -202,14 +214,14 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     Semantics(
                       identifier: RefugeSemantics.sensoryThemeToggleButton,
                       button: true,
-                      label: 'Sensory theme',
-                      hint: 'Switches to the next sensory theme',
+                      label: 'Theme',
+                      hint: 'Opens the theme picker',
                       excludeSemantics: true,
-                      onTap: () => persistSensoryMode(context, next),
+                      onTap: () => _showSensoryThemePicker(context),
                       child: TextButton(
-                        onPressed: () => persistSensoryMode(context, next),
+                        onPressed: () => _showSensoryThemePicker(context),
                         child: Text(
-                          next.label,
+                          mode.label,
                           style: theme.textTheme.labelLarge,
                         ),
                       ),
@@ -239,7 +251,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   ),
                   const ModuleRail(),
                   metrics.gapBox,
-                  if (tab == BelongTab.home) ...[
+                  if (tab == BelongTab.home &&
+                      ref.watch(savedForLaterVisibleProvider))
+                    const SavedForLaterPanel()
+                  else if (tab == BelongTab.home) ...[
                     Text(
                       bundled.welcomeTitle,
                       style: theme.textTheme.titleMedium,
@@ -325,9 +340,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         ],
                       if (devChrome)
                         Semantics(
-                          identifier: RefugeSemantics.reflectionComposer,
+                          identifier: 'repeat_reflection_button',
                           button: true,
-                          label: 'Reflection composer',
+                          label: 'Send the same note twice',
                           excludeSemantics: true,
                           onTap: sessionNotifier.repeatReflection,
                           child: TextButton(
@@ -373,15 +388,29 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       ),
                     ),
                   ],
-                  if (tab == BelongTab.search)
-                    if (config.community)
-                      MemberDirectoryPanel(viewerId: session.personaId)
-                    else
+                  if (tab == BelongTab.search) ...[
+                    const Text('Community search lands in a later slice.'),
+                    metrics.gapBox,
+                    if (config.community) ...[
+                      _CommunityPostSearch(
+                        reflections: [
+                          for (final note in session.visibleReflections)
+                            if (!moderation.hidesAuthor(
+                              viewerId: session.personaId,
+                              authorId: note.authorId,
+                            ))
+                              note,
+                        ],
+                      ),
+                      metrics.gapBox,
+                      MemberDirectoryPanel(viewerId: session.personaId),
+                    ] else
                       const EmptyStateCard(
                         icon: Icons.search_rounded,
                         title: 'Search',
                         message: 'Community search lands in a later slice.',
                       ),
+                  ],
                 ],
                 if (devChrome) ...[
                   metrics.gapBox,
@@ -468,10 +497,169 @@ void _showSyncInspector(BuildContext context, DemoSession session) {
   );
 }
 
+void _showSensoryThemePicker(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    builder: (sheetContext) {
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              identifier: 'sensory_theme_sage',
+              button: true,
+              label: SensoryMode.sage.label,
+              hint: 'Applies the calm sage theme',
+              child: ListTile(
+                title: Text(SensoryMode.sage.label),
+                onTap: () {
+                  persistSensoryMode(sheetContext, SensoryMode.sage);
+                  Navigator.of(sheetContext).pop();
+                },
+              ),
+            ),
+            Semantics(
+              identifier: 'sensory_theme_clean',
+              button: true,
+              label: SensoryMode.clean.label,
+              hint: 'Applies the clean light theme',
+              child: ListTile(
+                title: Text(SensoryMode.clean.label),
+                onTap: () {
+                  persistSensoryMode(sheetContext, SensoryMode.clean);
+                  Navigator.of(sheetContext).pop();
+                },
+              ),
+            ),
+            Semantics(
+              identifier: 'sensory_theme_contrast',
+              button: true,
+              label: SensoryMode.contrast.label,
+              hint: 'Applies the high contrast theme',
+              child: ListTile(
+                title: Text(SensoryMode.contrast.label),
+                onTap: () {
+                  persistSensoryMode(sheetContext, SensoryMode.contrast);
+                  Navigator.of(sheetContext).pop();
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _CommunityPostSearch extends StatefulWidget {
+  const _CommunityPostSearch({required this.reflections});
+
+  final List<ReflectionNote> reflections;
+
+  @override
+  State<_CommunityPostSearch> createState() => _CommunityPostSearchState();
+}
+
+class _CommunityPostSearchState extends State<_CommunityPostSearch> {
+  var _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final needle = _query.trim().toLowerCase();
+    final matches = [
+      for (final note in widget.reflections)
+        if (needle.isNotEmpty && note.body.toLowerCase().contains(needle)) note,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          identifier: 'community_search_text_field',
+          textField: true,
+          label: 'Search posts',
+          hint: 'Search posts',
+          child: TextField(
+            key: const Key('community_search_text_field'),
+            decoration: const InputDecoration(
+              hintText: 'Search posts',
+              labelText: 'Search posts',
+            ),
+            onChanged: (value) => setState(() => _query = value),
+          ),
+        ),
+        if (needle.isNotEmpty && matches.isEmpty) ...[
+          const SizedBox(height: 8),
+          const Text('No matching community posts found.'),
+        ],
+        for (final note in matches)
+          ListTile(title: Text(note.body), subtitle: Text(note.authorName)),
+      ],
+    );
+  }
+}
+
+class _LargeFontChrome extends ConsumerWidget {
+  const _LargeFontChrome({required this.mode});
+
+  final SensoryMode mode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Wrap(
+      spacing: 8,
+      children: [
+        Semantics(
+          identifier: 'large_font_open_drawer_button',
+          button: true,
+          label: 'Open comfort settings',
+          hint: 'Opens the comfort settings drawer',
+          child: TextButton(
+            onPressed: () => Scaffold.of(context).openDrawer(),
+            child: const Text('Comfort settings'),
+          ),
+        ),
+        Semantics(
+          identifier: 'large_font_share_thought_button',
+          button: true,
+          label: 'Share a thought',
+          hint: 'Moves to the reflection composer',
+          child: TextButton(
+            onPressed: () {
+              ref.read(savedForLaterVisibleProvider.notifier).state = false;
+              ref.read(belongTabProvider.notifier).state = BelongTab.home;
+            },
+            child: const Text('Share a thought'),
+          ),
+        ),
+        Semantics(
+          identifier: 'home_high_contrast_toggle_button',
+          button: true,
+          label: 'High contrast',
+          hint: 'Turns the high contrast theme on or off',
+          child: TextButton(
+            onPressed: () => persistSensoryMode(
+              context,
+              mode == SensoryMode.contrast
+                  ? SensoryMode.sage
+                  : SensoryMode.contrast,
+            ),
+            child: const Text('High contrast'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _AboutBelongButton extends StatelessWidget {
-  const _AboutBelongButton({required this.tenantName, required this.iconOnly});
+  const _AboutBelongButton({
+    required this.tenantName,
+    required this.copy,
+    required this.iconOnly,
+  });
 
   final String tenantName;
+  final Map<String, String> copy;
   final bool iconOnly;
 
   @override
@@ -480,21 +668,23 @@ class _AboutBelongButton extends StatelessWidget {
       context,
       tenantName: tenantName,
       buildStamp: '0.1.0',
+      copy: copy,
+      showSensoryControls: true,
     );
     return Semantics(
       identifier: 'about_belong_info_button',
       button: true,
-      label: 'About Belong',
+      label: 'About $tenantName',
       child: iconOnly
           ? IconButton(
-              tooltip: 'About Belong',
+              tooltip: 'About $tenantName',
               onPressed: openAbout,
               icon: const Icon(Icons.info_outline),
             )
           : TextButton(
               onPressed: openAbout,
               child: Text(
-                'About Belong',
+                'About $tenantName',
                 style: Theme.of(context).textTheme.labelLarge,
               ),
             ),
