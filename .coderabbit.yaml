@@ -1,6 +1,15 @@
 # CodeRabbit configuration for neiljaywarner/refuge-powersync-demo
 language: en-US
 reviews:
+  profile: chill
+  path_instructions:
+    - path: "**/*.dart"
+      instructions: |
+        Do NOT report style-only findings for Dart 3.10 dot shorthands (.new,
+        .utc, .all, etc.), single-expression function bodies (=>), or line
+        wrapping — those belong to local analyzer and pre-push checks. Focus on
+        correctness, async race conditions, state loss, schema/type validation,
+        security/isolation, accessibility semantics, and real regressions.
   path_filters:
     - "!serverpod/refuge_ps_client/lib/src/protocol/**"
     - "!**/generated/**"

@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+set -eu
+exec dart run tool/pre_push_check.dart
