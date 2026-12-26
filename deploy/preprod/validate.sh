@@ -90,7 +90,11 @@ has "$preprod/Caddyfile.serverpod.snippet" "(refuge_ps_serverpod_routes)"
 has "$preprod/Caddyfile.serverpod.snippet" "/sync*"
 has "$preprod/Caddyfile.serverpod.snippet" "/write-checkpoint*"
 has "$preprod/Caddyfile.serverpod.snippet" "/probes*"
-has "$preprod/Caddyfile.serverpod.snippet" "/powersync*"
+has "$preprod/Caddyfile.serverpod.snippet" "/powersync {"
+has "$preprod/Caddyfile.serverpod.snippet" "/powersync/*"
+if grep -F -q "/powersync*" "$preprod/Caddyfile.serverpod.snippet"; then
+  fail "Serverpod Caddy snippet must not use /powersync* (would shadow /powersync_db.worker.js)"
+fi
 has "$preprod/Caddyfile.serverpod.snippet" "/healthz"
 has "$preprod/Caddyfile.serverpod.snippet" "/batch"
 has "$preprod/Caddyfile.serverpod.snippet" "/api/*"
@@ -122,7 +126,8 @@ needed = (
     "handle /sync*",
     "handle /write-checkpoint*",
     "handle /probes*",
-    "handle /powersync*",
+    "handle /powersync {",
+    "handle /powersync/*",
     "handle /healthz",
     "handle /batch",
     "handle /api/*",
