@@ -1,0 +1,39 @@
+# Dedicated Serverpod Caddy routes for compose project refuge_ps_serverpod.
+# Do not mix these upstreams with the legacy live-stack snippet in
+# deploy/preprod/Caddyfile.snippet. Leave that file unchanged.
+#
+# belong-dev.refugesite.com already has a site block. Copy this snippet
+# to the top of the live Caddyfile, before every site block, then add
+# `import refuge_ps_serverpod_routes` inside that existing block BEFORE
+# the unmatched SPA fallback handle (try_files then file_server).
+# Do not append a second site block for that hostname.
+# Attach Caddy only to refuge_ps_serverpod_net so these container names
+# resolve. Do not attach Caddy to the legacy live-stack network.
+# Owner apply is [REQUIRES VPS SSH]. This file does not edit the VPS.
+
+(refuge_ps_serverpod_routes) {
+	handle /sync* {
+		reverse_proxy refuge_ps_serverpod_powersync:8080
+	}
+	handle /write-checkpoint* {
+		reverse_proxy refuge_ps_serverpod_powersync:8080
+	}
+	handle /probes* {
+		reverse_proxy refuge_ps_serverpod_powersync:8080
+	}
+	handle /powersync {
+		reverse_proxy refuge_ps_serverpod_powersync:8080
+	}
+	handle /powersync/* {
+		reverse_proxy refuge_ps_serverpod_powersync:8080
+	}
+	handle /healthz {
+		reverse_proxy refuge_ps_serverpod_api:8082
+	}
+	handle /batch {
+		reverse_proxy refuge_ps_serverpod_api:8082
+	}
+	handle /api/* {
+		reverse_proxy refuge_ps_serverpod_api:8082
+	}
+}

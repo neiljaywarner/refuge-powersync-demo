@@ -183,8 +183,82 @@ docker compose -f serverpod/compose.yaml --env-file serverpod/.env up -d --build
      -H 'Content-Type: application/json' -d '{}'
    ```
    Expected: `200` on `/healthz` and `400` on empty `{}` token exchange.
+4. **Unauthenticated CRUD write (`POST /batch`):**
+   ```sh
+   curl -sS -D - -o /tmp/refuge-batch-body.json \
+     -X POST "http://127.0.0.1:${SERVERPOD_WEB_PORT:-8182}/batch" \
+     -H 'Content-Type: application/json' -d '{}'
+   ```
+   Expected: HTTP `401`, JSON body, and `WWW-Authenticate: Bearer`.
+   A `405` means the request never reached `refuge_ps_serverpod_api`.
 
-## 5. Stop & Rollback
+## 5. Flutter web build contract
+
+`RefugeEndpointConfig.fromEnvironment()` stays in local demo mode unless
+**both** compile-time defines are present. Build the Belong preprod bundle
+with the public host as both origins:
+
+```sh
+flutter build web \
+  --dart-define=GATEWAY_BASE_URL=https://belong-dev.refugesite.com \
+  --dart-define=POWERSYNC_URL=https://belong-dev.refugesite.com
+```
+
+Copy `build/web` to the host directory Caddy serves for that hostname.
+A bundle built without those two `--dart-define` flags silently falls back
+to in-memory demo mode. `[REQUIRES VPS SSH]` to place the bundle on the
+preprod host.
+
+## 6. Single-stack Caddy attachment (`refuge_ps_serverpod_net`)
+
+Public HTTPS for this stack uses
+[`deploy/preprod/Caddyfile.serverpod.snippet`](../../deploy/preprod/Caddyfile.serverpod.snippet)
+(`(refuge_ps_serverpod_routes)`). Leave
+[`deploy/preprod/Caddyfile.snippet`](../../deploy/preprod/Caddyfile.snippet)
+(`refuge_ps_live_routes`) unchanged.
+
+Caddy must resolve `refuge_ps_serverpod_powersync` and
+`refuge_ps_serverpod_api` on **one** network: `refuge_ps_serverpod_net`.
+Do not attach Caddy to `refuge_ps_live_net` for this cutover, and do not
+mix `refuge_ps_live` Postgres volumes with `refuge_ps_serverpod_pgdata`.
+
+`[REQUIRES VPS SSH]` Confirm the Caddy container is on that network only
+for these upstreams:
+
+```sh
+docker network inspect refuge_ps_serverpod_net \
+  --format '{{range .Containers}}{{.Name}} {{end}}'
+```
+
+The printed names must include the Caddy container plus
+`refuge_ps_serverpod_powersync` and `refuge_ps_serverpod_api`. Then import
+the named routes inside the existing `belong-dev.refugesite.com` site
+block **before** the unmatched SPA `handle` (`try_files` / `file_server`),
+run `caddy validate`, and reload. Do not add a second site block for that
+hostname. Do not edit `/opt/refuge-demo/infra/powersync/sync-config.yaml`.
+
+After reload, smoke the public host (this check is HTTPS-only and does
+not SSH):
+
+```sh
+PREPROD_BASE_URL=https://belong-dev.refugesite.com \
+  dart tool/smoke_preprod.dart
+```
+
+Equivalent:
+
+```sh
+dart tool/smoke_preprod.dart \
+  --base-url https://belong-dev.refugesite.com
+```
+
+Expect `healthz=200` JSON `{"status":"ok"}` (never a `200` `text/html`
+SPA shell), empty `POST /api/auth/token` `400`, unauthenticated
+`POST /batch` `401` with JSON and `WWW-Authenticate: Bearer`, and
+unauthenticated `POST /sync/stream` `401`. Live belong-dev smoke stays
+unpassed until that command output reports PASS.
+
+## 7. Stop & Rollback
 
 Stop containers while keeping volumes (`pgdata`, `serverpod_pgdata`) intact:
 
