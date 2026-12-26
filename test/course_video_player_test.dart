@@ -38,6 +38,11 @@ void main() {
       find.bySemanticsIdentifier(CourseVideoPlayer.playSemanticsId),
       findsNothing,
     );
+    final fallbackSemantics = tester.widget<Semantics>(
+      find.bySemanticsIdentifier(CourseVideoPlayer.fallbackSemanticsId),
+    );
+    expect(fallbackSemantics.properties.label, isNull);
+    expect(fallbackSemantics.properties.liveRegion, isTrue);
   });
 
   testWidgets('invalid playback id falls back without crashing', (
@@ -85,6 +90,32 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Play'), findsNothing);
+    final playerSemantics = tester.widget<Semantics>(
+      find.bySemanticsIdentifier(CourseVideoPlayer.playerSemanticsId),
+    );
+    expect(playerSemantics.properties.label, isNull);
+    expect(playerSemantics.properties.liveRegion, isTrue);
+  });
+
+  testWidgets('null thumbnail uses neutral preview label, not offline', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(
+        const CourseVideoPlayback(
+          videoUrl: 'https://cdn.example/lesson.mp4',
+        ),
+      ),
+    );
+
+    expect(
+      find.bySemanticsLabel(CourseVideoPlayer.previewPlaceholderMessage),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(CourseVideoPlayer.offlinePreviewMessage),
+      findsNothing,
+    );
   });
 
   testWidgets('large text on a narrow surface does not overflow', (
