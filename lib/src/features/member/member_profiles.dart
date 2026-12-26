@@ -642,7 +642,8 @@ class MemberProfileSheet extends HookConsumerWidget {
               identifier: 'delete_my_account_button',
               button: true,
               label: 'Delete account',
-              hint: 'Opens account deletion. You can cancel before anything is deleted.',
+              hint:
+                  'Opens account deletion. You can cancel before anything is deleted.',
               child: TextButton(
                 onPressed: () => showAccountDeletionDialog(context, ref),
                 child: const Text('Delete my account'),
