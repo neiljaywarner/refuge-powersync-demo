@@ -18,6 +18,21 @@ and do not write `/opt/refuge-demo/infra/Caddyfile` or
   `[REQUIRES VPS SSH]`.
 - Do not invoke the CodeRabbit CLI. `.coderabbit.yaml` is configuration only.
 
+## Pre-push gate
+
+Before pushing or requesting CodeRabbit, run `dart analyze --fatal-infos` and
+`dart format --output=none --set-exit-if-changed .`.
+
+## Stale async completions
+
+After an `await`, apply state or callbacks only if the request generation/epoch
+still matches and the widget is still `mounted`.
+
+## Maestro Semantics
+
+Interactive widgets tested by Maestro need `Semantics(identifier: ...)` with
+unique labels. Maestro cannot read `ValueKey`. See `flutter-testing-stack`.
+
 ## Packages
 
 Committed `refuge_*` dependencies use Forgejo `hosted:` URLs. A missing
