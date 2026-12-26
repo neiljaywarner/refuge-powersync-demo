@@ -11,33 +11,19 @@ void main() {
   Widget app(CourseVideoPlayback playback) => MaterialApp(
     home: Scaffold(
       body: SingleChildScrollView(
-        child: CourseVideoPlayer(
-          playback: playback,
-          lessonTitle: 'Lesson 1: Welcome',
-        ),
+        child: CourseVideoPlayer(playback: playback, lessonTitle: 'Lesson 1: Welcome'),
       ),
     ),
   );
 
-  testWidgets('unconfigured playback renders the offline fallback stub', (
-    tester,
-  ) async {
+  testWidgets('unconfigured playback renders the offline fallback stub', (tester) async {
     await tester.pumpWidget(app(CourseVideoPlayback.unconfigured));
 
-    expect(
-      find.bySemanticsIdentifier(CourseVideoPlayer.cardSemanticsId),
-      findsOneWidget,
-    );
-    expect(
-      find.bySemanticsIdentifier(CourseVideoPlayer.fallbackSemanticsId),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsIdentifier(CourseVideoPlayer.cardSemanticsId), findsOneWidget);
+    expect(find.bySemanticsIdentifier(CourseVideoPlayer.fallbackSemanticsId), findsOneWidget);
     expect(find.text(CourseVideoPlayer.fallbackMessage), findsOneWidget);
     expect(find.text('Play'), findsNothing);
-    expect(
-      find.bySemanticsIdentifier(CourseVideoPlayer.playSemanticsId),
-      findsNothing,
-    );
+    expect(find.bySemanticsIdentifier(CourseVideoPlayer.playSemanticsId), findsNothing);
     final fallbackSemantics = tester.widget<Semantics>(
       find.bySemanticsIdentifier(CourseVideoPlayer.fallbackSemanticsId),
     );
@@ -45,50 +31,34 @@ void main() {
     expect(fallbackSemantics.properties.liveRegion, isTrue);
   });
 
-  testWidgets('invalid playback id falls back without crashing', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      app(const CourseVideoPlayback(muxPlaybackId: '../secret')),
-    );
+  testWidgets('invalid playback id falls back without crashing', (tester) async {
+    await tester.pumpWidget(app(const CourseVideoPlayback(muxPlaybackId: '../secret')));
 
     expect(find.text(CourseVideoPlayer.fallbackMessage), findsOneWidget);
     expect(find.text('Play'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('configured playback shows preview, duration, and play', (
-    tester,
-  ) async {
+  testWidgets('configured playback shows preview, duration, and play', (tester) async {
     await tester.pumpWidget(
-      app(
-        const CourseVideoPlayback(muxPlaybackId: sampleId, durationSeconds: 95),
-      ),
+      app(const CourseVideoPlayback(muxPlaybackId: sampleId, durationSeconds: 95)),
     );
 
     expect(find.text('Lesson video'), findsOneWidget);
     expect(find.text('Duration 1:35'), findsOneWidget);
     expect(find.text('Play'), findsOneWidget);
-    expect(
-      find.bySemanticsIdentifier(CourseVideoPlayer.playSemanticsId),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsIdentifier(CourseVideoPlayer.playSemanticsId), findsOneWidget);
     expect(find.text(CourseVideoPlayer.fallbackMessage), findsNothing);
   });
 
   testWidgets('play reveals the in-card playback surface', (tester) async {
-    await tester.pumpWidget(
-      app(const CourseVideoPlayback(muxPlaybackId: sampleId)),
-    );
+    await tester.pumpWidget(app(const CourseVideoPlayback(muxPlaybackId: sampleId)));
 
     await tester.tap(find.text('Play'));
     await tester.pump();
 
     expect(find.text(CourseVideoPlayer.playingMessage), findsOneWidget);
-    expect(
-      find.bySemanticsIdentifier(CourseVideoPlayer.playerSemanticsId),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsIdentifier(CourseVideoPlayer.playerSemanticsId), findsOneWidget);
     expect(find.text('Play'), findsNothing);
     final playerSemantics = tester.widget<Semantics>(
       find.bySemanticsIdentifier(CourseVideoPlayer.playerSemanticsId),
@@ -97,28 +67,16 @@ void main() {
     expect(playerSemantics.properties.liveRegion, isTrue);
   });
 
-  testWidgets('null thumbnail uses neutral preview label, not offline', (
-    tester,
-  ) async {
+  testWidgets('null thumbnail uses neutral preview label, not offline', (tester) async {
     await tester.pumpWidget(
-      app(
-        const CourseVideoPlayback(videoUrl: 'https://cdn.example/lesson.mp4'),
-      ),
+      app(const CourseVideoPlayback(videoUrl: 'https://cdn.example/lesson.mp4')),
     );
 
-    expect(
-      find.bySemanticsLabel(CourseVideoPlayer.previewPlaceholderMessage),
-      findsOneWidget,
-    );
-    expect(
-      find.bySemanticsLabel(CourseVideoPlayer.offlinePreviewMessage),
-      findsNothing,
-    );
+    expect(find.bySemanticsLabel(CourseVideoPlayer.previewPlaceholderMessage), findsOneWidget);
+    expect(find.bySemanticsLabel(CourseVideoPlayer.offlinePreviewMessage), findsNothing);
   });
 
-  testWidgets('large text on a narrow surface does not overflow', (
-    tester,
-  ) async {
+  testWidgets('large text on a narrow surface does not overflow', (tester) async {
     tester.view.physicalSize = const Size(320, 480);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 2;
@@ -127,9 +85,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
     await tester.pumpWidget(
-      app(
-        const CourseVideoPlayback(muxPlaybackId: sampleId, durationSeconds: 95),
-      ),
+      app(const CourseVideoPlayback(muxPlaybackId: sampleId, durationSeconds: 95)),
     );
 
     expect(tester.takeException(), isNull);

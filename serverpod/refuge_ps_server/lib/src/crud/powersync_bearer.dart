@@ -43,8 +43,7 @@ String requirePowerSyncKey(String? key) {
   return key;
 }
 
-bool _unpaddedBase64Url(String key) =>
-    RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(key);
+bool _unpaddedBase64Url(String key) => RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(key);
 
 /// A PowerSync JWT could not be trusted.
 final class JwtException implements Exception {
@@ -157,8 +156,7 @@ PowerSyncClaims verifyPowerSyncBearer({
   final iat = payload['iat'];
   if (iat is! int) throw const JwtException('missingIat');
   final exp = payload['exp'];
-  final current =
-      (now ?? DateTime.now().toUtc()).millisecondsSinceEpoch ~/ 1000;
+  final current = (now ?? DateTime.now().toUtc()).millisecondsSinceEpoch ~/ 1000;
   if (exp is! int || exp <= current) throw const JwtException('expired');
   final nbf = payload['nbf'];
   if (nbf != null && (nbf is! int || current < nbf)) {
@@ -197,8 +195,7 @@ List<int> _b64Decode(String value) {
   return base64Url.decode(normalized);
 }
 
-String _b64Json(Map<String, Object?> value) =>
-    _b64(utf8.encode(jsonEncode(value)));
+String _b64Json(Map<String, Object?> value) => _b64(utf8.encode(jsonEncode(value)));
 
 bool _fixedEquals(List<int> left, List<int> right) {
   if (left.length != right.length) return false;

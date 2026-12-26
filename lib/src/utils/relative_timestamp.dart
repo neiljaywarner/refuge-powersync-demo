@@ -19,8 +19,7 @@ String formatRelativeTimestamp(DateTime timestamp, {DateTime? now}) {
   return _shortDate(instant, clock);
 }
 
-DateTime _utcDay(DateTime value) =>
-    DateTime.utc(value.year, value.month, value.day);
+DateTime _utcDay(DateTime value) => DateTime.utc(value.year, value.month, value.day);
 
 String _shortDate(DateTime instant, DateTime clock) {
   const months = [

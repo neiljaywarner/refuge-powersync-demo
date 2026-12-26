@@ -62,16 +62,13 @@ class MemberProfileRow {
   String get initials => memberInitials(displayName);
 
   /// Copies with selective overrides.
-  MemberProfileRow copyWith({
-    String? displayName,
-    bool? listedInDirectory,
-    String? avatarUrl,
-  }) => MemberProfileRow(
-    id: id,
-    displayName: displayName ?? this.displayName,
-    listedInDirectory: listedInDirectory ?? this.listedInDirectory,
-    avatarUrl: avatarUrl ?? this.avatarUrl,
-  );
+  MemberProfileRow copyWith({String? displayName, bool? listedInDirectory, String? avatarUrl}) =>
+      MemberProfileRow(
+        id: id,
+        displayName: displayName ?? this.displayName,
+        listedInDirectory: listedInDirectory ?? this.listedInDirectory,
+        avatarUrl: avatarUrl ?? this.avatarUrl,
+      );
 }
 
 /// Demo seed aligned with gateway `app_users`.
@@ -85,8 +82,7 @@ final memberProfilePersistenceProvider = Provider<MemberProfilePersistence>(
 
 /// Row reader backed by [MemberProfilePersistence].
 final memberProfileDeviceStoreProvider = Provider<MemberProfileDeviceStore>(
-  (ref) =>
-      MemberProfileDeviceStore(ref.watch(memberProfilePersistenceProvider)),
+  (ref) => MemberProfileDeviceStore(ref.watch(memberProfilePersistenceProvider)),
 );
 
 /// Persists profile rows until PowerSync `member_profiles` sync ships.
@@ -106,9 +102,7 @@ class MemberProfilePersistence {
     if (memory != null) {
       return Map<String, MemberProfileRow>.unmodifiable(memory);
     }
-    return _decodeMemberProfileBlob(
-      member_profile_storage.readMemberProfilesJson(),
-    );
+    return _decodeMemberProfileBlob(member_profile_storage.readMemberProfilesJson());
   }
 
   /// Upserts one row and persists the full map.
@@ -119,9 +113,7 @@ class MemberProfilePersistence {
       return;
     }
     final next = {...readAll(), row.id: row};
-    member_profile_storage.writeMemberProfilesJson(
-      _encodeMemberProfileBlob(next),
-    );
+    member_profile_storage.writeMemberProfilesJson(_encodeMemberProfileBlob(next));
   }
 
   /// Clears device or in-memory rows (BDD scenario starts).
@@ -151,8 +143,7 @@ class MemberProfileDeviceStore {
 
 /// Test hook for `setUp` / BDD scenario starts when using device persistence.
 @visibleForTesting
-void resetMemberProfileDeviceStore() =>
-    MemberProfilePersistence.device().reset();
+void resetMemberProfileDeviceStore() => MemberProfilePersistence.device().reset();
 
 Map<String, MemberProfileRow> _decodeMemberProfileBlob(String? raw) {
   if (raw == null || raw.isEmpty) return {};
@@ -161,33 +152,29 @@ Map<String, MemberProfileRow> _decodeMemberProfileBlob(String? raw) {
     if (decoded is! Map<String, dynamic>) return {};
     return {
       for (final MapEntry(:key, :value) in decoded.entries)
-        if (value is Map<String, dynamic>)
-          key: _memberProfileRowFromJson(value, key),
+        if (value is Map<String, dynamic>) key: _memberProfileRowFromJson(value, key),
     };
   } on FormatException {
     return {};
   }
 }
 
-MemberProfileRow _memberProfileRowFromJson(
-  Map<String, dynamic> json,
-  String id,
-) => MemberProfileRow(
-  id: id,
-  displayName: json['display_name'] as String? ?? id,
-  listedInDirectory: json['listed_in_directory'] as bool? ?? true,
-  avatarUrl: json['avatar_url'] as String?,
-);
+MemberProfileRow _memberProfileRowFromJson(Map<String, dynamic> json, String id) =>
+    MemberProfileRow(
+      id: id,
+      displayName: json['display_name'] as String? ?? id,
+      listedInDirectory: json['listed_in_directory'] as bool? ?? true,
+      avatarUrl: json['avatar_url'] as String?,
+    );
 
-String _encodeMemberProfileBlob(Map<String, MemberProfileRow> rows) =>
-    jsonEncode({
-      for (final MapEntry(:key, :value) in rows.entries)
-        key: {
-          'display_name': value.displayName,
-          'listed_in_directory': value.listedInDirectory,
-          'avatar_url': value.avatarUrl,
-        },
-    });
+String _encodeMemberProfileBlob(Map<String, MemberProfileRow> rows) => jsonEncode({
+  for (final MapEntry(:key, :value) in rows.entries)
+    key: {
+      'display_name': value.displayName,
+      'listed_in_directory': value.listedInDirectory,
+      'avatar_url': value.avatarUrl,
+    },
+});
 
 /// Deterministic initials (up to two graphemes).
 String memberInitials(String displayName) {
@@ -209,19 +196,12 @@ const _keepSaveError = Object();
 /// All demo personas, keyed by id.
 class MemberProfilesState {
   /// Creates member state.
-  const MemberProfilesState({
-    required this.byId,
-    this.saving = false,
-    this.saveError,
-  });
+  const MemberProfilesState({required this.byId, this.saving = false, this.saveError});
 
   /// Seed for Maya, Alex, and Jordan.
   factory MemberProfilesState.seed() {
     return MemberProfilesState(
-      byId: {
-        for (final person in demoPeople)
-          person.id: seedProfile(person.id, person.label),
-      },
+      byId: {for (final person in demoPeople) person.id: seedProfile(person.id, person.label)},
     );
   }
 
@@ -257,9 +237,7 @@ class MemberProfilesState {
   }) => MemberProfilesState(
     byId: byId ?? this.byId,
     saving: saving ?? this.saving,
-    saveError: identical(saveError, _keepSaveError)
-        ? this.saveError
-        : saveError,
+    saveError: identical(saveError, _keepSaveError) ? this.saveError : saveError,
   );
 }
 
@@ -272,10 +250,7 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
     final store = ref.watch(memberProfileDeviceStoreProvider);
     final seed = MemberProfilesState.seed().byId;
     return MemberProfilesState(
-      byId: {
-        for (final MapEntry(:key, :value) in seed.entries)
-          key: store.read(key) ?? value,
-      },
+      byId: {for (final MapEntry(:key, :value) in seed.entries) key: store.read(key) ?? value},
     );
   }
 
@@ -294,15 +269,9 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
       await Future<void>.delayed(const Duration(milliseconds: 120));
       final existing = state.byId[memberId];
       if (existing == null) return;
-      final next = existing.copyWith(
-        displayName: trimmed,
-        listedInDirectory: listedInDirectory,
-      );
+      final next = existing.copyWith(displayName: trimmed, listedInDirectory: listedInDirectory);
       await ref.read(memberProfileDeviceStoreProvider).write(next);
-      state = state.copyWith(
-        byId: {...state.byId, memberId: next},
-        saveError: null,
-      );
+      state = state.copyWith(byId: {...state.byId, memberId: next}, saveError: null);
       _queueWrite(memberId: memberId, row: next);
     } on Object catch (error) {
       state = state.copyWith(saveError: error);
@@ -327,17 +296,14 @@ class MemberProfilesNotifier extends Notifier<MemberProfilesState> {
       },
       config: config,
     );
-    ref
-        .read(demoSessionProvider.notifier)
-        .recordCrud(op: write.method, table: table, id: memberId);
+    ref.read(demoSessionProvider.notifier).recordCrud(op: write.method, table: table, id: memberId);
   }
 }
 
 /// Shared member directory state for all personas.
-final memberProfilesProvider =
-    NotifierProvider<MemberProfilesNotifier, MemberProfilesState>(
-      MemberProfilesNotifier.new,
-    );
+final memberProfilesProvider = NotifierProvider<MemberProfilesNotifier, MemberProfilesState>(
+  MemberProfilesNotifier.new,
+);
 
 /// Circle avatar that falls back to initials when no photo URL exists.
 class MemberInitialsAvatar extends StatelessWidget {
@@ -368,15 +334,9 @@ class MemberInitialsAvatar extends StatelessWidget {
     final child = avatarUrl == null
         ? CircleAvatar(
             radius: radius,
-            child: Text(
-              memberInitials(displayName),
-              style: theme.textTheme.titleMedium,
-            ),
+            child: Text(memberInitials(displayName), style: theme.textTheme.titleMedium),
           )
-        : CircleAvatar(
-            radius: radius,
-            backgroundImage: NetworkImage(avatarUrl!),
-          );
+        : CircleAvatar(radius: radius, backgroundImage: NetworkImage(avatarUrl!));
     if (semanticsIdentifier == null) return child;
     return Semantics(
       identifier: semanticsIdentifier,
@@ -396,8 +356,7 @@ class MemberDirectoryPanel extends ConsumerStatefulWidget {
   final String viewerId;
 
   @override
-  ConsumerState<MemberDirectoryPanel> createState() =>
-      _MemberDirectoryPanelState();
+  ConsumerState<MemberDirectoryPanel> createState() => _MemberDirectoryPanelState();
 }
 
 class _MemberDirectoryPanelState extends ConsumerState<MemberDirectoryPanel> {
@@ -407,9 +366,7 @@ class _MemberDirectoryPanelState extends ConsumerState<MemberDirectoryPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final metrics = RefugeMetrics.of(context);
-    final hidden = ref.watch(
-      moderationProvider.select((state) => state.pausedMemberIds),
-    );
+    final hidden = ref.watch(moderationProvider.select((state) => state.pausedMemberIds));
     final rows = ref
         .watch(memberProfilesProvider)
         .directoryFor(widget.viewerId, query: _query, hiddenIds: hidden);
@@ -440,14 +397,9 @@ class _MemberDirectoryPanelState extends ConsumerState<MemberDirectoryPanel> {
           for (final row in rows)
             ListTile(
               key: Key('member_directory_row_${row.id}'),
-              leading: MemberInitialsAvatar(
-                displayName: row.displayName,
-                avatarUrl: row.avatarUrl,
-              ),
+              leading: MemberInitialsAvatar(displayName: row.displayName, avatarUrl: row.avatarUrl),
               title: Text(row.displayName, style: theme.textTheme.titleSmall),
-              onTap: row.id == widget.viewerId
-                  ? null
-                  : () => showOtherMemberProfile(context, row),
+              onTap: row.id == widget.viewerId ? null : () => showOtherMemberProfile(context, row),
             ),
       ],
     );
@@ -455,20 +407,13 @@ class _MemberDirectoryPanelState extends ConsumerState<MemberDirectoryPanel> {
 }
 
 /// Read-only dialog for another member's profile.
-Future<void> showOtherMemberProfile(
-  BuildContext context,
-  MemberProfileRow row,
-) => showDialog<void>(
+Future<void> showOtherMemberProfile(BuildContext context, MemberProfileRow row) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
     title: Text(row.displayName),
     content: Row(
       children: [
-        MemberInitialsAvatar(
-          displayName: row.displayName,
-          avatarUrl: row.avatarUrl,
-          radius: 28,
-        ),
+        MemberInitialsAvatar(displayName: row.displayName, avatarUrl: row.avatarUrl, radius: 28),
         const SizedBox(width: 16),
         Expanded(
           child: Text(
@@ -479,12 +424,7 @@ Future<void> showOtherMemberProfile(
         ),
       ],
     ),
-    actions: [
-      TextButton(
-        onPressed: Navigator.of(context).pop,
-        child: const Text('Close'),
-      ),
-    ],
+    actions: [TextButton(onPressed: Navigator.of(context).pop, child: const Text('Close'))],
   ),
 );
 
@@ -599,9 +539,7 @@ Future<void> showMemberProfileSheet(BuildContext context, String memberId) =>
       showDragHandle: true,
       isScrollControlled: true,
       builder: (context) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: MemberProfileSheet(memberId: memberId),
       ),
     );

@@ -37,9 +37,7 @@ class NotificationsPanel extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  unread > 0
-                      ? 'Notifications ($unread unread)'
-                      : 'Notifications',
+                  unread > 0 ? 'Notifications ($unread unread)' : 'Notifications',
                   style: theme.textTheme.titleLarge,
                 ),
               ),
@@ -50,9 +48,8 @@ class NotificationsPanel extends ConsumerWidget {
                   hint: 'Marks every notice as read',
                   child: TextButton(
                     key: const Key('mark_all_read_button'),
-                    onPressed: () => ref
-                        .read(notificationsProvider.notifier)
-                        .markAllRead(tenant.slug),
+                    onPressed: () =>
+                        ref.read(notificationsProvider.notifier).markAllRead(tenant.slug),
                     child: const Text('Mark all read'),
                   ),
                 ),
@@ -86,12 +83,8 @@ class NotificationsPanel extends ConsumerWidget {
             for (final notice in notices)
               _NoticeTile(
                 notice: notice,
-                onTap: () => _handleNoticeTap(
-                  context,
-                  ref,
-                  notice,
-                  messagesEnabled: config.messagesEnabled,
-                ),
+                onTap: () =>
+                    _handleNoticeTap(context, ref, notice, messagesEnabled: config.messagesEnabled),
               ),
         ],
       ),
@@ -109,8 +102,7 @@ class NotificationsPanel extends ConsumerWidget {
     ref.read(selectedDeepLinkTargetProvider.notifier).state = target;
     final nextTab = switch (target) {
       ThreadDeepLink() => BelongTab.home,
-      DirectMessageDeepLink() =>
-        messagesEnabled ? BelongTab.messages : BelongTab.home,
+      DirectMessageDeepLink() => messagesEnabled ? BelongTab.messages : BelongTab.home,
       HomeDeepLink() => BelongTab.home,
     };
     ref.read(belongTabProvider.notifier).state = nextTab;
@@ -129,28 +121,20 @@ class _NoticeTile extends StatelessWidget {
     return Semantics(
       identifier: 'notice_${notice.id}',
       button: true,
-      hint: notice.isRead
-          ? 'Opens this notice'
-          : 'Opens this unread notice and marks it read',
+      hint: notice.isRead ? 'Opens this notice' : 'Opens this unread notice and marks it read',
       child: Card(
         margin: const .only(bottom: 8),
         child: ListTile(
           key: Key('notice_${notice.id}'),
           leading: Icon(
-            notice.isRead
-                ? Icons.notifications_none_rounded
-                : Icons.notifications_active_rounded,
-            color: notice.isRead
-                ? theme.colorScheme.onSurfaceVariant
-                : theme.colorScheme.primary,
+            notice.isRead ? Icons.notifications_none_rounded : Icons.notifications_active_rounded,
+            color: notice.isRead ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.primary,
           ),
           title: Text(
             notice.title,
             style: notice.isRead
                 ? theme.textTheme.titleSmall
-                : theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                : theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           subtitle: Text(notice.body, style: theme.textTheme.bodyMedium),
           trailing: notice.isRead
@@ -191,10 +175,7 @@ class NotificationPreferencesSheet extends ConsumerWidget {
             mainAxisSize: .min,
             crossAxisAlignment: .stretch,
             children: [
-              Text(
-                'Notification preferences',
-                style: theme.textTheme.titleLarge,
-              ),
+              Text('Notification preferences', style: theme.textTheme.titleLarge),
               const SizedBox(height: 8),
               Semantics(
                 identifier: 'dm_alerts_switch',
@@ -203,9 +184,7 @@ class NotificationPreferencesSheet extends ConsumerWidget {
                 child: SwitchListTile(
                   key: const Key('dm_alerts_switch'),
                   title: const Text('Direct message alerts'),
-                  subtitle: const Text(
-                    'Quietly notify when a member messages you',
-                  ),
+                  subtitle: const Text('Quietly notify when a member messages you'),
                   value: prefs.dmAlertsEnabled,
                   onChanged: (enabled) {
                     ref
@@ -221,9 +200,7 @@ class NotificationPreferencesSheet extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.bedtime_outlined),
                 title: const Text('Quiet hours'),
-                subtitle: Text(
-                  '${prefs.quietHoursStartHour}:00 – ${prefs.quietHoursEndHour}:00',
-                ),
+                subtitle: Text('${prefs.quietHoursStartHour}:00 – ${prefs.quietHoursEndHour}:00'),
               ),
               const SizedBox(height: 8),
               Semantics(

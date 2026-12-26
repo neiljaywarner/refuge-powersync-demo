@@ -14,27 +14,19 @@ import './step/i_dont_see_text.dart';
 
 void main() {
   group('''Parity foundation semantics and tenant packs''', () {
-    testWidgets('''Published semantics ids match the frozen v1 baseline''', (
-      tester,
-    ) async {
+    testWidgets('''Published semantics ids match the frozen v1 baseline''', (tester) async {
       await thePublishedSemanticsContractMatchesTheBaseline(tester);
     });
-    testWidgets('''Belong signed-in fixture exposes the feed tab id''', (
-      tester,
-    ) async {
+    testWidgets('''Belong signed-in fixture exposes the feed tab id''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await theSemanticsIdIsExposed(tester, 'feed_tab');
       await iSeeText(tester, "Feed");
     });
-    testWidgets('''Published contract rejects a removed semantics id''', (
-      tester,
-    ) async {
+    testWidgets('''Published contract rejects a removed semantics id''', (tester) async {
       await aSemanticsIdIsRemovedFromThePublishedContract(tester);
       await theContractRegressionTestFails(tester);
     });
-    testWidgets('''Bema tenant title comes from the template pack''', (
-      tester,
-    ) async {
+    testWidgets('''Bema tenant title comes from the template pack''', (tester) async {
       await theBemaTenantDemoIsRunning(tester);
       await iSeeText(tester, "Bema Study Group");
       await iDontSeeText(tester, "Belong");

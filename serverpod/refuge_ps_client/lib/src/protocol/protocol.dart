@@ -16,8 +16,7 @@ import 'greetings/greeting.dart' as _izw8z7ou;
 export 'greetings/greeting.dart';
 export 'client.dart';
 
-class Protocol extends _isc.SerializationManager
-    implements _isc.ProtocolDeserializationProvider {
+class Protocol extends _isc.SerializationManager implements _isc.ProtocolDeserializationProvider {
   Protocol._();
 
   factory Protocol() => _instance;
@@ -25,16 +24,15 @@ class Protocol extends _isc.SerializationManager
   static final Protocol _instance = Protocol._();
 
   @override
-  _isc.ProtocolDeserialization get deserializationMetadata =>
-      _isc.ProtocolDeserialization.cached(
-        this,
-        types: const [
-          _isc.getType<_izw8z7ou.Greeting>,
-          _isc.getType<_izw8z7ou.Greeting?>,
-        ],
-        modules: const [],
-        classNames: const ['Greeting'],
-      );
+  _isc.ProtocolDeserialization get deserializationMetadata => _isc.ProtocolDeserialization.cached(
+    this,
+    types: const [
+      _isc.getType<_izw8z7ou.Greeting>,
+      _isc.getType<_izw8z7ou.Greeting?>,
+    ],
+    modules: const [],
+    classNames: const ['Greeting'],
+  );
 
   static String? getClassNameFromObjectJson(dynamic data) =>
       _isc.ProtocolDeserialization.readClassName(data);

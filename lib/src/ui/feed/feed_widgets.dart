@@ -88,25 +88,21 @@ class _FeedComposerState extends ConsumerState<FeedComposer> {
   Future<void> _send() async {
     final body = _controller.text.trim();
     if (body.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Write something before sending.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Write something before sending.')));
       return;
     }
     final session = ref.read(demoSessionProvider);
     if (session.composerSendInFlight) return;
     final spaceId = ref.read(selectedSpaceIdProvider);
-    await ref
-        .read(demoSessionProvider.notifier)
-        .postReflectionAsync(body, spaceId: spaceId);
+    await ref.read(demoSessionProvider.notifier).postReflectionAsync(body, spaceId: spaceId);
     if (mounted) _clearDraftIfUnchanged(_controller, body);
   }
 
   @override
   Widget build(BuildContext context) {
-    final inFlight = ref.watch(
-      demoSessionProvider.select((s) => s.composerSendInFlight),
-    );
+    final inFlight = ref.watch(demoSessionProvider.select((s) => s.composerSendInFlight));
     final mentions = mentionHandles(_controller.text);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -218,8 +214,7 @@ class ReflectionFeedCard extends ConsumerWidget {
     final isAuthor = note.authorId == session.personaId;
     final config = ref.watch(featureConfigProvider);
     final commentsEnabled =
-        config.showsComments &&
-        config.syncTables.contains('sanctuary_comments');
+        config.showsComments && config.syncTables.contains('sanctuary_comments');
     return Card(
       key: Key('reflection_card_${note.id}'),
       child: Padding(
@@ -265,8 +260,7 @@ class ReflectionFeedCard extends ConsumerWidget {
                     button: true,
                     label: 'Thread',
                     child: TextButton(
-                      onPressed: () =>
-                          openReflectionThread(context, ref, note.id),
+                      onPressed: () => openReflectionThread(context, ref, note.id),
                       child: const Text('Thread'),
                     ),
                   ),
@@ -310,10 +304,7 @@ class ReflectionFeedCard extends ConsumerWidget {
                       key: Key('block_author_${note.authorId}'),
                       onPressed: () => ref
                           .read(moderationProvider.notifier)
-                          .blockMember(
-                            viewerId: session.personaId,
-                            authorId: note.authorId,
-                          ),
+                          .blockMember(viewerId: session.personaId, authorId: note.authorId),
                       child: Text('Block ${note.authorName}'),
                     ),
                   ),
@@ -328,14 +319,9 @@ class ReflectionFeedCard extends ConsumerWidget {
 }
 
 /// Opens the thread sheet for [reflectionId].
-void openReflectionThread(
-  BuildContext context,
-  WidgetRef ref,
-  String reflectionId,
-) {
+void openReflectionThread(BuildContext context, WidgetRef ref, String reflectionId) {
   final config = ref.read(featureConfigProvider);
-  if (!config.showsComments ||
-      !config.syncTables.contains('sanctuary_comments')) {
+  if (!config.showsComments || !config.syncTables.contains('sanctuary_comments')) {
     return;
   }
   ref.read(demoSessionProvider.notifier).openThread(reflectionId);
@@ -355,8 +341,7 @@ class ReflectionThreadSheet extends ConsumerStatefulWidget {
   final String reflectionId;
 
   @override
-  ConsumerState<ReflectionThreadSheet> createState() =>
-      _ReflectionThreadSheetState();
+  ConsumerState<ReflectionThreadSheet> createState() => _ReflectionThreadSheetState();
 }
 
 class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
@@ -385,12 +370,7 @@ class _ReflectionThreadSheetState extends ConsumerState<ReflectionThreadSheet> {
     final moderation = ref.watch(moderationProvider);
     final comments = session.comments
         .where((c) => c.reflectionId == widget.reflectionId)
-        .where(
-          (c) => !moderation.hidesAuthor(
-            viewerId: session.personaId,
-            authorId: c.authorId,
-          ),
-        )
+        .where((c) => !moderation.hidesAuthor(viewerId: session.personaId, authorId: c.authorId))
         .toList();
     final inFlight = session.threadSendInFlight;
     final metrics = RefugeMetrics.of(context);

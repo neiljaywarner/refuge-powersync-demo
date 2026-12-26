@@ -37,41 +37,28 @@ void main() {
     ),
   );
 
-  testWidgets(
-    'lists direct messages for the selected persona when the module is on',
-    (tester) async {
-      await tester.pumpWidget(
-        app(
-          messagesEnabled: true,
-          personaId: 'maya',
-          messages: [mayaNote, alexNote],
-        ),
-      );
-
-      expect(find.text('Messages'), findsOneWidget);
-      expect(find.text('Alex'), findsOneWidget);
-      expect(find.text('Checking in after group.'), findsOneWidget);
-      expect(find.text('2026-12-16 18:30 UTC'), findsOneWidget);
-      expect(find.text('A note meant for Alex.'), findsNothing);
-      expect(find.text('Jordan'), findsNothing);
-      expect(
-        find.bySemanticsLabel(
-          'Message from Alex at 2026-12-16 18:30 UTC: Checking in after group.',
-        ),
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets('renders nothing labeled Messages when the module is off', (
+  testWidgets('lists direct messages for the selected persona when the module is on', (
     tester,
   ) async {
     await tester.pumpWidget(
-      app(
-        messagesEnabled: false,
-        personaId: 'maya',
-        messages: [mayaNote, alexNote],
-      ),
+      app(messagesEnabled: true, personaId: 'maya', messages: [mayaNote, alexNote]),
+    );
+
+    expect(find.text('Messages'), findsOneWidget);
+    expect(find.text('Alex'), findsOneWidget);
+    expect(find.text('Checking in after group.'), findsOneWidget);
+    expect(find.text('2026-12-16 18:30 UTC'), findsOneWidget);
+    expect(find.text('A note meant for Alex.'), findsNothing);
+    expect(find.text('Jordan'), findsNothing);
+    expect(
+      find.bySemanticsLabel('Message from Alex at 2026-12-16 18:30 UTC: Checking in after group.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('renders nothing labeled Messages when the module is off', (tester) async {
+    await tester.pumpWidget(
+      app(messagesEnabled: false, personaId: 'maya', messages: [mayaNote, alexNote]),
     );
 
     expect(find.text('Messages'), findsNothing);
@@ -81,22 +68,14 @@ void main() {
     expect(find.byType(SizedBox), findsWidgets);
   });
 
-  testWidgets(
-    'shows a calm empty state when the module is on and no rows match',
-    (tester) async {
-      await tester.pumpWidget(
-        app(messagesEnabled: true, personaId: 'maya', messages: [alexNote]),
-      );
+  testWidgets('shows a calm empty state when the module is on and no rows match', (tester) async {
+    await tester.pumpWidget(app(messagesEnabled: true, personaId: 'maya', messages: [alexNote]));
 
-      expect(find.text('Messages'), findsOneWidget);
-      expect(find.text('No messages yet'), findsOneWidget);
-      expect(
-        find.text('Notes for this person will appear here.'),
-        findsOneWidget,
-      );
-      expect(find.text('A note meant for Alex.'), findsNothing);
-    },
-  );
+    expect(find.text('Messages'), findsOneWidget);
+    expect(find.text('No messages yet'), findsOneWidget);
+    expect(find.text('Notes for this person will appear here.'), findsOneWidget);
+    expect(find.text('A note meant for Alex.'), findsNothing);
+  });
 
   List<DirectMessageRow> twentyMayaNotes() => [
     for (var i = 1; i <= 20; i++)
@@ -119,9 +98,7 @@ void main() {
   testWidgets('heading semantics announce Messages once', (tester) async {
     final handle = tester.ensureSemantics();
 
-    await tester.pumpWidget(
-      app(messagesEnabled: true, personaId: 'maya', messages: [mayaNote]),
-    );
+    await tester.pumpWidget(app(messagesEnabled: true, personaId: 'maya', messages: [mayaNote]));
 
     expect(find.bySemanticsLabel('Messages'), findsOneWidget);
     expect(find.bySemanticsLabel('Messages\nMessages'), findsNothing);
@@ -132,66 +109,52 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets(
-    'scrolls to the 20th matching row on a phone-sized viewport without overflow',
-    (tester) async {
-      bindPhoneViewport(tester);
+  testWidgets('scrolls to the 20th matching row on a phone-sized viewport without overflow', (
+    tester,
+  ) async {
+    bindPhoneViewport(tester);
 
-      await tester.pumpWidget(
-        app(
-          messagesEnabled: true,
-          personaId: 'maya',
-          messages: twentyMayaNotes(),
-        ),
-      );
+    await tester.pumpWidget(
+      app(messagesEnabled: true, personaId: 'maya', messages: twentyMayaNotes()),
+    );
 
-      expect(tester.takeException(), isNull);
-      expect(find.text('Note 1'), findsOneWidget);
-      expect(find.text('Note 20'), findsNothing);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Note 1'), findsOneWidget);
+    expect(find.text('Note 20'), findsNothing);
 
-      await tester.scrollUntilVisible(
-        find.text('Note 20'),
-        300,
-        scrollable: find.byType(Scrollable),
-      );
-      await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Note 20'), 300, scrollable: find.byType(Scrollable));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Note 20'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(find.text('Note 20'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-  testWidgets(
-    'unconstrained host can scroll a long matching list without overflow',
-    (tester) async {
-      bindPhoneViewport(tester);
+  testWidgets('unconstrained host can scroll a long matching list without overflow', (
+    tester,
+  ) async {
+    bindPhoneViewport(tester);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: refugeTheme(SensoryMode.sage),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: DirectMessagesList(
-                messagesEnabled: true,
-                personaId: 'maya',
-                messages: twentyMayaNotes(),
-              ),
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: refugeTheme(SensoryMode.sage),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DirectMessagesList(
+              messagesEnabled: true,
+              personaId: 'maya',
+              messages: twentyMayaNotes(),
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      expect(tester.takeException(), isNull);
+    expect(tester.takeException(), isNull);
 
-      await tester.scrollUntilVisible(
-        find.text('Note 20'),
-        300,
-        scrollable: find.byType(Scrollable),
-      );
-      await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Note 20'), 300, scrollable: find.byType(Scrollable));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Note 20'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(find.text('Note 20'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

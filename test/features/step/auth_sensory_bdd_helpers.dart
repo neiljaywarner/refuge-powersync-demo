@@ -37,13 +37,9 @@ Widget buildAuthSensoryDemo({
       demoClockProvider.overrideWithValue(authSensoryBddClock),
       sensoryModeProvider.overrideWith((ref) => mode),
       fontScaleProvider.overrideWith((ref) => fontScale),
-      tenantPaletteProvider.overrideWith(
-        (ref) => tenant ?? TenantThemePalette.demoDefault,
-      ),
+      tenantPaletteProvider.overrideWith((ref) => tenant ?? TenantThemePalette.demoDefault),
       reducedMotionOverrideProvider.overrideWith((ref) => reducedMotion),
-      sensoryPersistenceProvider.overrideWith(
-        (ref) => InMemorySensoryPersistence(),
-      ),
+      sensoryPersistenceProvider.overrideWith((ref) => InMemorySensoryPersistence()),
     ],
     child: const RefugePowerSyncDemoApp(),
   );
@@ -77,10 +73,7 @@ Future<void> theyAttemptSignInWithAWrongPassword(WidgetTester tester) async {
 
 /// Usage: they see the friendly wrong-password message
 Future<void> theySeeTheFriendlyWrongPasswordMessage(WidgetTester tester) async {
-  await iSeeText(
-    tester,
-    'That password did not match. Please try again or reset it.',
-  );
+  await iSeeText(tester, 'That password did not match. Please try again or reset it.');
   await iSeeText(tester, 'Sign in required');
 }
 
@@ -100,8 +93,7 @@ Future<void> theDefaultSensoryDemoIsRunning(WidgetTester tester) async {
 
 /// Usage: the font scale is largest
 Future<void> theFontScaleIsLargest(WidgetTester tester) async {
-  authSensoryContainer(tester).read(fontScaleProvider.notifier).state =
-      FontScale.largest;
+  authSensoryContainer(tester).read(fontScaleProvider.notifier).state = FontScale.largest;
   await tester.pumpAndSettle();
 }
 
@@ -119,10 +111,7 @@ Future<void> theLargeTextHomeLayoutIsVisible(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   try {
     expect(find.byKey(LargeTextHomeLayout.layoutKey), findsOneWidget);
-    expect(
-      find.bySemanticsIdentifier('large_text_home_layout'),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsIdentifier('large_text_home_layout'), findsOneWidget);
   } finally {
     semantics.dispose();
   }
@@ -136,8 +125,7 @@ Future<void> theHomeScreenHasNoLayoutOverflow(WidgetTester tester) async {
 
 /// Usage: the sensory mode is sage
 Future<void> theSensoryModeIsSage(WidgetTester tester) async {
-  authSensoryContainer(tester).read(sensoryModeProvider.notifier).state =
-      SensoryMode.sage;
+  authSensoryContainer(tester).read(sensoryModeProvider.notifier).state = SensoryMode.sage;
   await tester.pumpAndSettle();
 }
 
@@ -167,20 +155,13 @@ Future<void> theTenantPaletteIsAltDemo(WidgetTester tester) async {
 }
 
 /// Usage: the scaffold uses the tenant sage primary color
-Future<void> theScaffoldUsesTheTenantSagePrimaryColor(
-  WidgetTester tester,
-) async {
-  expect(
-    authSensoryTheme(tester).colorScheme.primary,
-    TenantThemePalette.altDemo.sagePrimary,
-  );
+Future<void> theScaffoldUsesTheTenantSagePrimaryColor(WidgetTester tester) async {
+  expect(authSensoryTheme(tester).colorScheme.primary, TenantThemePalette.altDemo.sagePrimary);
 }
 
 /// Usage: reduced motion is enabled
 Future<void> reducedMotionIsEnabled(WidgetTester tester) async {
-  authSensoryContainer(
-    tester,
-  ).read(reducedMotionOverrideProvider.notifier).state = true;
+  authSensoryContainer(tester).read(reducedMotionOverrideProvider.notifier).state = true;
   await tester.pumpAndSettle();
 }
 
@@ -192,9 +173,7 @@ Future<void> aCalmMediaPostRenders(WidgetTester tester) async {
 }
 
 /// Usage: the calm media post shows a still image not animation
-Future<void> theCalmMediaPostShowsAStillImageNotAnimation(
-  WidgetTester tester,
-) async {
+Future<void> theCalmMediaPostShowsAStillImageNotAnimation(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   try {
     expect(find.byKey(const Key('calm_media_still')), findsOneWidget);

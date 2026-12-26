@@ -52,6 +52,8 @@ flutter test
 cd serverpod/refuge_ps_server && SERVERPOD_PASSWORD_database=test-only dart test
 ```
 
+`dart format` uses `formatter.page_width: 100` from `analysis_options.yaml`.
+
 Docker proofs (Postgres 16 + PowerSync OE + Serverpod 2-client replication):
 
 ```sh

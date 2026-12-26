@@ -6,8 +6,7 @@ String? testMemberProfileStoragePath;
 String? _deviceStoragePath;
 
 /// Points device persistence at the platform application-support directory.
-void setMemberProfileDeviceStoragePath(String path) =>
-    _deviceStoragePath = path;
+void setMemberProfileDeviceStoragePath(String path) => _deviceStoragePath = path;
 
 String _resolvePath() {
   final test = testMemberProfileStoragePath;

@@ -8,11 +8,7 @@ import 'course_video_playback.dart';
 /// Accessible preview and stub playback card for a course lesson.
 class CourseVideoPlayer extends HookWidget {
   /// Creates the player card.
-  const CourseVideoPlayer({
-    super.key,
-    required this.playback,
-    required this.lessonTitle,
-  });
+  const CourseVideoPlayer({super.key, required this.playback, required this.lessonTitle});
 
   /// Resolved playback sources. Unconfigured values render the offline stub.
   final CourseVideoPlayback playback;
@@ -33,8 +29,7 @@ class CourseVideoPlayer extends HookWidget {
   static const playerSemanticsId = 'course_video_player';
 
   /// Unconfigured and offline fallback copy.
-  static const fallbackMessage =
-      'Video is unavailable until a playback source is configured.';
+  static const fallbackMessage = 'Video is unavailable until a playback source is configured.';
 
   /// Copy shown after Play when a source is configured.
   static const playingMessage = 'Playing lesson video';
@@ -66,23 +61,12 @@ class CourseVideoPlayer extends HookWidget {
           child: Column(
             crossAxisAlignment: .stretch,
             children: [
-              Text(
-                'Lesson video',
-                style: theme.textTheme.titleSmall,
-                softWrap: true,
-              ),
+              Text('Lesson video', style: theme.textTheme.titleSmall, softWrap: true),
               const SizedBox(height: 8),
-              _CourseVideoFrame(
-                playback: playback,
-                playing: playing.value && configured,
-              ),
+              _CourseVideoFrame(playback: playback, playing: playing.value && configured),
               if (duration != null) ...[
                 const SizedBox(height: 8),
-                Text(
-                  'Duration $duration',
-                  style: theme.textTheme.bodySmall,
-                  softWrap: true,
-                ),
+                Text('Duration $duration', style: theme.textTheme.bodySmall, softWrap: true),
               ],
               const SizedBox(height: 8),
               if (!configured)
@@ -91,9 +75,7 @@ class CourseVideoPlayer extends HookWidget {
                   liveRegion: true,
                   child: Text(
                     fallbackMessage,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                     softWrap: true,
                   ),
                 )
@@ -101,11 +83,7 @@ class CourseVideoPlayer extends HookWidget {
                 Semantics(
                   identifier: playerSemanticsId,
                   liveRegion: true,
-                  child: Text(
-                    playingMessage,
-                    style: theme.textTheme.bodyMedium,
-                    softWrap: true,
-                  ),
+                  child: Text(playingMessage, style: theme.textTheme.bodyMedium, softWrap: true),
                 )
               else
                 Align(
@@ -140,10 +118,7 @@ class _CourseVideoFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final thumbnail = playback.thumbnailUri;
-    final neutralStub = _CourseVideoStubArt(
-      playing: playing,
-      configured: playback.isConfigured,
-    );
+    final neutralStub = _CourseVideoStubArt(playing: playing, configured: playback.isConfigured);
     final offlineStub = _CourseVideoStubArt(
       playing: playing,
       configured: playback.isConfigured,
@@ -162,10 +137,7 @@ class _CourseVideoFrame extends StatelessWidget {
                 errorBuilder: (context, error, stackTrace) => offlineStub,
                 loadingBuilder: (context, child, progress) {
                   if (progress == null) return child;
-                  return ColoredBox(
-                    color: scheme.surfaceContainerHighest,
-                    child: neutralStub,
-                  );
+                  return ColoredBox(color: scheme.surfaceContainerHighest, child: neutralStub);
                 },
               ),
       ),
@@ -205,9 +177,7 @@ class _CourseVideoStubArt extends StatelessWidget {
       label: label,
       child: ColoredBox(
         color: scheme.primaryContainer,
-        child: Center(
-          child: Icon(icon, size: 40, color: scheme.onPrimaryContainer),
-        ),
+        child: Center(child: Icon(icon, size: 40, color: scheme.onPrimaryContainer)),
       ),
     );
   }

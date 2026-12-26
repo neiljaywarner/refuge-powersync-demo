@@ -106,9 +106,7 @@ Future<void> main() async {
       id: reflectionId,
     );
     if (liveCount != 1) {
-      throw StateError(
-        'Expected 1 row in refuge_powersync for $reflectionId, got $liveCount',
-      );
+      throw StateError('Expected 1 row in refuge_powersync for $reflectionId, got $liveCount');
     }
     final decoyCount = await _countReflection(
       host: dbHost,
@@ -119,24 +117,17 @@ Future<void> main() async {
       id: reflectionId,
     );
     if (decoyCount != 0) {
-      throw StateError(
-        'Expected 0 rows in refuge_ps for $reflectionId, got $decoyCount',
-      );
+      throw StateError('Expected 0 rows in refuge_ps for $reflectionId, got $decoyCount');
     }
 
     final mayaSynced = await _waitForSync(
       psPort,
       mayaToken,
-      requireAll: {
-        'sanctuary_reflections:$reflectionId',
-        'direct_messages:$dmId',
-      },
+      requireAll: {'sanctuary_reflections:$reflectionId', 'direct_messages:$dmId'},
     );
     if (!mayaSynced.contains('sanctuary_reflections:$reflectionId') ||
         !mayaSynced.contains('direct_messages:$dmId')) {
-      throw StateError(
-        'PowerSync did not replicate Maya Serverpod rows: $mayaSynced',
-      );
+      throw StateError('PowerSync did not replicate Maya Serverpod rows: $mayaSynced');
     }
 
     final alexSynced = await _waitForSync(
@@ -147,13 +138,9 @@ Future<void> main() async {
     if (!alexSynced.contains('sanctuary_reflections:$reflectionId')) {
       throw StateError('Alex /sync/stream missed Serverpod reflection');
     }
-    final leakedDms = alexSynced
-        .where((entry) => entry.startsWith('direct_messages:'))
-        .toList();
+    final leakedDms = alexSynced.where((entry) => entry.startsWith('direct_messages:')).toList();
     if (leakedDms.isNotEmpty) {
-      throw StateError(
-        'Alex /sync/stream leaked private direct messages: $leakedDms',
-      );
+      throw StateError('Alex /sync/stream leaked private direct messages: $leakedDms');
     }
 
     stdout.writeln(
@@ -173,11 +160,7 @@ String _requireEnv(Map<String, String> env, String name) {
   return value;
 }
 
-Future<void> _postBatchExpect200(
-  Uri base,
-  String token,
-  Map<String, Object?> payload,
-) async {
+Future<void> _postBatchExpect200(Uri base, String token, Map<String, Object?> payload) async {
   final client = HttpClient();
   try {
     final request = await client.postUrl(base.resolve('batch'));
@@ -203,20 +186,12 @@ Future<int> _countReflection({
   required String id,
 }) async {
   final conn = await pg.Connection.open(
-    pg.Endpoint(
-      host: host,
-      port: port,
-      database: database,
-      username: username,
-      password: password,
-    ),
+    pg.Endpoint(host: host, port: port, database: database, username: username, password: password),
     settings: const pg.ConnectionSettings(sslMode: pg.SslMode.disable),
   );
   try {
     final rows = await conn.execute(
-      pg.Sql.named(
-        'SELECT count(*)::int FROM public.sanctuary_reflections WHERE id = @id',
-      ),
+      pg.Sql.named('SELECT count(*)::int FROM public.sanctuary_reflections WHERE id = @id'),
       parameters: {'id': id},
     );
     return rows.single.single! as int;
@@ -259,9 +234,7 @@ Future<Set<String>> _syncOnce(int psPort, String token) async {
   final client = HttpClient();
   try {
     return await () async {
-      final request = await client.postUrl(
-        Uri.parse('http://127.0.0.1:$psPort/sync/stream'),
-      );
+      final request = await client.postUrl(Uri.parse('http://127.0.0.1:$psPort/sync/stream'));
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/x-ndjson');
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
@@ -270,10 +243,7 @@ Future<Set<String>> _syncOnce(int psPort, String token) async {
           'buckets': const <Object?>[],
           'include_checksum': true,
           'parameters': const <String, Object?>{},
-          'streams': const {
-            'include_defaults': true,
-            'subscriptions': <Object?>[],
-          },
+          'streams': const {'include_defaults': true, 'subscriptions': <Object?>[]},
         }),
       );
       final response = await request.close();
@@ -286,8 +256,7 @@ Future<Set<String>> _syncOnce(int psPort, String token) async {
         throw StateError(message);
       }
       final synced = <String>{};
-      await for (final line
-          in response.transform(utf8.decoder).transform(const LineSplitter())) {
+      await for (final line in response.transform(utf8.decoder).transform(const LineSplitter())) {
         if (line.trim().isEmpty) continue;
         final decoded = jsonDecode(line);
         if (decoded is! Map) continue;

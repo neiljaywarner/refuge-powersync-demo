@@ -15,13 +15,7 @@ String deterministicId({
 }) {
   final normalized = body.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
   final utc = at.toUtc();
-  final minute = DateTime.utc(
-    utc.year,
-    utc.month,
-    utc.day,
-    utc.hour,
-    utc.minute,
-  );
+  final minute = DateTime.utc(utc.year, utc.month, utc.day, utc.hour, utc.minute);
   final payload = utf8.encode(
     '$authorId\u001f$parentOrSpaceId\u001f$normalized\u001f'
     '${minute.millisecondsSinceEpoch}',
@@ -30,9 +24,7 @@ String deterministicId({
   final bytes = Uint8List.fromList(digest.sublist(0, 16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final hex = bytes
-      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-      .join();
+  final hex = bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }

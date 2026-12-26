@@ -16,74 +16,56 @@ Future<void> pumpParityHome(PatrolIntegrationTester $) async {
 ///
 /// Expected RED until V2 implements the V1 Slice 2 contract.
 void main() {
-  patrolTest(
-    'parity: sensory theme, Feed ↔ Spaces, reflection composer expand and collapse',
-    ($) async {
-      await pumpParityHome($);
-
-      expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
-      expect($('Vote & Feedback'), findsOneWidget);
-
-      // Real app.main() hydrates the persisted sensory mode, so pin sage first.
-      await $(find.bySemanticsIdentifier('sensory_theme_toggle_button')).tap();
-      await $.pumpAndSettle();
-      await $(find.bySemanticsIdentifier('sensory_theme_sage')).tap();
-      await $.pumpAndSettle();
-      expect(
-        find.bySemanticsIdentifier('active_sensory_theme_sage'),
-        findsOneWidget,
-      );
-
-      await $(find.bySemanticsIdentifier('sensory_theme_toggle_button')).tap();
-      await $.pumpAndSettle();
-      await $(find.bySemanticsIdentifier('sensory_theme_clean')).tap();
-      await $.pumpAndSettle();
-      expect(
-        find.bySemanticsIdentifier('active_sensory_theme_clean'),
-        findsOneWidget,
-      );
-
-      await $(find.bySemanticsIdentifier('sensory_theme_toggle_button')).tap();
-      await $.pumpAndSettle();
-      await $(find.bySemanticsIdentifier('sensory_theme_sage')).tap();
-      await $.pumpAndSettle();
-      expect(
-        find.bySemanticsIdentifier('active_sensory_theme_sage'),
-        findsOneWidget,
-      );
-
-      await $(find.bySemanticsIdentifier('spaces_tab')).tap();
-      await $.pumpAndSettle();
-      expect($(const Key('belong_spaces_directory_list')), findsOneWidget);
-      expect($('General Chat'), findsWidgets);
-      expect(
-        find.bySemanticsIdentifier('active_sensory_theme_sage'),
-        findsOneWidget,
-      );
-
-      await $(find.bySemanticsIdentifier('feed_tab')).tap();
-      await $.pumpAndSettle();
-      expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
-      expect($('Vote & Feedback'), findsOneWidget);
-      expect(
-        find.bySemanticsIdentifier('active_sensory_theme_sage'),
-        findsOneWidget,
-      );
-
-      await $(find.bySemanticsIdentifier('reflection_composer')).tap();
-      await $.pumpAndSettle();
-      expect($(const Key('composer_collapse_button')), findsOneWidget);
-
-      await $(const Key('composer_collapse_button')).tap();
-      await $.pumpAndSettle();
-      expect($(const Key('composer_expand_button')), findsOneWidget);
-      expect(find.bySemanticsIdentifier('reflection_composer'), findsOneWidget);
-    },
-  );
-
-  patrolTest('parity: search query and notification preferences sheet', (
+  patrolTest('parity: sensory theme, Feed ↔ Spaces, reflection composer expand and collapse', (
     $,
   ) async {
+    await pumpParityHome($);
+
+    expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
+    expect($('Vote & Feedback'), findsOneWidget);
+
+    // Real app.main() hydrates the persisted sensory mode, so pin sage first.
+    await $(find.bySemanticsIdentifier('sensory_theme_toggle_button')).tap();
+    await $.pumpAndSettle();
+    await $(find.bySemanticsIdentifier('sensory_theme_sage')).tap();
+    await $.pumpAndSettle();
+    expect(find.bySemanticsIdentifier('active_sensory_theme_sage'), findsOneWidget);
+
+    await $(find.bySemanticsIdentifier('sensory_theme_toggle_button')).tap();
+    await $.pumpAndSettle();
+    await $(find.bySemanticsIdentifier('sensory_theme_clean')).tap();
+    await $.pumpAndSettle();
+    expect(find.bySemanticsIdentifier('active_sensory_theme_clean'), findsOneWidget);
+
+    await $(find.bySemanticsIdentifier('sensory_theme_toggle_button')).tap();
+    await $.pumpAndSettle();
+    await $(find.bySemanticsIdentifier('sensory_theme_sage')).tap();
+    await $.pumpAndSettle();
+    expect(find.bySemanticsIdentifier('active_sensory_theme_sage'), findsOneWidget);
+
+    await $(find.bySemanticsIdentifier('spaces_tab')).tap();
+    await $.pumpAndSettle();
+    expect($(const Key('belong_spaces_directory_list')), findsOneWidget);
+    expect($('General Chat'), findsWidgets);
+    expect(find.bySemanticsIdentifier('active_sensory_theme_sage'), findsOneWidget);
+
+    await $(find.bySemanticsIdentifier('feed_tab')).tap();
+    await $.pumpAndSettle();
+    expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
+    expect($('Vote & Feedback'), findsOneWidget);
+    expect(find.bySemanticsIdentifier('active_sensory_theme_sage'), findsOneWidget);
+
+    await $(find.bySemanticsIdentifier('reflection_composer')).tap();
+    await $.pumpAndSettle();
+    expect($(const Key('composer_collapse_button')), findsOneWidget);
+
+    await $(const Key('composer_collapse_button')).tap();
+    await $.pumpAndSettle();
+    expect($(const Key('composer_expand_button')), findsOneWidget);
+    expect(find.bySemanticsIdentifier('reflection_composer'), findsOneWidget);
+  });
+
+  patrolTest('parity: search query and notification preferences sheet', ($) async {
     await pumpParityHome($);
 
     await $(find.bySemanticsIdentifier('bottom_nav_tab_search')).tap();
@@ -94,15 +76,8 @@ void main() {
     await $.tester.enterText(searchField, 'prayer');
     await $.pumpAndSettle();
 
-    final hasEmptyState = find
-        .text('No matching community posts found.')
-        .evaluate()
-        .isNotEmpty;
-    final hasResultsOutsideField = _hasTextOutsideSearchField(
-      $.tester,
-      searchField,
-      'prayer',
-    );
+    final hasEmptyState = find.text('No matching community posts found.').evaluate().isNotEmpty;
+    final hasResultsOutsideField = _hasTextOutsideSearchField($.tester, searchField, 'prayer');
     expect(hasEmptyState || hasResultsOutsideField, isTrue);
 
     await $.tester.enterText(searchField, '');
@@ -111,39 +86,22 @@ void main() {
 
     await $(find.bySemanticsIdentifier('bottom_nav_tab_notifications')).tap();
     await $.pumpAndSettle();
-    expect(
-      find.bySemanticsIdentifier('notification-preferences-button'),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsIdentifier('notification-preferences-button'), findsOneWidget);
 
-    await $(
-      find.bySemanticsIdentifier('notification-preferences-button'),
-    ).tap();
+    await $(find.bySemanticsIdentifier('notification-preferences-button')).tap();
     await $.pumpAndSettle();
     expect($('Calm Notification Ethics'), findsOneWidget);
-    expect(
-      $(const ValueKey('save-notification-preferences-button')),
-      findsOneWidget,
-    );
+    expect($(const ValueKey('save-notification-preferences-button')), findsOneWidget);
     expect($(const ValueKey('toggle-notifications-switch')), findsOneWidget);
 
-    await $.tester.tapAt(
-      const Offset(20, 60),
-    ); // dismiss modal sheet via barrier
+    await $.tester.tapAt(const Offset(20, 60)); // dismiss modal sheet via barrier
     await $.pumpAndSettle();
     expect($('Calm Notification Ethics'), findsNothing);
-    expect(
-      find.bySemanticsIdentifier('notification-preferences-button'),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsIdentifier('notification-preferences-button'), findsOneWidget);
   });
 }
 
-bool _hasTextOutsideSearchField(
-  WidgetTester tester,
-  Finder searchField,
-  String needle,
-) {
+bool _hasTextOutsideSearchField(WidgetTester tester, Finder searchField, String needle) {
   final haystack = needle.toLowerCase();
   final matches = find.textContaining(
     RegExp(RegExp.escape(needle), caseSensitive: false),
@@ -162,8 +120,7 @@ bool _hasTextOutsideSearchField(
     }
     final widget = element.widget;
     if (widget is Text) {
-      final data = (widget.data ?? widget.textSpan?.toPlainText() ?? '')
-          .toLowerCase();
+      final data = (widget.data ?? widget.textSpan?.toPlainText() ?? '').toLowerCase();
       if (data.contains(haystack)) {
         return true;
       }

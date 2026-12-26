@@ -5,11 +5,7 @@ import 'package:refuge_powersync_demo/src/auth/auth_session.dart';
 
 /// Soft-gate banner shown to signed-in members who have not verified email.
 class VerificationBanner extends StatelessWidget {
-  const VerificationBanner({
-    super.key,
-    required this.session,
-    required this.onResend,
-  });
+  const VerificationBanner({super.key, required this.session, required this.onResend});
 
   final AuthSession session;
   final VoidCallback onResend;

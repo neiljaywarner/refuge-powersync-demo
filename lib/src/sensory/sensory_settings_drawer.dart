@@ -99,22 +99,19 @@ class SensorySettingsDrawer extends ConsumerWidget {
                 identifier: 'sensory_follow_system_text_size',
                 toggled: followSystem,
                 label: 'Use system text size',
-                hint:
-                    'Uses the device text size together with the in-app font scale',
+                hint: 'Uses the device text size together with the in-app font scale',
                 child: SwitchListTile(
                   title: const Text('Use system text size'),
                   value: followSystem,
                   onChanged: (value) =>
-                      ref.read(followSystemTextScalerProvider.notifier).state =
-                          value,
+                      ref.read(followSystemTextScalerProvider.notifier).state = value,
                 ),
               ),
               Semantics(
                 identifier: 'sensory_soundscape_preview',
                 toggled: soundscapeOn,
                 label: 'Calm soundscapes (preview)',
-                hint:
-                    'Turns the calm soundscape preview on or off. This demo plays no audio.',
+                hint: 'Turns the calm soundscape preview on or off. This demo plays no audio.',
                 child: SwitchListTile(
                   title: const Text('Calm soundscapes (preview)'),
                   subtitle: Text(
@@ -123,9 +120,7 @@ class SensorySettingsDrawer extends ConsumerWidget {
                         : 'Audio preview is not available yet',
                   ),
                   value: soundscapeOn,
-                  onChanged: (value) =>
-                      ref.read(soundscapeEnabledProvider.notifier).state =
-                          value,
+                  onChanged: (value) => ref.read(soundscapeEnabledProvider.notifier).state = value,
                 ),
               ),
             ],

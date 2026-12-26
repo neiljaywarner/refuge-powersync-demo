@@ -46,16 +46,8 @@ final class TestFirebaseKeypair {
     final pair = CryptoUtils.generateRSAKeyPair();
     final privateKey = pair.privateKey as RSAPrivateKey;
     final publicKey = pair.publicKey as RSAPublicKey;
-    final csr = X509Utils.generateRsaCsrPem(
-      {'CN': commonName},
-      privateKey,
-      publicKey,
-    );
-    final certificate = X509Utils.generateSelfSignedCertificate(
-      privateKey,
-      csr,
-      365,
-    );
+    final csr = X509Utils.generateRsaCsrPem({'CN': commonName}, privateKey, publicKey);
+    final certificate = X509Utils.generateSelfSignedCertificate(privateKey, csr, 365);
     return TestFirebaseKeypair._(privateKey, certificate);
   }
 
@@ -66,13 +58,8 @@ final class TestFirebaseKeypair {
   final String certificatePem;
 
   /// Certificate map formatted for [PowerSyncTokenExchange].
-  SecureTokenCertificates certificates({
-    String kid = 'test-key',
-    required DateTime expiresAt,
-  }) => SecureTokenCertificates(
-    byKid: {kid: certificatePem},
-    expiresAt: expiresAt,
-  );
+  SecureTokenCertificates certificates({String kid = 'test-key', required DateTime expiresAt}) =>
+      SecureTokenCertificates(byKid: {kid: certificatePem}, expiresAt: expiresAt);
 
   /// Signs a Firebase RS256 ID token for [subject].
   String signIdToken({
@@ -141,17 +128,12 @@ Future<ServerpodContractHarness> startServerpodContractHarness({
     projectId: projectId,
     jwtKeyB64Url: jwtKeyB64Url,
     database: crudSql,
-    loadCertificates: () async => keypair.certificates(
-      kid: kid,
-      expiresAt: currentClock().add(const .new(hours: 1)),
-    ),
+    loadCertificates: () async =>
+        keypair.certificates(kid: kid, expiresAt: currentClock().add(const .new(hours: 1))),
     clock: currentClock,
   );
   await pod.start();
-  return ServerpodContractHarness._(
-    pod,
-    Uri.parse('http://127.0.0.1:${pod.webServer.port!}/'),
-  );
+  return ServerpodContractHarness._(pod, Uri.parse('http://127.0.0.1:${pod.webServer.port!}/'));
 }
 
 /// Exchanges a Firebase ID token at `POST /api/auth/token` for a PowerSync JWT.
@@ -165,9 +147,7 @@ Future<String> mintServerpodToken(Uri base, String firebaseIdToken) async {
       body: {'firebaseIdToken': firebaseIdToken},
     );
     if (result.status != 200 || result.body['token'] is! String) {
-      throw ContractFailure(
-        'POST /api/auth/token returned ${result.status} ${result.body}',
-      );
+      throw ContractFailure('POST /api/auth/token returned ${result.status} ${result.body}');
     }
     return result.body['token']! as String;
   } finally {
@@ -287,9 +267,7 @@ Future<void> expectBackendContract(
       data: {...reflectionData, 'author_id': other, 'body': 'Taken'},
     );
     if (crossOwnerOverwrite.status != 403) {
-      throw ContractFailure(
-        'cross-owner PUT expected 403, got ${crossOwnerOverwrite.status}',
-      );
+      throw ContractFailure('cross-owner PUT expected 403, got ${crossOwnerOverwrite.status}');
     }
 
     final ownPatch = await _sendWrite(
@@ -319,9 +297,7 @@ Future<void> expectBackendContract(
       data: const {'body': 'Hijack'},
     );
     if (crossOwnerPatch.status != 403) {
-      throw ContractFailure(
-        'cross-owner PATCH expected 403, got ${crossOwnerPatch.status}',
-      );
+      throw ContractFailure('cross-owner PATCH expected 403, got ${crossOwnerPatch.status}');
     }
 
     final unknownTable = await _sendWrite(
@@ -382,9 +358,7 @@ Future<void> expectBackendContract(
       token: ownerToken,
     );
     if (cleanExtra.status != 200 || cleanExtra.body['applied'] != 1) {
-      throw ContractFailure(
-        'cleanup DELETE expected 200 applied=1, got ${cleanExtra.status}',
-      );
+      throw ContractFailure('cleanup DELETE expected 200 applied=1, got ${cleanExtra.status}');
     }
 
     final crossOwnerDelete = await _sendWrite(
@@ -397,9 +371,7 @@ Future<void> expectBackendContract(
       token: otherToken,
     );
     if (crossOwnerDelete.status != 403) {
-      throw ContractFailure(
-        'cross-owner DELETE expected 403, got ${crossOwnerDelete.status}',
-      );
+      throw ContractFailure('cross-owner DELETE expected 403, got ${crossOwnerDelete.status}');
     }
 
     final ownDelete = await _sendWrite(
@@ -470,9 +442,7 @@ Future<void> expectBackendContract(
       rawBody: oversizedPayload,
     );
     if (oversizedStatus != 413) {
-      throw ContractFailure(
-        'oversized body expected 413, got $oversizedStatus',
-      );
+      throw ContractFailure('oversized body expected 413, got $oversizedStatus');
     }
   } finally {
     client.close(force: true);
@@ -547,16 +517,12 @@ Future<void> expectServerpodContractExtras(
       );
     }
 
-    final prodKeypair = TestFirebaseKeypair.generate(
-      commonName: 'prod-firebase',
-    );
+    final prodKeypair = TestFirebaseKeypair.generate(commonName: 'prod-firebase');
     final prodExchange = PowerSyncTokenExchange(
       projectId: 'prod-project',
       jwtKeyB64Url: jwtKeyB64Url,
-      loadCertificates: () async => prodKeypair.certificates(
-        kid: 'prod-key',
-        expiresAt: current.add(const .new(hours: 1)),
-      ),
+      loadCertificates: () async =>
+          prodKeypair.certificates(kid: 'prod-key', expiresAt: current.add(const .new(hours: 1))),
       clock: () => current,
     );
     final validProdToken = prodKeypair.signIdToken(
@@ -568,8 +534,7 @@ Future<void> expectServerpodContractExtras(
     final validProdResult = await prodExchange.exchange(
       jsonEncode({'firebaseIdToken': validProdToken}),
     );
-    if (validProdResult.status != 200 ||
-        validProdResult.body['token'] is! String) {
+    if (validProdResult.status != 200 || validProdResult.body['token'] is! String) {
       throw ContractFailure(
         'prod issuer positive control expected 200, got '
         '${validProdResult.status} ${validProdResult.body}',
@@ -585,8 +550,7 @@ Future<void> expectServerpodContractExtras(
     final wrongProjectResult = await prodExchange.exchange(
       jsonEncode({'firebaseIdToken': wrongProjectToken}),
     );
-    if (wrongProjectResult.status != 401 ||
-        wrongProjectResult.body['error'] != 'badAudience') {
+    if (wrongProjectResult.status != 401 || wrongProjectResult.body['error'] != 'badAudience') {
       throw ContractFailure(
         'prod issuer expected 401 badAudience for demo aud/iss, got '
         '${wrongProjectResult.status} ${wrongProjectResult.body}',
@@ -602,8 +566,7 @@ Future<void> expectServerpodContractExtras(
     final untrustedKeyResult = await prodExchange.exchange(
       jsonEncode({'firebaseIdToken': forgedProdToken}),
     );
-    if (untrustedKeyResult.status != 401 ||
-        untrustedKeyResult.body['error'] != 'badSignature') {
+    if (untrustedKeyResult.status != 401 || untrustedKeyResult.body['error'] != 'badSignature') {
       throw ContractFailure(
         'prod cert expected 401 badSignature for untrusted RSA key, got '
         '${untrustedKeyResult.status} ${untrustedKeyResult.body}',
@@ -622,20 +585,12 @@ void _assertPowerSyncTokenClaims(
 }) {
   final PowerSyncClaims verified;
   try {
-    verified = verifyPowerSyncBearer(
-      token: token,
-      keyB64Url: jwtKeyB64Url,
-      now: now,
-    );
+    verified = verifyPowerSyncBearer(token: token, keyB64Url: jwtKeyB64Url, now: now);
   } on JwtException catch (error) {
-    throw ContractFailure(
-      'token failed PowerSync verification: ${error.message}',
-    );
+    throw ContractFailure('token failed PowerSync verification: ${error.message}');
   }
   if (verified.subject != expectedSubject) {
-    throw ContractFailure(
-      'expected sub=$expectedSubject, got ${verified.subject}',
-    );
+    throw ContractFailure('expected sub=$expectedSubject, got ${verified.subject}');
   }
   final parts = token.split('.');
   if (parts.length != 3) {
@@ -647,8 +602,7 @@ void _assertPowerSyncTokenClaims(
   }
   final payload = _decodeJsonMap(parts[1]);
   final aud = payload['aud'];
-  final validAud =
-      aud == 'powersync' || (aud is List && aud.contains('powersync'));
+  final validAud = aud == 'powersync' || (aud is List && aud.contains('powersync'));
   if (!validAud) {
     throw ContractFailure('expected aud=powersync, got $aud');
   }
@@ -726,12 +680,7 @@ Future<({int status, Map<String, Object?> body})> _sendWrite(
       token: token,
       body: {
         'crud': [
-          {
-            'op': op,
-            'table': table,
-            'id': id,
-            if (op != 'DELETE') 'opData': ?data,
-          },
+          {'op': op, 'table': table, 'id': id, if (op != 'DELETE') 'opData': ?data},
         ],
       },
     );
@@ -751,13 +700,8 @@ Future<({int status, Map<String, Object?> body})> _requestJson(
   Uri url, {
   String? token,
   Map<String, Object?>? body,
-}) => _requestRaw(
-  client,
-  method,
-  url,
-  token: token,
-  rawBody: body == null ? null : jsonEncode(body),
-);
+}) =>
+    _requestRaw(client, method, url, token: token, rawBody: body == null ? null : jsonEncode(body));
 
 Future<({int status, Map<String, Object?> body})> _requestRaw(
   HttpClient client,
@@ -778,25 +722,17 @@ Future<({int status, Map<String, Object?> body})> _requestRaw(
   }
   final response = await request.close();
   final raw = await utf8.decoder.bind(response).join();
-  if (raw.isEmpty)
-    return (status: response.statusCode, body: const <String, Object?>{});
+  if (raw.isEmpty) return (status: response.statusCode, body: const <String, Object?>{});
   final Object? decoded;
   try {
     decoded = jsonDecode(raw);
   } on FormatException {
-    throw ContractFailure(
-      '$method $url returned non-JSON ${response.statusCode}: $raw',
-    );
+    throw ContractFailure('$method $url returned non-JSON ${response.statusCode}: $raw');
   }
   if (decoded is! Map) {
-    throw ContractFailure(
-      '$method $url returned non-object ${response.statusCode}: $raw',
-    );
+    throw ContractFailure('$method $url returned non-object ${response.statusCode}: $raw');
   }
-  return (
-    status: response.statusCode,
-    body: decoded.map((key, value) => MapEntry('$key', value)),
-  );
+  return (status: response.statusCode, body: decoded.map((key, value) => MapEntry('$key', value)));
 }
 
 Future<int> _sendOversizedStatus(
@@ -818,9 +754,7 @@ Future<int> _sendOversizedStatus(
       final parts = text.substring(0, lineEnd).split(' ');
       final code = parts.length >= 2 ? int.tryParse(parts[1]) : null;
       if (code == null) {
-        status.completeError(
-          ContractFailure('$method $url invalid status line: $text'),
-        );
+        status.completeError(ContractFailure('$method $url invalid status line: $text'));
       } else {
         status.complete(code);
       }
@@ -830,9 +764,7 @@ Future<int> _sendOversizedStatus(
     },
     onDone: () {
       if (!status.isCompleted) {
-        status.completeError(
-          ContractFailure('$method $url closed without HTTP response'),
-        );
+        status.completeError(ContractFailure('$method $url closed without HTTP response'));
       }
     },
     cancelOnError: true,
@@ -869,12 +801,7 @@ String _signCustomAudienceJwt({
 }) {
   final issued = now.toUtc().millisecondsSinceEpoch ~/ 1000;
   final header = _b64Json({'alg': 'HS256', 'typ': 'JWT', 'kid': 'demo'});
-  final payload = _b64Json({
-    'sub': subject,
-    'aud': audience,
-    'iat': issued,
-    'exp': issued + 3600,
-  });
+  final payload = _b64Json({'sub': subject, 'aud': audience, 'iat': issued, 'exp': issued + 3600});
   final input = '$header.$payload';
   final keyBytes = base64Url.decode(base64Url.normalize(keyB64Url));
   final mac = Hmac(sha256, keyBytes).convert(utf8.encode(input));
@@ -886,9 +813,7 @@ String _tamperSignature(String token) {
   if (parts.length != 3) {
     throw const ContractFailure('token must have 3 JWT segments');
   }
-  final sig = Uint8List.fromList(
-    base64Url.decode(base64Url.normalize(parts[2])),
-  );
+  final sig = Uint8List.fromList(base64Url.decode(base64Url.normalize(parts[2])));
   if (sig.isEmpty) {
     throw const ContractFailure('token signature is empty');
   }
@@ -905,5 +830,4 @@ Map<String, Object?> _decodeJsonMap(String b64Part) {
 
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 
-String _b64Json(Map<String, Object?> value) =>
-    _b64(utf8.encode(jsonEncode(value)));
+String _b64Json(Map<String, Object?> value) => _b64(utf8.encode(jsonEncode(value)));

@@ -9,16 +9,8 @@ void main() {
       for (final code in AuthErrorCode.values) {
         final message = copy.messageFor(code);
         expect(message, isNotEmpty, reason: 'Missing copy for $code');
-        expect(
-          message,
-          isNot(contains('firebase')),
-          reason: 'Raw provider leak for $code',
-        );
-        expect(
-          message,
-          isNot(contains('Exception')),
-          reason: 'Raw exception leak for $code',
-        );
+        expect(message, isNot(contains('firebase')), reason: 'Raw provider leak for $code');
+        expect(message, isNot(contains('Exception')), reason: 'Raw exception leak for $code');
       }
     });
 

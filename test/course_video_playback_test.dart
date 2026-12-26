@@ -29,10 +29,7 @@ void main() {
     });
 
     test('builds the thumbnail URL for a valid playback id', () {
-      expect(
-        muxThumbnailUrl(sampleId),
-        'https://image.mux.com/$sampleId/thumbnail.jpg',
-      );
+      expect(muxThumbnailUrl(sampleId), 'https://image.mux.com/$sampleId/thumbnail.jpg');
     });
 
     test('returns null URLs when the playback id is invalid', () {
@@ -58,10 +55,7 @@ void main() {
       expect(sanitizeCourseVideoUrl('javascript:alert(1)'), isNull);
       expect(sanitizeCourseVideoUrl('file:///tmp/lesson.mp4'), isNull);
       expect(sanitizeCourseVideoUrl('https://'), isNull);
-      expect(
-        sanitizeCourseVideoUrl('https://user:pass@cdn.example/lesson.mp4'),
-        isNull,
-      );
+      expect(sanitizeCourseVideoUrl('https://user:pass@cdn.example/lesson.mp4'), isNull);
     });
   });
 
@@ -86,14 +80,8 @@ void main() {
         durationSeconds: 95,
       );
       expect(playback.isConfigured, isTrue);
-      expect(
-        playback.playbackUri,
-        Uri.parse('https://stream.mux.com/$sampleId.m3u8'),
-      );
-      expect(
-        playback.thumbnailUri,
-        Uri.parse('https://image.mux.com/$sampleId/thumbnail.jpg'),
-      );
+      expect(playback.playbackUri, Uri.parse('https://stream.mux.com/$sampleId.m3u8'));
+      expect(playback.thumbnailUri, Uri.parse('https://image.mux.com/$sampleId/thumbnail.jpg'));
       expect(playback.durationLabel, '1:35');
     });
 

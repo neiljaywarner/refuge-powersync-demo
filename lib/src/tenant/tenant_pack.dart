@@ -27,12 +27,11 @@ enum DemoBuildFlavor {
   final String wireName;
 
   /// Parses [raw] or returns [dev] when unknown.
-  static DemoBuildFlavor parse(String? raw) =>
-      switch (raw?.trim().toLowerCase()) {
-        'qa' => DemoBuildFlavor.qa,
-        'prod' => DemoBuildFlavor.prod,
-        _ => DemoBuildFlavor.dev,
-      };
+  static DemoBuildFlavor parse(String? raw) => switch (raw?.trim().toLowerCase()) {
+    'qa' => DemoBuildFlavor.qa,
+    'prod' => DemoBuildFlavor.prod,
+    _ => DemoBuildFlavor.dev,
+  };
 }
 
 /// Cross-tenant strings that must not appear outside their pack (regression
@@ -105,20 +104,13 @@ class BundledTenantPack {
     final slug = (tenant['slug'] ?? 'belong').toString();
     final colors = tenant['colors'] as Map<String, Object?>? ?? {};
     final featureFallback = slug == 'bema'
-        ? const FeatureConfig(
-            courses: true,
-            community: true,
-            directMessages: false,
-            comments: true,
-          )
+        ? const FeatureConfig(courses: true, community: true, directMessages: false, comments: true)
         : FeatureConfig.communityOnly;
-    final featuresJson =
-        json['features'] as Map<String, Object?>? ?? <String, Object?>{};
+    final featuresJson = json['features'] as Map<String, Object?>? ?? <String, Object?>{};
     final modules = json['modules'] as Map<String, Object?>? ?? {};
     final copySection = json['copy'] as Map<String, Object?>? ?? {};
     final copy = <String, String>{
-      for (final entry in copySection.entries)
-        entry.key: entry.value.toString(),
+      for (final entry in copySection.entries) entry.key: entry.value.toString(),
     };
     final seed = json['seed'] as Map<String, Object?>? ?? {};
     final rawReflections = seed['reflections'] as List<Object?>? ?? const [];
@@ -132,10 +124,7 @@ class BundledTenantPack {
       slug: slug,
       displayName: (tenant['displayName'] ?? 'Refuge Demo').toString(),
       primaryColorHex: (colors['primary'] ?? '#0F766E').toString(),
-      featureConfig: FeatureConfig.fromTenantTemplate(
-        featuresJson,
-        fallback: featureFallback,
-      ),
+      featureConfig: FeatureConfig.fromTenantTemplate(featuresJson, fallback: featureFallback),
       copy: copy,
       showWeeklyStudyCard: modules['weeklyStudyCard'] == true,
       seedReflections: reflections,
@@ -224,19 +213,14 @@ class BundledTenantPack {
 /// One seeded reflection row from the template pack.
 class TenantSeedReflection {
   /// Creates seed data.
-  const TenantSeedReflection({
-    required this.id,
-    required this.authorName,
-    required this.body,
-  });
+  const TenantSeedReflection({required this.id, required this.authorName, required this.body});
 
   /// Parses JSON seed row.
-  factory TenantSeedReflection.fromJson(Map<String, Object?> json) =>
-      TenantSeedReflection(
-        id: (json['id'] ?? 'seed').toString(),
-        authorName: (json['authorName'] ?? 'Guest').toString(),
-        body: (json['body'] ?? '').toString(),
-      );
+  factory TenantSeedReflection.fromJson(Map<String, Object?> json) => TenantSeedReflection(
+    id: (json['id'] ?? 'seed').toString(),
+    authorName: (json['authorName'] ?? 'Guest').toString(),
+    body: (json['body'] ?? '').toString(),
+  );
 
   /// Stable seed id.
   final String id;
@@ -249,16 +233,10 @@ class TenantSeedReflection {
 }
 
 /// Compile-time tenant slug (`--dart-define=TENANT_SLUG=`).
-const kDefaultTenantSlug = String.fromEnvironment(
-  'TENANT_SLUG',
-  defaultValue: 'belong',
-);
+const kDefaultTenantSlug = String.fromEnvironment('TENANT_SLUG', defaultValue: 'belong');
 
 /// Compile-time build flavor wire value.
-const kDefaultBuildFlavorWire = String.fromEnvironment(
-  'BUILD_FLAVOR',
-  defaultValue: 'dev',
-);
+const kDefaultBuildFlavorWire = String.fromEnvironment('BUILD_FLAVOR', defaultValue: 'dev');
 
 /// Compile-time reviewer chrome (`--dart-define=DEV_CHROME=true`).
 const kDevChromeDefine = bool.fromEnvironment('DEV_CHROME');
@@ -291,9 +269,7 @@ final buildFlavorProvider = Provider<DemoBuildFlavor>(
 );
 
 /// Reviewer chrome (flavor chip, persona switcher, sync inspector).
-final devChromeEnabledProvider = Provider<bool>(
-  (ref) => resolveDevChromeEnabled(),
-);
+final devChromeEnabledProvider = Provider<bool>((ref) => resolveDevChromeEnabled());
 
 /// When true, [demoSessionProvider] boots from [bundledTenantPackProvider] seed rows.
 final applyTenantSeedProvider = Provider<bool>((ref) => false);
@@ -301,28 +277,24 @@ final applyTenantSeedProvider = Provider<bool>((ref) => false);
 /// Switches the active bundled tenant pack at runtime (preview mode).
 class ActiveBundledTenantPack extends Notifier<BundledTenantPack> {
   @override
-  BundledTenantPack build() =>
-      BundledTenantPack.minimal(FeatureConfig.communityOnly);
+  BundledTenantPack build() => BundledTenantPack.minimal(FeatureConfig.communityOnly);
 
   /// Replaces the pack shown in the shell.
   void show(BundledTenantPack pack) {
     state = pack;
-    if (!pack.featureConfig.messagesEnabled &&
-        ref.read(belongTabProvider) == BelongTab.messages) {
+    if (!pack.featureConfig.messagesEnabled && ref.read(belongTabProvider) == BelongTab.messages) {
       ref.read(belongTabProvider.notifier).state = BelongTab.home;
     }
   }
 
   /// Loads another bundled slug for previews.
-  Future<void> previewBundled(String slug) async =>
-      show(await BundledTenantPack.loadBundled(slug));
+  Future<void> previewBundled(String slug) async => show(await BundledTenantPack.loadBundled(slug));
 }
 
 /// Bundled `tenants/packs.json` entry driving copy, seeds, and feature flags.
-final bundledTenantPackProvider =
-    NotifierProvider<ActiveBundledTenantPack, BundledTenantPack>(
-      ActiveBundledTenantPack.new,
-    );
+final bundledTenantPackProvider = NotifierProvider<ActiveBundledTenantPack, BundledTenantPack>(
+  ActiveBundledTenantPack.new,
+);
 
 /// Active module configuration. Override in tests; otherwise follows the pack.
 final featureConfigProvider = Provider<FeatureConfig>(
@@ -342,17 +314,12 @@ class BuildFlavorChip extends ConsumerWidget {
     final metrics = RefugeMetrics.of(context);
     return InputChip(
       key: const Key('build_flavor_chip'),
-      label: Text(
-        '${pack.slug} · ${flavor.wireName}',
-        style: theme.textTheme.labelSmall,
-      ),
+      label: Text('${pack.slug} · ${flavor.wireName}', style: theme.textTheme.labelSmall),
       padding: metrics.chipPadding,
       visualDensity: VisualDensity.compact,
       onPressed: () async {
         final target = pack.slug == 'bema' ? 'belong' : 'bema';
-        await ref
-            .read(bundledTenantPackProvider.notifier)
-            .previewBundled(target);
+        await ref.read(bundledTenantPackProvider.notifier).previewBundled(target);
       },
     );
   }

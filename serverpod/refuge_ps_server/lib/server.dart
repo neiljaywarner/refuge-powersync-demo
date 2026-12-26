@@ -214,18 +214,14 @@ Map<String, String> _outerTokenEnv(
   final checkoutFile = _checkoutEnv(origin);
   final checkout = _readDotenv(checkoutFile, environment);
   final preprodFile = _namedEnv(origin, 'deploy/preprod');
-  final preprod = preprodFile == null
-      ? null
-      : _readDotenv(preprodFile, environment);
+  final preprod = preprodFile == null ? null : _readDotenv(preprodFile, environment);
   final declared = _declaredComposeFile(
     origin,
     checkoutFile,
     checkout,
     environment,
   );
-  final projectFile = declared == null
-      ? _namedEnv(origin, 'infra')
-      : _siblingEnv(declared);
+  final projectFile = declared == null ? _namedEnv(origin, 'infra') : _siblingEnv(declared);
   final project = _readDotenv(projectFile, environment);
   final projectId = _firstText([
     checkout.setting('FIREBASE_PROJECT_ID'),
@@ -746,9 +742,7 @@ String _composeExpr(
       continue;
     }
     if (depth != 0) continue;
-    if (expr.startsWith(':-', i) ||
-        expr.startsWith(':+', i) ||
-        expr.startsWith(':?', i)) {
+    if (expr.startsWith(':-', i) || expr.startsWith(':+', i) || expr.startsWith(':?', i)) {
       return (index: i, op: expr.substring(i, i + 2));
     }
     if (expr[i] == '-' || expr[i] == '+' || expr[i] == '?') {

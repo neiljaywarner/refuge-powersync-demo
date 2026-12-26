@@ -77,9 +77,7 @@ List<T> sortReflections<T>(
   required DateTime Function(T item) createdAt,
   required String Function(T item) id,
 }) {
-  final tagged = <(T item, int index)>[
-    for (var i = 0; i < items.length; i++) (items[i], i),
-  ];
+  final tagged = <(T item, int index)>[for (var i = 0; i < items.length; i++) (items[i], i)];
   int care(String rowId) => careCounts[rowId] ?? 0;
   int tieBreak((T, int) a, (T, int) b) => a.$2.compareTo(b.$2);
   int byNewest((T, int) a, (T, int) b) {
@@ -139,6 +137,5 @@ List<T> sortReflections<T>(
 
 /// Detects @mention tokens for highlight in the composer preview.
 List<String> mentionHandles(String body) => [
-  for (final match in RegExp(r'@([a-z][a-z0-9_]*)').allMatches(body))
-    match.group(1)!,
+  for (final match in RegExp(r'@([a-z][a-z0-9_]*)').allMatches(body)) match.group(1)!,
 ];

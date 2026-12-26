@@ -38,9 +38,7 @@ import './step/maya_selects_the_prayer_space.dart';
 
 void main() {
   group('''Belong V2 daily journeys''', () {
-    testWidgets('''Signed-in home exposes the feed and Belong navigation''', (
-      tester,
-    ) async {
+    testWidgets('''Signed-in home exposes the feed and Belong navigation''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await theSemanticsIdIsExposed(tester, 'feed_tab');
       await theSemanticsIdIsExposed(tester, 'belong_bottom_nav');
@@ -49,25 +47,19 @@ void main() {
       await iSeeText(tester, 'Notifications');
       await iSeeText(tester, 'Search');
     });
-    testWidgets('''Member posts a reflection on the home feed''', (
-      tester,
-    ) async {
+    testWidgets('''Member posts a reflection on the home feed''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await iTypeInTheComposer(tester, 'A quiet morning note');
       await iTapSendOnTheComposer(tester);
       await onlyOnePostAppears(tester, 'A quiet morning note');
     });
-    testWidgets('''Care reaction can be added to a reflection''', (
-      tester,
-    ) async {
+    testWidgets('''Care reaction can be added to a reflection''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await aReflectionIsVisible(tester, 'Hold this gently');
       await iTapCareOn(tester, 'Hold this gently');
       await careCountForIs(tester, 'Hold this gently', 1);
     });
-    testWidgets('''Reply stays queued when the thread sheet closes''', (
-      tester,
-    ) async {
+    testWidgets('''Reply stays queued when the thread sheet closes''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await aReflectionIsVisible(tester, 'Thread host');
       await iOpenTheThreadFor(tester, 'Thread host');
@@ -88,17 +80,13 @@ void main() {
       await alexTapsMayaInTheMemberDirectory(tester);
       await iSeeText(tester, 'Listed in the member directory.');
     });
-    testWidgets('''Messages stay hidden when the module is off''', (
-      tester,
-    ) async {
+    testWidgets('''Messages stay hidden when the module is off''', (tester) async {
       await theCommunityWithoutMessagesDemoIsRunning(tester);
       await iSeeText(tester, 'Community');
       await iDontSeeText(tester, 'Messages');
       await iDontSeeText(tester, 'Send a message');
     });
-    testWidgets('''Mocked PowerSync store surfaces a live reflection''', (
-      tester,
-    ) async {
+    testWidgets('''Mocked PowerSync store surfaces a live reflection''', (tester) async {
       await thePowersyncWiredDemoIsRunning(tester);
       await iSeeText(tester, 'Syncing...');
       await iSeeText(tester, 'Live synced reflection');
@@ -110,26 +98,20 @@ void main() {
     });
   });
   group('''Belong V2 merged member journeys''', () {
-    testWidgets('''Profile editing sheet exposes display name and save''', (
-      tester,
-    ) async {
+    testWidgets('''Profile editing sheet exposes display name and save''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await mayaOpensHerProfileSheet(tester);
       await iSeeText(tester, 'Display name');
       await iSeeText(tester, 'Save profile');
       await iSeeText(tester, 'Listed in member directory');
     });
-    testWidgets('''About dialog shows the tenant name and build stamp''', (
-      tester,
-    ) async {
+    testWidgets('''About dialog shows the tenant name and build stamp''', (tester) async {
       await theAboutDialogIsShown(tester);
       await iSeeText(tester, 'Belong');
       await iSeeText(tester, 'Build 0.1.0');
       await iSeeText(tester, 'Close');
     });
-    testWidgets('''Pausing an account shows the paused banner''', (
-      tester,
-    ) async {
+    testWidgets('''Pausing an account shows the paused banner''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await iTapText(tester, 'Pause account');
       await iSeeText(
@@ -146,9 +128,7 @@ void main() {
       await iDontSeeText(tester, 'Keep my account');
       await iSeeText(tester, 'Delete my account');
     });
-    testWidgets('''Report sheet stays reachable and submits a calm reason''', (
-      tester,
-    ) async {
+    testWidgets('''Report sheet stays reachable and submits a calm reason''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await iSelectPersona(tester, 'Alex');
       await iTypeInTheComposer(tester, 'Needs a look');
@@ -160,32 +140,24 @@ void main() {
       await iTapText(tester, 'Send report');
       await iSeeText(tester, 'Report saved. A person will look at this.');
     });
-    testWidgets('''Direct messages list scrolls to the last matching row''', (
-      tester,
-    ) async {
+    testWidgets('''Direct messages list scrolls to the last matching row''', (tester) async {
       await theScrollableDirectMessagesListIsShown(tester);
       await iSeeText(tester, 'Note 1');
       await iScrollUntilISeeText(tester, 'Note 20');
       await iSeeText(tester, 'Note 20');
     });
-    testWidgets('''Messages tab shows the empty direct-message state''', (
-      tester,
-    ) async {
+    testWidgets('''Messages tab shows the empty direct-message state''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await mayaOpensTheMessagesTab(tester);
       await iSeeText(tester, 'No messages yet');
     });
-    testWidgets('''Spaces directory lists sanctuary spaces in sort order''', (
-      tester,
-    ) async {
+    testWidgets('''Spaces directory lists sanctuary spaces in sort order''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await iSeeText(tester, 'Reading table');
       await iSeeText(tester, 'Prayer');
       await iSeeText(tester, 'Study');
     });
-    testWidgets('''Space-filtered composer keeps a new reflection visible''', (
-      tester,
-    ) async {
+    testWidgets('''Space-filtered composer keeps a new reflection visible''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await mayaSelectsThePrayerSpace(tester);
       await iTypeInTheComposer(tester, 'A prayer for the filtered feed');
@@ -194,29 +166,21 @@ void main() {
     });
   });
   group('''Pending Belong V2 M2 specs''', () {
-    testWidgets(
-      '''[#83] Messages tab lists direct_messages with sender name and body''',
-      (tester) async {
-        await theCommunityOnlyDemoIsRunning(tester);
-        await iSeeText(tester, 'Maya sent a message');
-      },
-      skip: true,
-    );
-    testWidgets('''[#101] Saving a cropped avatar updates the profile once''', (
+    testWidgets('''[#83] Messages tab lists direct_messages with sender name and body''', (
       tester,
     ) async {
       await theCommunityOnlyDemoIsRunning(tester);
+      await iSeeText(tester, 'Maya sent a message');
+    }, skip: true);
+    testWidgets('''[#101] Saving a cropped avatar updates the profile once''', (tester) async {
+      await theCommunityOnlyDemoIsRunning(tester);
       await iSeeText(tester, 'Change photo');
     }, skip: true);
-    testWidgets(
-      '''[#107] Undo restores a deleted post within the undo window''',
-      (tester) async {
-        await theCommunityFeedDemoIsRunning(tester);
-        await iPosted(tester, 'Bring this back');
-        await iDeleteMyPost(tester, 'Bring this back');
-        await iSeeText(tester, 'Undo');
-      },
-      skip: true,
-    );
+    testWidgets('''[#107] Undo restores a deleted post within the undo window''', (tester) async {
+      await theCommunityFeedDemoIsRunning(tester);
+      await iPosted(tester, 'Bring this back');
+      await iDeleteMyPost(tester, 'Bring this back');
+      await iSeeText(tester, 'Undo');
+    }, skip: true);
   });
 }

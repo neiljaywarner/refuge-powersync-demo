@@ -19,9 +19,7 @@ Future<void>? feedPendingThreadSend;
 String feedThreadComposerBody = '';
 
 /// Demo shell for feed scenarios.
-Widget buildFeedDemo({
-  Duration sendDelay = const Duration(milliseconds: 250),
-}) => ProviderScope(
+Widget buildFeedDemo({Duration sendDelay = const Duration(milliseconds: 250)}) => ProviderScope(
   overrides: [
     featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
     demoClockProvider.overrideWithValue(feedBddClock),
@@ -30,10 +28,7 @@ Widget buildFeedDemo({
   child: const RefugePowerSyncDemoApp(),
 );
 
-Future<void> feedSettle(
-  WidgetTester tester, [
-  Duration wait = Duration.zero,
-]) async {
+Future<void> feedSettle(WidgetTester tester, [Duration wait = Duration.zero]) async {
   await tester.pump();
   if (wait > Duration.zero) {
     await tester.pump(wait);
@@ -46,12 +41,8 @@ ProviderContainer feedContainer(WidgetTester tester) =>
 DemoSessionNotifier feedNotifier(WidgetTester tester) =>
     feedContainer(tester).read(demoSessionProvider.notifier);
 
-String reflectionIdFor(WidgetTester tester, String body) =>
-    feedContainer(tester)
-        .read(demoSessionProvider)
-        .reflections
-        .firstWhere((note) => note.body == body)
-        .id;
+String reflectionIdFor(WidgetTester tester, String body) => feedContainer(
+  tester,
+).read(demoSessionProvider).reflections.firstWhere((note) => note.body == body).id;
 
-FeedSort sortFromLabel(String label) =>
-    FeedSort.values.firstWhere((sort) => sort.label == label);
+FeedSort sortFromLabel(String label) => FeedSort.values.firstWhere((sort) => sort.label == label);

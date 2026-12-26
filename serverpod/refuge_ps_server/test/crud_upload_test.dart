@@ -2358,8 +2358,7 @@ final class _SchemaCounter implements CrudSql {
   ) async => const [];
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 /// Sees no existing row, then a reflection upsert affects zero rows.
@@ -2368,9 +2367,7 @@ final class _UpsertRace implements CrudSql {
 
   @override
   Future<int> execute(String sql, Map<String, Object?> parameters) async =>
-      sql.contains('ON CONFLICT') && sql.contains('sanctuary_reflections')
-      ? 0
-      : 1;
+      sql.contains('ON CONFLICT') && sql.contains('sanctuary_reflections') ? 0 : 1;
 
   @override
   Future<List<List<Object?>>> query(
@@ -2417,8 +2414,7 @@ final class _TraceSql implements CrudSql {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 /// One upload paused inside its write, and a retry that must wait for it.
@@ -2526,8 +2522,7 @@ final class _SchemaProbe implements CrudSql {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 /// A delete that changes nothing, then a row that is visible afterwards.
@@ -2554,8 +2549,7 @@ final class _VisibleDelete implements CrudSql {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 /// Aborts after 23505 until the gateway rolls back to its savepoint.
@@ -2593,8 +2587,7 @@ final class _AbortingUniqueSql implements CrudSql {
   ) async => const [];
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 /// The row lock misses, then the locked read sees [owner].
@@ -2628,8 +2621,7 @@ final class _LateOwnerSql implements CrudSql {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 /// Runs [faultSql] through [PostgresCrudSql] on the first transaction.
@@ -2703,8 +2695,7 @@ final class GuardSql implements CrudSql {
   ) => throw StateError('unexpected sql');
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 Future<({HttpServer server, CrudSql database})> _open(
@@ -2767,8 +2758,7 @@ Map<String, Object?> _delete(String table, String id) => {
   'id': id,
 };
 
-Future<({int statusCode, String? authenticate, Map<String, Object?> body})>
-_send(
+Future<({int statusCode, String? authenticate, Map<String, Object?> body})> _send(
   HttpServer server, {
   String? token,
   List<Map<String, Object?>>? crud,
@@ -2849,9 +2839,7 @@ Future<PostgresCrudSql> _publicationAdapter(
   final pool = pg.Pool.withEndpoints(
     [endpoint],
     settings: pg.PoolSettings(
-      sslMode: configured.requireSsl
-          ? pg.SslMode.verifyFull
-          : pg.SslMode.disable,
+      sslMode: configured.requireSsl ? pg.SslMode.verifyFull : pg.SslMode.disable,
     ),
   );
   _adapterPool = pool;
@@ -2969,9 +2957,7 @@ String _unixSocketFile(String dataDirectory, String sockets, int port) {
   if (configured.isEmpty) {
     throw StateError('PostgreSQL did not report a unix socket directory');
   }
-  final directory = configured.startsWith('/')
-      ? configured
-      : _joinPath(dataDirectory, configured);
+  final directory = configured.startsWith('/') ? configured : _joinPath(dataDirectory, configured);
   final normalized = directory.endsWith('/') ? directory : '$directory/';
   return _connectableSocket('$normalized.s.PGSQL.$port');
 }

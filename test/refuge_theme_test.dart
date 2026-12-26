@@ -31,10 +31,7 @@ void main() {
     const lightPrimary = Color(0xFFF1F8E9);
     final theme = refugeTheme(
       SensoryMode.sage,
-      tenant: const TenantThemePalette(
-        sagePrimary: lightPrimary,
-        label: 'light_tenant',
-      ),
+      tenant: const TenantThemePalette(sagePrimary: lightPrimary, label: 'light_tenant'),
     );
     expect(theme.colorScheme.primary, lightPrimary);
     expect(theme.colorScheme.onPrimary, contrastingOnPrimary(lightPrimary));
@@ -46,24 +43,12 @@ void main() {
 
   test('tenant palette applies only in sage mode on light themes', () {
     final cleanBase = refugeTheme(SensoryMode.clean);
-    final cleanTenant = refugeTheme(
-      SensoryMode.clean,
-      tenant: TenantThemePalette.altDemo,
-    );
+    final cleanTenant = refugeTheme(SensoryMode.clean, tenant: TenantThemePalette.altDemo);
     expect(cleanTenant.colorScheme.primary, cleanBase.colorScheme.primary);
 
-    final sageTenant = refugeTheme(
-      SensoryMode.sage,
-      tenant: TenantThemePalette.altDemo,
-    );
-    expect(
-      sageTenant.colorScheme.primary,
-      TenantThemePalette.altDemo.sagePrimary,
-    );
-    expect(
-      sageTenant.colorScheme.primaryContainer,
-      isNot(sageTenant.colorScheme.primary),
-    );
+    final sageTenant = refugeTheme(SensoryMode.sage, tenant: TenantThemePalette.altDemo);
+    expect(sageTenant.colorScheme.primary, TenantThemePalette.altDemo.sagePrimary);
+    expect(sageTenant.colorScheme.primaryContainer, isNot(sageTenant.colorScheme.primary));
   });
 
   test('AppFontTextScaler keeps nonlinear system scaling', () {
@@ -82,9 +67,7 @@ void main() {
     expect(contrast.extension<RefugeMetrics>()!.radius, 0);
   });
 
-  testWidgets('RefugeMetrics.of resolves metrics or throws when missing', (
-    tester,
-  ) async {
+  testWidgets('RefugeMetrics.of resolves metrics or throws when missing', (tester) async {
     RefugeMetrics? resolved;
     await tester.pumpWidget(
       MaterialApp(

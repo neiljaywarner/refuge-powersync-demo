@@ -13,9 +13,7 @@ Future<void> theCommunityOnlyDemoIsReloaded(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
-      overrides: [
-        featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
-      ],
+      overrides: [featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly)],
       child: const RefugePowerSyncDemoApp(),
     ),
   );

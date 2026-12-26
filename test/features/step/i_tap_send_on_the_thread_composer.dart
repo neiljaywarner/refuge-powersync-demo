@@ -6,8 +6,7 @@ import 'feed_demo_helpers.dart';
 /// Usage: I tap send on the thread composer
 Future<void> iTapSendOnTheThreadComposer(WidgetTester tester) async {
   final session = feedContainer(tester).read(demoSessionProvider);
-  final reflectionId =
-      session.openThreadReflectionId ?? session.reflections.last.id;
+  final reflectionId = session.openThreadReflectionId ?? session.reflections.last.id;
   feedPendingThreadSend = feedNotifier(
     tester,
   ).postCommentAsync(reflectionId: reflectionId, body: feedThreadComposerBody);

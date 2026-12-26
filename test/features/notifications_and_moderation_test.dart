@@ -13,9 +13,7 @@ import './step/the_community_feed_demo_is_running.dart';
 
 void main() {
   group('''Notifications and moderation safe returns''', () {
-    testWidgets('''Notifications panel lists unread and read notices''', (
-      tester,
-    ) async {
+    testWidgets('''Notifications panel lists unread and read notices''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await iOpenTheNotificationsTab(tester);
       await iSeeText(tester, 'Notifications (2 unread)');
@@ -23,25 +21,20 @@ void main() {
       await iSeeText(tester, 'Direct message from Jordan');
       await iSeeText(tester, 'Weekly study guide ready');
     });
-    testWidgets('''Empty notifications panel shows the caught-up state''', (
-      tester,
-    ) async {
+    testWidgets('''Empty notifications panel shows the caught-up state''', (tester) async {
       await theEmptyNotificationsDemoIsRunning(tester);
       await iOpenTheNotificationsTab(tester);
       await iSeeText(tester, 'No notifications yet');
       await iSeeText(tester, 'You are all caught up.');
     });
-    testWidgets(
-      '''Tapping a notice marks it read and follows the deep link''',
-      (tester) async {
-        await theBelongSignedInDemoIsRunning(tester);
-        await iOpenTheNotificationsTab(tester);
-        await iTapText(tester, 'Direct message from Jordan');
-        await iSeeText(tester, 'No messages yet');
-        await iOpenTheNotificationsTab(tester);
-        await iSeeText(tester, 'Notifications (1 unread)');
-      },
-    );
+    testWidgets('''Tapping a notice marks it read and follows the deep link''', (tester) async {
+      await theBelongSignedInDemoIsRunning(tester);
+      await iOpenTheNotificationsTab(tester);
+      await iTapText(tester, 'Direct message from Jordan');
+      await iSeeText(tester, 'No messages yet');
+      await iOpenTheNotificationsTab(tester);
+      await iSeeText(tester, 'Notifications (1 unread)');
+    });
     testWidgets('''Mark all read clears the unread heading''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await iOpenTheNotificationsTab(tester);
@@ -50,9 +43,7 @@ void main() {
       await iDontSeeText(tester, 'Notifications (2 unread)');
       await iDontSeeText(tester, 'Mark all read');
     });
-    testWidgets('''Saving a reflection toggles the saved state''', (
-      tester,
-    ) async {
+    testWidgets('''Saving a reflection toggles the saved state''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await aReflectionIsVisible(tester, 'Keep this for later');
       await iTapText(tester, 'Save');
@@ -60,9 +51,7 @@ void main() {
       await iTapText(tester, 'Saved');
       await iSeeText(tester, 'Save');
     });
-    testWidgets('''Delete-account cancel returns without requesting deletion''', (
-      tester,
-    ) async {
+    testWidgets('''Delete-account cancel returns without requesting deletion''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await iTapText(tester, 'Delete my account');
       await iSeeText(tester, 'Keep my account');
@@ -74,9 +63,7 @@ void main() {
         'Deletion requested. Nothing has been erased yet. A later step will finish this with you.',
       );
     });
-    testWidgets('''Paused account delete cancel stays paused and undeleted''', (
-      tester,
-    ) async {
+    testWidgets('''Paused account delete cancel stays paused and undeleted''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await iTapText(tester, 'Pause account');
       await iTapText(tester, 'Delete my account');
@@ -93,9 +80,7 @@ void main() {
         'Deletion requested. Nothing has been erased yet. A later step will finish this with you.',
       );
     });
-    testWidgets('''Report sheet cancel returns without saving a report''', (
-      tester,
-    ) async {
+    testWidgets('''Report sheet cancel returns without saving a report''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await iSelectPersona(tester, 'Alex');
       await iTypeInTheComposer(tester, 'Needs a look');

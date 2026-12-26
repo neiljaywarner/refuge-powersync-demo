@@ -26,10 +26,8 @@ void main() {
     memberProfilePersistenceProvider.overrideWithValue(testPersistence),
   ];
 
-  Widget app(FeatureConfig config) => ProviderScope(
-    overrides: profileOverrides(config),
-    child: const RefugePowerSyncDemoApp(),
-  );
+  Widget app(FeatureConfig config) =>
+      ProviderScope(overrides: profileOverrides(config), child: const RefugePowerSyncDemoApp());
 
   test('initials use grapheme clusters', () {
     expect(memberInitials('Maya'), 'M');
@@ -63,11 +61,7 @@ void main() {
     addTearDown(container.dispose);
     await container
         .read(memberProfilesProvider.notifier)
-        .saveProfile(
-          memberId: 'jordan',
-          displayName: 'Jordan Renamed',
-          listedInDirectory: false,
-        );
+        .saveProfile(memberId: 'jordan', displayName: 'Jordan Renamed', listedInDirectory: false);
     container.invalidate(memberProfilesProvider);
     final restored = container.read(memberProfilesProvider).byId['jordan'];
     expect(restored?.displayName, 'Jordan Renamed');
@@ -83,11 +77,7 @@ void main() {
     final first = ProviderContainer(overrides: overrides);
     await first
         .read(memberProfilesProvider.notifier)
-        .saveProfile(
-          memberId: 'jordan',
-          displayName: 'Jordan Renamed',
-          listedInDirectory: false,
-        );
+        .saveProfile(memberId: 'jordan', displayName: 'Jordan Renamed', listedInDirectory: false);
     first.dispose();
     final second = ProviderContainer(overrides: overrides);
     addTearDown(second.dispose);
@@ -103,19 +93,13 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
-        memberProfilePersistenceProvider.overrideWithValue(
-          MemberProfilePersistence.device(),
-        ),
+        memberProfilePersistenceProvider.overrideWithValue(MemberProfilePersistence.device()),
       ],
     );
     addTearDown(container.dispose);
     await container
         .read(memberProfilesProvider.notifier)
-        .saveProfile(
-          memberId: 'jordan',
-          displayName: 'Jordan Hidden',
-          listedInDirectory: false,
-        );
+        .saveProfile(memberId: 'jordan', displayName: 'Jordan Hidden', listedInDirectory: false);
     final state = container.read(memberProfilesProvider);
     expect(state.byId['jordan']?.listedInDirectory, isTrue);
     expect(state.saving, isFalse);
@@ -123,40 +107,29 @@ void main() {
     expect(container.read(demoSessionProvider).crud, isEmpty);
   });
 
-  test(
-    'saved profile survives a new container backed by JSON file storage',
-    () async {
-      final dir = await Directory.systemTemp.createTemp('member_profiles_test');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      testMemberProfileStoragePath = '${dir.path}/member_profiles.json';
-      final overrides = [
-        featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
-        memberProfilePersistenceProvider.overrideWithValue(
-          MemberProfilePersistence.device(),
-        ),
-      ];
-      final first = ProviderContainer(overrides: overrides);
-      await first
-          .read(memberProfilesProvider.notifier)
-          .saveProfile(
-            memberId: 'jordan',
-            displayName: 'Jordan File',
-            listedInDirectory: false,
-          );
-      first.dispose();
-      final second = ProviderContainer(overrides: overrides);
-      addTearDown(second.dispose);
-      final restored = second.read(memberProfilesProvider).byId['jordan'];
-      expect(restored?.displayName, 'Jordan File');
-      expect(restored?.listedInDirectory, isFalse);
-    },
-  );
+  test('saved profile survives a new container backed by JSON file storage', () async {
+    final dir = await Directory.systemTemp.createTemp('member_profiles_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    testMemberProfileStoragePath = '${dir.path}/member_profiles.json';
+    final overrides = [
+      featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+      memberProfilePersistenceProvider.overrideWithValue(MemberProfilePersistence.device()),
+    ];
+    final first = ProviderContainer(overrides: overrides);
+    await first
+        .read(memberProfilesProvider.notifier)
+        .saveProfile(memberId: 'jordan', displayName: 'Jordan File', listedInDirectory: false);
+    first.dispose();
+    final second = ProviderContainer(overrides: overrides);
+    addTearDown(second.dispose);
+    final restored = second.read(memberProfilesProvider).byId['jordan'];
+    expect(restored?.displayName, 'Jordan File');
+    expect(restored?.listedInDirectory, isFalse);
+  });
 
   test('directory search filters the viewer row when query is non-empty', () {
     final state = MemberProfilesState.seed();
-    expect(state.directoryFor('maya', query: 'alex').map((r) => r.id), [
-      'alex',
-    ]);
+    expect(state.directoryFor('maya', query: 'alex').map((r) => r.id), ['alex']);
     expect(state.directoryFor('maya', query: 'may').map((r) => r.id), ['maya']);
     expect(
       state.directoryFor('maya', query: '').map((r) => r.id),
@@ -196,9 +169,7 @@ void main() {
       ProviderScope(
         overrides: [
           featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
-          memberProfilePersistenceProvider.overrideWithValue(
-            _FailingMemberProfilePersistence(),
-          ),
+          memberProfilePersistenceProvider.overrideWithValue(_FailingMemberProfilePersistence()),
         ],
         child: const RefugePowerSyncDemoApp(),
       ),
@@ -213,9 +184,7 @@ void main() {
     expect(find.text('PUT member_profiles'), findsNothing);
   });
 
-  testWidgets('profile save shows a spinner and records member_profiles sync', (
-    tester,
-  ) async {
+  testWidgets('profile save shows a spinner and records member_profiles sync', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(MemberProfileButton));
@@ -232,9 +201,7 @@ void main() {
     expect(find.text('PUT member_profiles'), findsOneWidget);
   });
 
-  testWidgets('app bar publishes the profile_avatar_button semantics id', (
-    tester,
-  ) async {
+  testWidgets('app bar publishes the profile_avatar_button semantics id', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
     await tester.pumpAndSettle();
     final semantics = tester.getSemantics(find.byType(MemberProfileButton));
@@ -247,6 +214,5 @@ class _FailingMemberProfilePersistence extends MemberProfilePersistence {
   _FailingMemberProfilePersistence() : super.memory();
 
   @override
-  Future<void> upsert(MemberProfileRow row) async =>
-      throw const FileSystemException('denied');
+  Future<void> upsert(MemberProfileRow row) async => throw const FileSystemException('denied');
 }

@@ -3,8 +3,7 @@ import 'package:refuge_testing/refuge_testing.dart';
 
 import '../tenant/tenant_pack.dart';
 
-export '../tenant/tenant_pack.dart'
-    show bundledTenantPackProvider, featureConfigProvider;
+export '../tenant/tenant_pack.dart' show bundledTenantPackProvider, featureConfigProvider;
 
 /// Which demo modules are switched on.
 ///
@@ -69,14 +68,8 @@ class FeatureConfig {
     return FeatureConfig(
       courses: flag('courses', defaultValue: fallback.courses),
       community: community,
-      directMessages: flag(
-        'directMessages',
-        defaultValue: fallback.directMessages,
-      ),
-      comments: flag(
-        'comments',
-        defaultValue: community ? fallback.comments : false,
-      ),
+      directMessages: flag('directMessages', defaultValue: fallback.directMessages),
+      comments: flag('comments', defaultValue: community ? fallback.comments : false),
     );
   }
 

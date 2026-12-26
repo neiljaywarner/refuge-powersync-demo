@@ -7,12 +7,7 @@ import 'member_profile.dart';
 /// Circle avatar that falls back to a monogram when no avatar URL is set.
 class MemberMonogram extends StatelessWidget {
   /// Creates a monogram avatar for [displayName].
-  const MemberMonogram({
-    required this.displayName,
-    this.avatarUrl,
-    this.radius = 24,
-    super.key,
-  });
+  const MemberMonogram({required this.displayName, this.avatarUrl, this.radius = 24, super.key});
 
   /// Label used for initials.
   final String displayName;

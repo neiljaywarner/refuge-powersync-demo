@@ -86,18 +86,14 @@ class VoteFeedbackSheet extends HookConsumerWidget {
           controller: contactController,
           enabled: !state.submitting,
           keyboardType: .emailAddress,
-          decoration: const InputDecoration(
-            labelText: 'Optional email or phone',
-          ),
+          decoration: const InputDecoration(labelText: 'Optional email or phone'),
         ),
         if (state.contactError != null) ...[
           metrics.gapBox,
           Text(
             state.contactError!,
             key: const Key('feedback_contact_error'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
           ),
         ],
         if (state.messageError != null) ...[
@@ -105,9 +101,7 @@ class VoteFeedbackSheet extends HookConsumerWidget {
           Text(
             state.messageError!,
             key: const Key('feedback_message_error'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
           ),
         ],
         if (state.successMessage != null) ...[
@@ -122,9 +116,7 @@ class VoteFeedbackSheet extends HookConsumerWidget {
         FilledButton(
           key: const Key('feedback_submit_button'),
           onPressed: state.submitting ? null : submit,
-          child: state.submitting
-              ? const CircularProgressIndicator()
-              : const Text('Send feedback'),
+          child: state.submitting ? const CircularProgressIndicator() : const Text('Send feedback'),
         ),
       ],
     );

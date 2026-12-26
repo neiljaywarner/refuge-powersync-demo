@@ -14,20 +14,17 @@ import 'package:refuge_ui/refuge_ui.dart';
 
 void main() {
   group('initializeWithCleanup (#190)', () {
-    test(
-      'closes underlying SQLite pool and rethrows on init failure',
-      () async {
-        var closed = 0;
-        await expectLater(
-          initializeWithCleanup(
-            initialize: () async => throw StateError('sqlite open failed'),
-            closePool: () async => closed += 1,
-          ),
-          throwsA(isA<StateError>()),
-        );
-        expect(closed, 1);
-      },
-    );
+    test('closes underlying SQLite pool and rethrows on init failure', () async {
+      var closed = 0;
+      await expectLater(
+        initializeWithCleanup(
+          initialize: () async => throw StateError('sqlite open failed'),
+          closePool: () async => closed += 1,
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(closed, 1);
+    });
 
     test('preserves original init error even if pool cleanup throws', () async {
       var closed = 0;
@@ -39,68 +36,58 @@ void main() {
             throw Exception('secondary close error');
           },
         ),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            'primary init error',
-          ),
-        ),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', 'primary init error')),
       );
       expect(closed, 1);
     });
 
     test('does not close pool when initialization succeeds', () async {
       var closed = 0;
-      await initializeWithCleanup(
-        initialize: () async {},
-        closePool: () async => closed += 1,
-      );
+      await initializeWithCleanup(initialize: () async {}, closePool: () async => closed += 1);
       expect(closed, 0);
     });
   });
 
   group('RefugeBootstrapApp shutdown coordination (#190)', () {
-    testWidgets(
-      'waits for queued DemoSessionNotifier writes before closing the store',
-      (tester) async {
-        final writeGate = Completer<void>();
-        final writeStarted = Completer<void>();
-        final store = _GatedWriteStore(
-          onUpsertReflection: () {
-            if (!writeStarted.isCompleted) writeStarted.complete();
-            return writeGate.future;
-          },
-        );
+    testWidgets('waits for queued DemoSessionNotifier writes before closing the store', (
+      tester,
+    ) async {
+      final writeGate = Completer<void>();
+      final writeStarted = Completer<void>();
+      final store = _GatedWriteStore(
+        onUpsertReflection: () {
+          if (!writeStarted.isCompleted) writeStarted.complete();
+          return writeGate.future;
+        },
+      );
 
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [demoStartsOfflineProvider.overrideWithValue(true)],
-            child: RefugeBootstrapApp(openStore: () async => store),
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [demoStartsOfflineProvider.overrideWithValue(true)],
+          child: RefugeBootstrapApp(openStore: () async => store),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(RefugePowerSyncDemoApp)),
-        );
-        container
-            .read(demoSessionProvider.notifier)
-            .postReflection('Queued reflection before dispose');
-        await writeStarted.future;
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(RefugePowerSyncDemoApp)),
+      );
+      container
+          .read(demoSessionProvider.notifier)
+          .postReflection('Queued reflection before dispose');
+      await writeStarted.future;
 
-        // Dispose RefugeBootstrapApp while the SQLite write is still in flight.
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+      // Dispose RefugeBootstrapApp while the SQLite write is still in flight.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
 
-        expect(store.closed, isFalse);
+      expect(store.closed, isFalse);
 
-        // Complete the queued write and verify the store closes immediately after.
-        writeGate.complete();
-        await tester.pump();
-        expect(store.closed, isTrue);
-      },
-    );
+      // Complete the queued write and verify the store closes immediately after.
+      writeGate.complete();
+      await tester.pump();
+      expect(store.closed, isTrue);
+    });
   });
 }
 
@@ -141,14 +128,10 @@ class _GatedWriteStore implements SanctuarySyncStore {
   Future<void> disconnect() async {}
 
   @override
-  Future<void> upsertReflection(ReflectionNote note, {DateTime? createdAt}) =>
-      onUpsertReflection();
+  Future<void> upsertReflection(ReflectionNote note, {DateTime? createdAt}) => onUpsertReflection();
 
   @override
-  Future<void> upsertComment(
-    CommentNote comment, {
-    DateTime? createdAt,
-  }) async {}
+  Future<void> upsertComment(CommentNote comment, {DateTime? createdAt}) async {}
 
   @override
   Future<void> upsertMessage(

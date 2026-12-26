@@ -20,9 +20,7 @@ class _PinnedBundledTenantPack extends ActiveBundledTenantPack {
 }
 
 BundledTenantPack _readBelongPack() {
-  final catalog =
-      jsonDecode(File('tenants/packs.json').readAsStringSync())
-          as Map<String, Object?>;
+  final catalog = jsonDecode(File('tenants/packs.json').readAsStringSync()) as Map<String, Object?>;
   return BundledTenantPack.fromJson(catalog['belong']! as Map<String, Object?>);
 }
 
@@ -32,9 +30,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          bundledTenantPackProvider.overrideWith(
-            () => _PinnedBundledTenantPack(pack),
-          ),
+          bundledTenantPackProvider.overrideWith(() => _PinnedBundledTenantPack(pack)),
           demoSignedInProvider.overrideWithValue(true),
         ],
         child: const RefugePowerSyncDemoApp(),
@@ -61,18 +57,14 @@ void main() {
     expect(manifest, contains('"#F2EEE2"'));
   });
 
-  testWidgets('stakeholder demo hides reviewer chrome by default', (
-    tester,
-  ) async {
+  testWidgets('stakeholder demo hides reviewer chrome by default', (tester) async {
     debugDevChromeForTests = false;
     addTearDown(() => debugDevChromeForTests = true);
     final pack = _readBelongPack();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          bundledTenantPackProvider.overrideWith(
-            () => _PinnedBundledTenantPack(pack),
-          ),
+          bundledTenantPackProvider.overrideWith(() => _PinnedBundledTenantPack(pack)),
           demoSignedInProvider.overrideWithValue(true),
         ],
         child: const RefugePowerSyncDemoApp(),
@@ -87,31 +79,23 @@ void main() {
     expect(find.text('Pause account'), findsNothing);
     expect(find.text('Delete my account'), findsNothing);
     expect(find.text('Account settings'), findsOneWidget);
-    expect(
-      find.text('Notes stay on this device until the gateway accepts them.'),
-      findsNothing,
-    );
+    expect(find.text('Notes stay on this device until the gateway accepts them.'), findsNothing);
   });
 
-  test(
-    'privacy guard accepts this repo and rejects a secret fixture',
-    () async {
-      final repoFindings = await scanTracked(_repoFromScript());
-      expect(repoFindings, isEmpty);
+  test('privacy guard accepts this repo and rejects a secret fixture', () async {
+    final repoFindings = await scanTracked(_repoFromScript());
+    expect(repoFindings, isEmpty);
 
-      final fixture = await Directory.systemTemp.createTemp(
-        'ci_guard_fixture_',
-      );
-      try {
-        final secret = File('${fixture.path}/notes.txt');
-        await secret.writeAsString('${'gh'}p_not_a_real_token\n');
-        final findings = await scanWorkspace(fixture);
-        expect(findings.map((f) => f.rule), contains('token-prefix'));
-      } finally {
-        await fixture.delete(recursive: true);
-      }
-    },
-  );
+    final fixture = await Directory.systemTemp.createTemp('ci_guard_fixture_');
+    try {
+      final secret = File('${fixture.path}/notes.txt');
+      await secret.writeAsString('${'gh'}p_not_a_real_token\n');
+      final findings = await scanWorkspace(fixture);
+      expect(findings.map((f) => f.rule), contains('token-prefix'));
+    } finally {
+      await fixture.delete(recursive: true);
+    }
+  });
 }
 
 Directory _repoFromScript() {

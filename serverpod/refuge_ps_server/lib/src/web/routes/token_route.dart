@@ -342,8 +342,7 @@ class PowerSyncTokenExchange {
   }
 
   bool _usable(_Loaded loaded) =>
-      !loaded.fromFailedRefresh &&
-      (_isFresh(loaded.certificates) || loaded.certificates.singleUse);
+      !loaded.fromFailedRefresh && (_isFresh(loaded.certificates) || loaded.certificates.singleUse);
 
   /// A fresh document is cached by [_remember]. An explicit `max-age=0`
   /// document is used once by the request that fetched it. Any other stale
@@ -369,8 +368,7 @@ class PowerSyncTokenExchange {
     return Future.value((certificates: cached, fromFailedRefresh: true));
   }
 
-  bool _isFresh(SecureTokenCertificates certs) =>
-      _clock().toUtc().isBefore(certs.expiresAt);
+  bool _isFresh(SecureTokenCertificates certs) => _clock().toUtc().isBefore(certs.expiresAt);
 
   SecureTokenCertificates? _fresh() {
     final cached = _cached;

@@ -46,102 +46,88 @@ void main() {
     }
   });
 
-  test(
-    'Serverpod passes the shared contract and writes refuge_powersync only',
-    () async {
-      final healthRoute = HealthRoute();
-      expect(healthRoute.methods, {Method.get});
+  test('Serverpod passes the shared contract and writes refuge_powersync only', () async {
+    final healthRoute = HealthRoute();
+    expect(healthRoute.methods, {Method.get});
 
-      final keypair = TestFirebaseKeypair.generate();
-      // Pass DATABASE_NAME=refuge_ps intentionally to prove Serverpod writes
-      // refuge_powersync (not the scaffold database).
-      final target = crudDatabaseTarget({
-        'DATABASE_HOST': '127.0.0.1',
-        'DATABASE_PORT': '$pgPort',
-        'DATABASE_NAME': 'refuge_ps',
-        'DATABASE_PASSWORD': _testPassword,
-      });
-      expect(target.database, 'refuge_powersync');
-      final crudSql = await connectCrudDatabase(target);
+    final keypair = TestFirebaseKeypair.generate();
+    // Pass DATABASE_NAME=refuge_ps intentionally to prove Serverpod writes
+    // refuge_powersync (not the scaffold database).
+    final target = crudDatabaseTarget({
+      'DATABASE_HOST': '127.0.0.1',
+      'DATABASE_PORT': '$pgPort',
+      'DATABASE_NAME': 'refuge_ps',
+      'DATABASE_PASSWORD': _testPassword,
+    });
+    expect(target.database, 'refuge_powersync');
+    final crudSql = await connectCrudDatabase(target);
 
-      final harness = await startServerpodContractHarness(
-        crudSql: crudSql,
-        jwtKeyB64Url: _jwkKey,
-        keypair: keypair,
-        clock: () => _fixedNow,
-      );
-      addTearDown(harness.close);
+    final harness = await startServerpodContractHarness(
+      crudSql: crudSql,
+      jwtKeyB64Url: _jwkKey,
+      keypair: keypair,
+      clock: () => _fixedNow,
+    );
+    addTearDown(harness.close);
 
-      final base = harness.base;
-      Future<String> tokenFor(String subject) => mintServerpodToken(
-        base,
-        keypair.signIdToken(subject: subject, now: _fixedNow),
-      );
+    final base = harness.base;
+    Future<String> tokenFor(String subject) =>
+        mintServerpodToken(base, keypair.signIdToken(subject: subject, now: _fixedNow));
 
-      await expectBackendContract(
-        base,
-        tokenFor: tokenFor,
-        jwtKeyB64Url: _jwkKey,
-        writeMode: .batch,
-        idPrefix: 'contract-sp',
-        clock: () => _fixedNow,
-      );
-      await expectServerpodContractExtras(
-        base,
-        tokenFor: tokenFor,
-        jwtKeyB64Url: _jwkKey,
-        demoKeypair: keypair,
-        idPrefix: 'contract-sp-x',
-        clock: () => _fixedNow,
-      );
+    await expectBackendContract(
+      base,
+      tokenFor: tokenFor,
+      jwtKeyB64Url: _jwkKey,
+      writeMode: .batch,
+      idPrefix: 'contract-sp',
+      clock: () => _fixedNow,
+    );
+    await expectServerpodContractExtras(
+      base,
+      tokenFor: tokenFor,
+      jwtKeyB64Url: _jwkKey,
+      demoKeypair: keypair,
+      idPrefix: 'contract-sp-x',
+      clock: () => _fixedNow,
+    );
 
-      final client = HttpClient();
-      try {
-        final mayaToken = await tokenFor('maya');
-        final req = await client.postUrl(base.resolve('batch'));
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $mayaToken');
-        req.headers.contentType = ContentType.json;
-        req.write(
-          jsonEncode({
-            'uploadId': 'contract-db-proof',
-            'crud': [
-              {
-                'op': 'PUT',
-                'table': 'sanctuary_reflections',
-                'id': 'contract-db-proof-row',
-                'opData': {
-                  'space_id': 'space-notes',
-                  'author_id': 'maya',
-                  'author_name': 'Maya',
-                  'body': 'Persisted to refuge_powersync only',
-                },
+    final client = HttpClient();
+    try {
+      final mayaToken = await tokenFor('maya');
+      final req = await client.postUrl(base.resolve('batch'));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $mayaToken');
+      req.headers.contentType = ContentType.json;
+      req.write(
+        jsonEncode({
+          'uploadId': 'contract-db-proof',
+          'crud': [
+            {
+              'op': 'PUT',
+              'table': 'sanctuary_reflections',
+              'id': 'contract-db-proof-row',
+              'opData': {
+                'space_id': 'space-notes',
+                'author_id': 'maya',
+                'author_name': 'Maya',
+                'body': 'Persisted to refuge_powersync only',
               },
-            ],
-          }),
-        );
-        final res = await req.close();
-        final body = await utf8.decoder.bind(res).join();
-        expect(res.statusCode, 200, reason: body);
-      } finally {
-        client.close(force: true);
-      }
+            },
+          ],
+        }),
+      );
+      final res = await req.close();
+      final body = await utf8.decoder.bind(res).join();
+      expect(res.statusCode, 200, reason: body);
+    } finally {
+      client.close(force: true);
+    }
 
-      expect(
-        await pgCluster!.countReflection(
-          database: 'refuge_powersync',
-          id: 'contract-db-proof-row',
-        ),
-        1,
-      );
-      expect(
-        await pgCluster!.countReflection(
-          database: 'refuge_ps',
-          id: 'contract-db-proof-row',
-        ),
-        0,
-      );
-    },
-  );
+    expect(
+      await pgCluster!.countReflection(database: 'refuge_powersync', id: 'contract-db-proof-row'),
+      1,
+    );
+    expect(await pgCluster!.countReflection(database: 'refuge_ps', id: 'contract-db-proof-row'), 0);
+  });
 }
 
 final class EmbeddedPostgresHarness {
@@ -172,16 +158,11 @@ final class EmbeddedPostgresHarness {
     return EmbeddedPostgresHarness._(instance, tcp.port);
   }
 
-  Future<int> countReflection({
-    required String database,
-    required String id,
-  }) async {
+  Future<int> countReflection({required String database, required String id}) async {
     final conn = await _openPostgres(port: port, database: database);
     try {
       final rows = await conn.execute(
-        pg.Sql.named(
-          'SELECT count(*)::int FROM public.sanctuary_reflections WHERE id = @id',
-        ),
+        pg.Sql.named('SELECT count(*)::int FROM public.sanctuary_reflections WHERE id = @id'),
         parameters: {'id': id},
       );
       return rows.single.single! as int;
@@ -193,19 +174,17 @@ final class EmbeddedPostgresHarness {
   Future<void> stop() => _pg.stop(timeout: const .new(seconds: 2));
 }
 
-Future<pg.Connection> _openPostgres({
-  required int port,
-  required String database,
-}) => pg.Connection.open(
-  pg.Endpoint(
-    host: '127.0.0.1',
-    port: port,
-    database: database,
-    username: 'postgres',
-    password: _testPassword,
-  ),
-  settings: const pg.ConnectionSettings(sslMode: pg.SslMode.disable),
-);
+Future<pg.Connection> _openPostgres({required int port, required String database}) =>
+    pg.Connection.open(
+      pg.Endpoint(
+        host: '127.0.0.1',
+        port: port,
+        database: database,
+        username: 'postgres',
+        password: _testPassword,
+      ),
+      settings: const pg.ConnectionSettings(sslMode: pg.SslMode.disable),
+    );
 
 Future<void> _bootstrapDatabases(int port) async {
   final initFile = _resolveRepoFile('infra/postgres/01-init.sql');
@@ -221,20 +200,13 @@ Future<void> _bootstrapDatabases(int port) async {
     throw StateError('Unexpected \\connect layout in 01-init.sql');
   }
   final clusterSql = script.substring(0, psIdx);
-  final refugePowerSyncSql = script.substring(
-    psIdx + connectPowerSync.length,
-    storageIdx,
-  );
+  final refugePowerSyncSql = script.substring(psIdx + connectPowerSync.length, storageIdx);
 
   final rootConn = await _openPostgres(port: port, database: 'postgres');
   try {
     await _execStatements(rootConn, clusterSql);
-    await rootConn.execute(
-      "ALTER ROLE refuge_app WITH PASSWORD '$_testPassword'",
-    );
-    await rootConn.execute(
-      "ALTER ROLE powersync_role WITH PASSWORD '$_testPassword'",
-    );
+    await rootConn.execute("ALTER ROLE refuge_app WITH PASSWORD '$_testPassword'");
+    await rootConn.execute("ALTER ROLE powersync_role WITH PASSWORD '$_testPassword'");
   } finally {
     await rootConn.close();
   }
@@ -287,10 +259,7 @@ String _pbkdf2Sha256Hash(String password, String saltText) {
 }
 
 Future<void> _execStatements(pg.Connection conn, String sql) async {
-  final cleaned = sql
-      .split('\n')
-      .where((line) => !line.trimLeft().startsWith('--'))
-      .join('\n');
+  final cleaned = sql.split('\n').where((line) => !line.trimLeft().startsWith('--')).join('\n');
   for (final raw in cleaned.split(';')) {
     final stmt = raw.trim();
     if (stmt.isEmpty) continue;
@@ -326,9 +295,7 @@ Future<void> _waitForHealthz(Uri base, StringBuffer stderrLog) async {
   while (DateTime.now().isBefore(deadline)) {
     final client = HttpClient();
     try {
-      final req = await client
-          .getUrl(base.resolve('healthz'))
-          .timeout(const .new(seconds: 2));
+      final req = await client.getUrl(base.resolve('healthz')).timeout(const .new(seconds: 2));
       final res = await req.close().timeout(const .new(seconds: 2));
       await res.drain<void>();
       if (res.statusCode == 200) return;

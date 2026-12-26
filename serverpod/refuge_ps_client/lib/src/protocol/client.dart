@@ -12,8 +12,7 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
 import 'package:http/http.dart' as _i85jenna;
-import 'package:refuge_ps_client/src/protocol/greetings/greeting.dart'
-    as _ivm872i1;
+import 'package:refuge_ps_client/src/protocol/greetings/greeting.dart' as _ivm872i1;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'protocol.dart' as _il2as5qe;
 
@@ -58,8 +57,7 @@ class Client extends _isc.ServerpodClientShared {
          connectionTimeout: connectionTimeout,
          onFailedCall: onFailedCall,
          onSucceededCall: onSucceededCall,
-         disconnectStreamsOnLostInternetConnection:
-             disconnectStreamsOnLostInternetConnection,
+         disconnectStreamsOnLostInternetConnection: disconnectStreamsOnLostInternetConnection,
          httpClientOverride: httpClientOverride,
        );
 

@@ -19,9 +19,7 @@ import './step/i_see_text.dart';
 
 void main() {
   group('''Member profile and directory (Phase 1)''', () {
-    testWidgets('''Saving a new display name updates the directory''', (
-      tester,
-    ) async {
+    testWidgets('''Saving a new display name updates the directory''', (tester) async {
       await theCommunityOnlyDemoIsRunning(tester);
       await theSearchTabIsSelected(tester);
       await mayaOpensHerProfileSheet(tester);
@@ -30,18 +28,14 @@ void main() {
       await mayaClosesHerProfileSheet(tester);
       await mayasDirectoryRowShows(tester, "Maya Field");
     });
-    testWidgets('''Directory opt-out hides a member and survives reload''', (
-      tester,
-    ) async {
+    testWidgets('''Directory opt-out hides a member and survives reload''', (tester) async {
       await theCommunityOnlyDemoIsRunning(tester);
       await jordanOptsOutOfTheMemberDirectory(tester);
       await theCommunityOnlyDemoIsReloaded(tester);
       await alexOpensTheSearchTab(tester);
       await jordanIsNotInTheMemberDirectory(tester);
     });
-    testWidgets('''Another member's row opens their profile dialog''', (
-      tester,
-    ) async {
+    testWidgets('''Another member's row opens their profile dialog''', (tester) async {
       await theCommunityOnlyDemoIsRunning(tester);
       await alexOpensTheSearchTab(tester);
       await alexTapsMayaInTheMemberDirectory(tester);

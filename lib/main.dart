@@ -58,10 +58,7 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
     super.dispose();
   }
 
-  Future<void> _closeStoreAfterFlush(
-    SanctuarySyncStore store,
-    Future<void> pendingWrites,
-  ) async {
+  Future<void> _closeStoreAfterFlush(SanctuarySyncStore store, Future<void> pendingWrites) async {
     try {
       await pendingWrites;
     } catch (_) {
@@ -93,9 +90,7 @@ class _RefugeBootstrapAppState extends ConsumerState<RefugeBootstrapApp> {
       }
       ref.read(bootstrappedSanctuarySyncStoreProvider.notifier).state = opened;
       ref.read(bundledTenantPackProvider.notifier).show(pack);
-      _flushPendingWrites = opened == null
-          ? null
-          : ref.read(demoSessionProvider.notifier).flush;
+      _flushPendingWrites = opened == null ? null : ref.read(demoSessionProvider.notifier).flush;
       setState(() => _ready = true);
     } catch (error) {
       await opened?.close();
@@ -171,19 +166,11 @@ class RefugePowerSyncDemoApp extends HookConsumerWidget {
       theme: refugeTheme(mode, tenant: palette),
       builder: (context, child) {
         final mq = MediaQuery.of(context);
-        final systemScaler = followSystem
-            ? mq.textScaler
-            : const TextScaler.linear(1);
-        final mergedScaler = AppFontTextScaler(
-          systemScaler,
-          fontScale.multiplier,
-        );
+        final systemScaler = followSystem ? mq.textScaler : const TextScaler.linear(1);
+        final mergedScaler = AppFontTextScaler(systemScaler, fontScale.multiplier);
         final disableMotion = reducedOverride ?? mq.disableAnimations;
         return MediaQuery(
-          data: mq.copyWith(
-            textScaler: mergedScaler,
-            disableAnimations: disableMotion,
-          ),
+          data: mq.copyWith(textScaler: mergedScaler, disableAnimations: disableMotion),
           child: child ?? const SizedBox.shrink(),
         );
       },

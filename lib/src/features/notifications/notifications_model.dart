@@ -119,7 +119,5 @@ DeepLinkTarget parseDeepLinkTarget(String route) {
 }
 
 /// Filters notices to [tenantId] and counts unread items for the badge.
-int unreadNoticeCount(
-  Iterable<NotificationNotice> notices, {
-  required String tenantId,
-}) => notices.where((n) => n.tenantId == tenantId && !n.isRead).length;
+int unreadNoticeCount(Iterable<NotificationNotice> notices, {required String tenantId}) =>
+    notices.where((n) => n.tenantId == tenantId && !n.isRead).length;

@@ -13,12 +13,8 @@ class AccountPausedBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final personaId = ref.watch(
-      demoSessionProvider.select((session) => session.personaId),
-    );
-    final standing = ref.watch(
-      moderationProvider.select((state) => state.standingFor(personaId)),
-    );
+    final personaId = ref.watch(demoSessionProvider.select((session) => session.personaId));
+    final standing = ref.watch(moderationProvider.select((state) => state.standingFor(personaId)));
     if (standing != AccountStanding.paused) return const SizedBox.shrink();
     return Semantics(
       identifier: 'account_paused_banner',
@@ -41,9 +37,7 @@ class AccountPausedBanner extends ConsumerWidget {
                   hint: 'Restores directory visibility for this account',
                   child: TextButton(
                     key: const Key('account_resume'),
-                    onPressed: () => ref
-                        .read(moderationProvider.notifier)
-                        .resumeAccount(personaId),
+                    onPressed: () => ref.read(moderationProvider.notifier).resumeAccount(personaId),
                     child: const Text('Resume'),
                   ),
                 ),
@@ -63,9 +57,7 @@ class AccountSafetySection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final personaId = ref.watch(
-      demoSessionProvider.select((session) => session.personaId),
-    );
+    final personaId = ref.watch(demoSessionProvider.select((session) => session.personaId));
     final moderation = ref.watch(moderationProvider);
     final standing = moderation.standingFor(personaId);
     final blocked = moderation.blocks[personaId] ?? const <String>{};
@@ -121,23 +113,18 @@ class AccountSafetySection extends ConsumerWidget {
 }
 
 /// Pause and delete live in this sheet, each behind a confirmation dialog.
-Future<void> showAccountSettingsSheet(BuildContext context) =>
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (context) => const _AccountSettingsSheet(),
-    );
+Future<void> showAccountSettingsSheet(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  builder: (context) => const _AccountSettingsSheet(),
+);
 
 class _AccountSettingsSheet extends ConsumerWidget {
   const _AccountSettingsSheet();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final personaId = ref.watch(
-      demoSessionProvider.select((session) => session.personaId),
-    );
-    final standing = ref.watch(
-      moderationProvider.select((state) => state.standingFor(personaId)),
-    );
+    final personaId = ref.watch(demoSessionProvider.select((session) => session.personaId));
+    final standing = ref.watch(moderationProvider.select((state) => state.standingFor(personaId)));
     final theme = Theme.of(context);
     return SafeArea(
       child: SingleChildScrollView(
@@ -171,8 +158,7 @@ class _AccountSettingsSheet extends ConsumerWidget {
                 identifier: 'delete_my_account_button',
                 button: true,
                 label: 'Delete account',
-                hint:
-                    'Opens account deletion. You can cancel before anything is deleted.',
+                hint: 'Opens account deletion. You can cancel before anything is deleted.',
                 child: TextButton(
                   key: const Key('account_delete'),
                   onPressed: () async {
@@ -194,48 +180,39 @@ class _AccountSettingsSheet extends ConsumerWidget {
 }
 
 /// Confirms pause before hiding the member from the directory.
-Future<void> showPauseAccountDialog(BuildContext context, WidgetRef ref) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Pause your account?'),
-        content: const Text(
-          'People will not see you in the directory until you resume.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Keep my account active'),
-          ),
-          Semantics(
-            identifier: 'account_pause_confirm_button',
-            button: true,
-            child: TextButton(
-              key: const Key('account_pause_confirm'),
-              onPressed: () {
-                final personaId = ref.read(demoSessionProvider).personaId;
-                ref.read(moderationProvider.notifier).pauseAccount(personaId);
-                Navigator.of(context).pop();
-              },
-              child: const Text('Pause this account'),
-            ),
-          ),
-        ],
+Future<void> showPauseAccountDialog(BuildContext context, WidgetRef ref) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Pause your account?'),
+    content: const Text('People will not see you in the directory until you resume.'),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Keep my account active'),
       ),
-    );
+      Semantics(
+        identifier: 'account_pause_confirm_button',
+        button: true,
+        child: TextButton(
+          key: const Key('account_pause_confirm'),
+          onPressed: () {
+            final personaId = ref.read(demoSessionProvider).personaId;
+            ref.read(moderationProvider.notifier).pauseAccount(personaId);
+            Navigator.of(context).pop();
+          },
+          child: const Text('Pause this account'),
+        ),
+      ),
+    ],
+  ),
+);
 
 String _labelFor(String memberId) =>
-    demoPeople
-        .where((person) => person.id == memberId)
-        .map((person) => person.label)
-        .firstOrNull ??
+    demoPeople.where((person) => person.id == memberId).map((person) => person.label).firstOrNull ??
     memberId;
 
 /// Opens the calm deletion confirm. The confirm button shows a spinner.
-Future<void> showAccountDeletionDialog(
-  BuildContext context,
-  WidgetRef ref,
-) => showDialog<void>(
+Future<void> showAccountDeletionDialog(BuildContext context, WidgetRef ref) => showDialog<void>(
   context: context,
   builder: (context) => Semantics(
     identifier: 'delete_my_account_dialog',
@@ -268,12 +245,8 @@ class _DeletionConfirmButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final inFlight = ref.watch(
-      moderationProvider.select((state) => state.actionInFlight),
-    );
-    final personaId = ref.watch(
-      demoSessionProvider.select((session) => session.personaId),
-    );
+    final inFlight = ref.watch(moderationProvider.select((state) => state.actionInFlight));
+    final personaId = ref.watch(demoSessionProvider.select((session) => session.personaId));
     return Semantics(
       identifier: 'delete_my_account_confirm_button',
       button: true,
@@ -313,12 +286,8 @@ Future<void> showReportSheet({
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (context) => _ReportSheet(
-      viewerId: viewerId,
-      kind: kind,
-      targetId: targetId,
-      authorId: authorId,
-    ),
+    builder: (context) =>
+        _ReportSheet(viewerId: viewerId, kind: kind, targetId: targetId, authorId: authorId),
   );
 }
 
@@ -361,10 +330,7 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Tell us what is wrong',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+                  Text('Tell us what is wrong', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   RadioGroup<ReportReason>(
                     groupValue: _reason,
@@ -408,9 +374,7 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
                                 Navigator.of(context).pop();
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
-                                    content: Text(
-                                      'Report saved. A person will look at this.',
-                                    ),
+                                    content: Text('Report saved. A person will look at this.'),
                                   ),
                                 );
                               },

@@ -93,11 +93,7 @@ abstract interface class SanctuarySyncStore {
   Future<void> upsertComment(CommentNote comment, {DateTime? createdAt});
 
   /// Inserts or replaces [message] inside local SQLite (`direct_messages`).
-  Future<void> upsertMessage(
-    DirectNote message, {
-    required String senderName,
-    DateTime? createdAt,
-  });
+  Future<void> upsertMessage(DirectNote message, {required String senderName, DateTime? createdAt});
 
   /// Closes the underlying database and any owned resources.
   Future<void> close();
@@ -128,10 +124,7 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   }) async {
     final log = deadLetters ?? DeadLetterLog();
     final db = ps.PowerSyncDatabase(schema: schemaFor(config), path: path);
-    await initializeWithCleanup(
-      initialize: db.initialize,
-      closePool: db.database.close,
-    );
+    await initializeWithCleanup(initialize: db.initialize, closePool: db.database.close);
     final connector = RefugePowerSyncConnector(
       gatewayBaseUrl: endpoints.gatewayBaseUrl,
       powerSyncUrl: endpoints.powerSyncUrl,
@@ -139,12 +132,7 @@ class LivePowerSyncStore implements SanctuarySyncStore {
       getFirebaseIdToken: getFirebaseIdToken,
       onDeadLetter: log.record,
     );
-    return LivePowerSyncStore(
-      database: db,
-      connector: connector,
-      config: config,
-      deadLetters: log,
-    );
+    return LivePowerSyncStore(database: db, connector: connector, config: config, deadLetters: log);
   }
 
   /// Active PowerSync SQLite database.
@@ -172,13 +160,12 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   })().distinct();
 
   /// Maps PowerSync SDK [ps.SyncStatus] onto shared [SyncHealthState] UI chrome.
-  static SyncHealthState syncHealthFromStatus(ps.SyncStatus status) =>
-      syncHealthFor(
-        connected: status.connected,
-        connecting: status.connecting,
-        uploading: status.uploading,
-        downloading: status.downloading,
-      );
+  static SyncHealthState syncHealthFromStatus(ps.SyncStatus status) => syncHealthFor(
+    connected: status.connected,
+    connecting: status.connecting,
+    uploading: status.uploading,
+    downloading: status.downloading,
+  );
 
   /// Maps connectivity booleans onto shared [SyncHealthState] UI chrome.
   static SyncHealthState syncHealthFor({
@@ -193,10 +180,7 @@ class LivePowerSyncStore implements SanctuarySyncStore {
 
   @override
   Stream<int> watchPendingCount() => database
-      .watch(
-        'SELECT count(*) AS count FROM ps_crud',
-        triggerOnTables: const ['ps_crud'],
-      )
+      .watch('SELECT count(*) AS count FROM ps_crud', triggerOnTables: const ['ps_crud'])
       .map((rows) => rows.isEmpty ? 0 : (rows.first['count'] as int?) ?? 0);
 
   @override
@@ -310,10 +294,7 @@ class LivePowerSyncStore implements SanctuarySyncStore {
   Future<void> disconnect() => database.disconnect();
 
   @override
-  Future<void> upsertReflection(
-    ReflectionNote note, {
-    DateTime? createdAt,
-  }) async {
+  Future<void> upsertReflection(ReflectionNote note, {DateTime? createdAt}) async {
     const table = 'sanctuary_reflections';
     if (!config.syncTables.contains(table)) return;
     final stamp = (createdAt ?? DateTime.now().toUtc()).toIso8601String();
@@ -359,14 +340,7 @@ class LivePowerSyncStore implements SanctuarySyncStore {
       'INSERT OR REPLACE INTO $table '
       '(id, sender_id, recipient_id, sender_name, body, created_at) '
       'VALUES (?, ?, ?, ?, ?, ?)',
-      [
-        message.id,
-        message.senderId,
-        message.recipientId,
-        senderName,
-        message.body,
-        stamp,
-      ],
+      [message.id, message.senderId, message.recipientId, senderName, message.body, stamp],
     );
   }
 
@@ -382,8 +356,7 @@ class LivePowerSyncStore implements SanctuarySyncStore {
 ///
 /// Riverpod 2 mounts providers without `dependencies` on the root container, so
 /// bootstrap writes the live store here instead of a nested [ProviderScope].
-final bootstrappedSanctuarySyncStoreProvider =
-    StateProvider<SanctuarySyncStore?>((ref) => null);
+final bootstrappedSanctuarySyncStoreProvider = StateProvider<SanctuarySyncStore?>((ref) => null);
 
 /// Optional SQLite-backed PowerSync store; defaults to `null` for fast offline
 /// widget tests until configured via `--dart-define` or test overrides.

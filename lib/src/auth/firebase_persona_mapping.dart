@@ -8,8 +8,7 @@ import '../ui/demo_session.dart';
 /// resolves to a consistent demo persona without hardcoding secrets or UIDs.
 String personaIdForFirebaseUid(String uid) {
   if (uid.isEmpty || demoPeople.isEmpty) return 'maya';
-  final index =
-      uid.codeUnits.fold<int>(0, (acc, c) => acc + c) % demoPeople.length;
+  final index = uid.codeUnits.fold<int>(0, (acc, c) => acc + c) % demoPeople.length;
   return demoPeople[index].id;
 }
 

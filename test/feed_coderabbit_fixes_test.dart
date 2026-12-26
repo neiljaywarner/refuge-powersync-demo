@@ -21,9 +21,7 @@ void main() {
         overrides: [
           featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
           demoClockProvider.overrideWithValue(clock),
-          feedAsyncDelayProvider.overrideWith(
-            (ref) => const Duration(milliseconds: 80),
-          ),
+          feedAsyncDelayProvider.overrideWith((ref) => const Duration(milliseconds: 80)),
         ],
       );
       addTearDown(container.dispose);
@@ -46,11 +44,7 @@ void main() {
       addTearDown(container.dispose);
       final notifier = container.read(demoSessionProvider.notifier);
       notifier.postReflection('Parent post');
-      final reflectionId = container
-          .read(demoSessionProvider)
-          .reflections
-          .single
-          .id;
+      final reflectionId = container.read(demoSessionProvider).reflections.single.id;
       notifier.addReply();
       final commentId = container.read(demoSessionProvider).comments.single.id;
       notifier.deleteReflection(reflectionId);
@@ -58,9 +52,7 @@ void main() {
       expect(session.reflections, isEmpty);
       expect(session.comments, isEmpty);
       expect(
-        session.crud.where(
-          (e) => e.table == 'sanctuary_comments' && e.id == commentId,
-        ),
+        session.crud.where((e) => e.table == 'sanctuary_comments' && e.id == commentId),
         isEmpty,
       );
       final reflectionWrites = session.crud.where(
@@ -71,68 +63,42 @@ void main() {
       expect(session.crud, hasLength(1));
     });
 
-    test(
-      'racing addReply and delayed async reply upserts one comment row',
-      () async {
-        final container = ProviderContainer(
-          overrides: [
-            featureConfigProvider.overrideWithValue(
-              FeatureConfig.communityOnly,
-            ),
-            demoClockProvider.overrideWithValue(clock),
-            feedAsyncDelayProvider.overrideWith(
-              (ref) => const Duration(milliseconds: 100),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        final notifier = container.read(demoSessionProvider.notifier);
-        notifier.postReflection('Host');
-        final reflectionId = container
-            .read(demoSessionProvider)
-            .reflections
-            .single
-            .id;
-        final delayed = notifier.postCommentAsync(
-          reflectionId: reflectionId,
-          body: 'A nested reply',
-        );
-        notifier.addReply();
-        final mid = container.read(demoSessionProvider);
-        expect(mid.comments, hasLength(1));
-        expect(
-          mid.crud.where((e) => e.table == 'sanctuary_comments'),
-          hasLength(1),
-        );
-        await delayed;
-        final done = container.read(demoSessionProvider);
-        expect(done.comments, hasLength(1));
-        expect(done.comments.single.pending, isFalse);
-      },
-    );
+    test('racing addReply and delayed async reply upserts one comment row', () async {
+      final container = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+          demoClockProvider.overrideWithValue(clock),
+          feedAsyncDelayProvider.overrideWith((ref) => const Duration(milliseconds: 100)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(demoSessionProvider.notifier);
+      notifier.postReflection('Host');
+      final reflectionId = container.read(demoSessionProvider).reflections.single.id;
+      final delayed = notifier.postCommentAsync(reflectionId: reflectionId, body: 'A nested reply');
+      notifier.addReply();
+      final mid = container.read(demoSessionProvider);
+      expect(mid.comments, hasLength(1));
+      expect(mid.crud.where((e) => e.table == 'sanctuary_comments'), hasLength(1));
+      await delayed;
+      final done = container.read(demoSessionProvider);
+      expect(done.comments, hasLength(1));
+      expect(done.comments.single.pending, isFalse);
+    });
 
     test('sync reply skips pending parent for nesting', () async {
       final container = ProviderContainer(
         overrides: [
           featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
           demoClockProvider.overrideWithValue(clock),
-          feedAsyncDelayProvider.overrideWith(
-            (ref) => const Duration(milliseconds: 100),
-          ),
+          feedAsyncDelayProvider.overrideWith((ref) => const Duration(milliseconds: 100)),
         ],
       );
       addTearDown(container.dispose);
       final notifier = container.read(demoSessionProvider.notifier);
       notifier.postReflection('Host');
-      final reflectionId = container
-          .read(demoSessionProvider)
-          .reflections
-          .single
-          .id;
-      final pending = notifier.postCommentAsync(
-        reflectionId: reflectionId,
-        body: 'Still pending',
-      );
+      final reflectionId = container.read(demoSessionProvider).reflections.single.id;
+      final pending = notifier.postCommentAsync(reflectionId: reflectionId, body: 'Still pending');
       notifier.addReply();
       final mid = container.read(demoSessionProvider);
       final nested = mid.comments.last;
@@ -191,44 +157,31 @@ void main() {
   });
 
   group('FeedComposer', () {
-    Widget composerApp({Duration delay = const Duration(milliseconds: 200)}) =>
-        ProviderScope(
-          overrides: [
-            featureConfigProvider.overrideWithValue(
-              FeatureConfig.communityOnly,
-            ),
-            demoClockProvider.overrideWithValue(clock),
-            feedAsyncDelayProvider.overrideWith((ref) => delay),
-          ],
-          child: MaterialApp(
-            theme: refugeTheme(SensoryMode.sage),
-            home: const Scaffold(body: FeedComposer()),
-          ),
-        );
+    Widget composerApp({Duration delay = const Duration(milliseconds: 200)}) => ProviderScope(
+      overrides: [
+        featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+        demoClockProvider.overrideWithValue(clock),
+        feedAsyncDelayProvider.overrideWith((ref) => delay),
+      ],
+      child: MaterialApp(
+        theme: refugeTheme(SensoryMode.sage),
+        home: const Scaffold(body: FeedComposer()),
+      ),
+    );
 
-    testWidgets('does not clear text typed during a pending send', (
-      tester,
-    ) async {
+    testWidgets('does not clear text typed during a pending send', (tester) async {
       await tester.pumpWidget(composerApp());
-      await tester.enterText(
-        find.byKey(const Key('feed_composer_field')),
-        'First draft',
-      );
+      await tester.enterText(find.byKey(const Key('feed_composer_field')), 'First draft');
       await tester.tap(find.byKey(const Key('feed_composer_send')));
       await tester.pump();
-      await tester.enterText(
-        find.byKey(const Key('feed_composer_field')),
-        'Second draft',
-      );
+      await tester.enterText(find.byKey(const Key('feed_composer_field')), 'Second draft');
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Second draft'), findsOneWidget);
     });
   });
 
   group('ReflectionThreadSheet', () {
-    testWidgets('scrolls many replies without overflow on phone viewport', (
-      tester,
-    ) async {
+    testWidgets('scrolls many replies without overflow on phone viewport', (tester) async {
       final scope = ProviderContainer(
         overrides: [
           featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
@@ -238,16 +191,9 @@ void main() {
       addTearDown(scope.dispose);
       final notifier = scope.read(demoSessionProvider.notifier);
       notifier.postReflection('Busy thread');
-      final reflectionId = scope
-          .read(demoSessionProvider)
-          .reflections
-          .single
-          .id;
+      final reflectionId = scope.read(demoSessionProvider).reflections.single.id;
       for (var i = 0; i < 30; i++) {
-        await notifier.postCommentAsync(
-          reflectionId: reflectionId,
-          body: 'Reply $i',
-        );
+        await notifier.postCommentAsync(reflectionId: reflectionId, body: 'Reply $i');
       }
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -262,8 +208,7 @@ void main() {
                   onPressed: () => showModalBottomSheet<void>(
                     context: context,
                     isScrollControlled: true,
-                    builder: (context) =>
-                        ReflectionThreadSheet(reflectionId: reflectionId),
+                    builder: (context) => ReflectionThreadSheet(reflectionId: reflectionId),
                   ),
                   child: const Text('Open'),
                 ),
@@ -289,9 +234,7 @@ void main() {
     });
   });
 
-  testWidgets('Thread entry is hidden when comments are disabled', (
-    tester,
-  ) async {
+  testWidgets('Thread entry is hidden when comments are disabled', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

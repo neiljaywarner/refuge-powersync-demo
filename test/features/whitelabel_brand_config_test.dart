@@ -19,9 +19,7 @@ void main() {
       await iDontSeeTextContaining(tester, 'sensory');
       await iSeeText(tester, 'Weekly Study Gathering');
     });
-    testWidgets('''Direct messages flag removes the Messages tab''', (
-      tester,
-    ) async {
+    testWidgets('''Direct messages flag removes the Messages tab''', (tester) async {
       await theBemaTenantPackDemoIsRunning(tester);
       await iDontSeeText(tester, 'Messages');
     });

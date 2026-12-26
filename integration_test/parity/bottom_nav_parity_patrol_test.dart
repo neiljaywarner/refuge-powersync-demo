@@ -7,9 +7,7 @@ import 'package:refuge_testing/refuge_testing.dart';
 /// (widget keys) and user-visible labels. Launches [app.main] with no provider
 /// overrides.
 void main() {
-  patrolTest('visits Home, Notifications, Messages, and Search tabs', (
-    $,
-  ) async {
+  patrolTest('visits Home, Notifications, Messages, and Search tabs', ($) async {
     app.main();
     await $.pumpAndSettle();
 

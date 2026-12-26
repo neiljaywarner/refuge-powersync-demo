@@ -8,9 +8,7 @@ import 'member_profile.dart';
 class MemberDirectoryController extends ChangeNotifier {
   /// Creates a controller seeded with [members], or [demoMemberProfiles].
   MemberDirectoryController({List<MemberProfile>? members})
-    : _byId = {
-        for (final member in members ?? demoMemberProfiles) member.id: member,
-      };
+    : _byId = {for (final member in members ?? demoMemberProfiles) member.id: member};
 
   final Map<String, MemberProfile> _byId;
   var _query = '';
@@ -24,16 +22,14 @@ class MemberDirectoryController extends ChangeNotifier {
 
   /// All stored members, listed or not, sorted by display name.
   List<MemberProfile> get members {
-    final rows = _byId.values.toList()
-      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+    final rows = _byId.values.toList()..sort((a, b) => a.displayName.compareTo(b.displayName));
     return List<MemberProfile>.unmodifiable(rows);
   }
 
   /// Listed members matching [query] on display name or bio.
   List<MemberProfile> get visibleMembers => [
     for (final member in members)
-      if (member.listedInDirectory && memberMatchesQuery(member, _query))
-        member,
+      if (member.listedInDirectory && memberMatchesQuery(member, _query)) member,
   ];
 
   /// Looks up one member by id.

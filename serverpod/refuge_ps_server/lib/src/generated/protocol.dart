@@ -25,16 +25,15 @@ class Protocol extends _is.DatabaseSerializationManager
   static final Protocol _instance = Protocol._();
 
   @override
-  _is.ProtocolDeserialization get deserializationMetadata =>
-      _is.ProtocolDeserialization.cached(
-        this,
-        types: const [
-          _is.getType<_izw8z7ou.Greeting>,
-          _is.getType<_izw8z7ou.Greeting?>,
-        ],
-        modules: const [_isp.Protocol.new],
-        classNames: const ['Greeting'],
-      );
+  _is.ProtocolDeserialization get deserializationMetadata => _is.ProtocolDeserialization.cached(
+    this,
+    types: const [
+      _is.getType<_izw8z7ou.Greeting>,
+      _is.getType<_izw8z7ou.Greeting?>,
+    ],
+    modules: const [_isp.Protocol.new],
+    classNames: const ['Greeting'],
+  );
 
   static List<_isp.TableDefinition> get targetTableDefinitions => [
     ..._ownTableDefinitions,
@@ -143,8 +142,7 @@ class Protocol extends _is.DatabaseSerializationManager
   }
 
   @override
-  List<_isp.TableDefinition> getTargetTableDefinitions() =>
-      targetTableDefinitions;
+  List<_isp.TableDefinition> getTargetTableDefinitions() => targetTableDefinitions;
 
   @override
   List<_isp.TableDefinition> getOwnTableDefinitions() => _ownTableDefinitions;

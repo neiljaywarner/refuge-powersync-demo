@@ -254,12 +254,10 @@ class DemoSession {
   final Set<String> pendingCommentIds;
 
   /// Active person.
-  DemoPerson get persona =>
-      demoPeople.firstWhere((person) => person.id == personaId);
+  DemoPerson get persona => demoPeople.firstWhere((person) => person.id == personaId);
 
   /// Effective connectivity pill state combining manual offline toggle and live sync.
-  SyncHealthState get effectiveSyncState =>
-      offline ? .offline : (liveSyncState ?? .live);
+  SyncHealthState get effectiveSyncState => offline ? .offline : (liveSyncState ?? .live);
 
   /// Effective queued operation count shown on the sync chip.
   int get effectivePendingCount =>
@@ -267,16 +265,13 @@ class DemoSession {
 
   /// Reflections after sort and tone filter.
   List<ReflectionNote> get visibleReflections {
-    final filtered = reflections
-        .where((note) => toneMatches(note.body, toneFilter))
-        .toList();
+    final filtered = reflections.where((note) => toneMatches(note.body, toneFilter)).toList();
     return sortReflections(
       filtered,
       feedSort,
       careCounts: careCounts,
       savedIds: savedIds,
-      createdAt: (n) =>
-          n.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      createdAt: (n) => n.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       id: (n) => n.id,
     );
   }
@@ -311,9 +306,7 @@ class DemoSession {
       comments: comments ?? this.comments,
       messages: messages ?? this.messages,
       crud: crud ?? this.crud,
-      liveSyncState: clearLiveSyncState
-          ? null
-          : (liveSyncState ?? this.liveSyncState),
+      liveSyncState: clearLiveSyncState ? null : (liveSyncState ?? this.liveSyncState),
       livePendingCount: livePendingCount ?? this.livePendingCount,
       deadLetters: deadLetters ?? this.deadLetters,
       feedSort: feedSort ?? this.feedSort,
@@ -361,10 +354,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     final startsOffline = ref.watch(demoStartsOfflineProvider);
     if (store != null) _bindStore(store, connect: !startsOffline);
     if (store == null && ref.watch(applyTenantSeedProvider)) {
-      return ref
-          .watch(bundledTenantPackProvider)
-          .seededSession()
-          .copyWith(offline: startsOffline);
+      return ref.watch(bundledTenantPackProvider).seededSession().copyWith(offline: startsOffline);
     }
     return DemoSession.initial.copyWith(
       offline: startsOffline,
@@ -397,9 +387,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
         final merged = [
           ...items,
           for (final opt in state.reflections)
-            if (_inFlightIds.contains(opt.id) &&
-                items.every((item) => item.id != opt.id))
-              opt,
+            if (_inFlightIds.contains(opt.id) && items.every((item) => item.id != opt.id)) opt,
         ];
         state = state.copyWith(reflections: merged);
       }, onError: (Object error, StackTrace _) => recordError(error)),
@@ -408,9 +396,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
         final merged = [
           ...items,
           for (final opt in state.comments)
-            if (_inFlightIds.contains(opt.id) &&
-                items.every((item) => item.id != opt.id))
-              opt,
+            if (_inFlightIds.contains(opt.id) && items.every((item) => item.id != opt.id)) opt,
         ];
         state = state.copyWith(comments: merged);
       }, onError: (Object error, StackTrace _) => recordError(error)),
@@ -419,9 +405,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
         final merged = [
           ...items,
           for (final opt in state.messages)
-            if (_inFlightIds.contains(opt.id) &&
-                items.every((item) => item.id != opt.id))
-              opt,
+            if (_inFlightIds.contains(opt.id) && items.every((item) => item.id != opt.id)) opt,
         ];
         state = state.copyWith(messages: merged);
       }, onError: (Object error, StackTrace _) => recordError(error)),
@@ -490,10 +474,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     }
   }
 
-  Future<void> _toggleConnection(
-    SanctuarySyncStore store, {
-    required bool offline,
-  }) async {
+  Future<void> _toggleConnection(SanctuarySyncStore store, {required bool offline}) async {
     try {
       await (offline ? store.disconnect() : store.connect());
     } on Object catch (error) {
@@ -517,8 +498,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
 
   void setFeedSort(FeedSort sort) => state = state.copyWith(feedSort: sort);
 
-  void setToneFilter(ToneFilter filter) =>
-      state = state.copyWith(toneFilter: filter);
+  void setToneFilter(ToneFilter filter) => state = state.copyWith(toneFilter: filter);
 
   void toggleCare(String reflectionId) {
     final toggled = toggleCareReaction(
@@ -527,10 +507,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       userId: state.personaId,
       reflectionId: reflectionId,
     );
-    state = state.copyWith(
-      careCounts: toggled.counts,
-      careByUser: toggled.mineByUser,
-    );
+    state = state.copyWith(careCounts: toggled.counts, careByUser: toggled.mineByUser);
   }
 
   void toggleSaved(String reflectionId) {
@@ -623,12 +600,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     const table = 'sanctuary_reflections';
     final config = ref.read(featureConfigProvider);
     if (!config.syncTables.contains(table)) return;
-    final delete = planGatewayWrite(
-      op: 'DELETE',
-      table: table,
-      id: id,
-      config: config,
-    );
+    final delete = planGatewayWrite(op: 'DELETE', table: table, id: id, config: config);
     final childCommentIds = {
       for (final comment in state.comments)
         if (comment.reflectionId == id) comment.id,
@@ -646,8 +618,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       crud: [
         for (final entry in state.crud)
           if (entry.id != id &&
-              !(entry.table == commentsTable &&
-                  childCommentIds.contains(entry.id)))
+              !(entry.table == commentsTable && childCommentIds.contains(entry.id)))
             entry,
         CrudEntry(op: delete.method, table: table, id: id),
       ],
@@ -657,25 +628,14 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
   /// Adds one nested reply under the latest reflection.
   void addReply() {
     if (state.reflections.isEmpty) return;
-    _commitComment(
-      reflectionId: state.reflections.last.id,
-      body: 'A nested reply',
-      pending: false,
-    );
+    _commitComment(reflectionId: state.reflections.last.id, body: 'A nested reply', pending: false);
   }
 
   /// Async reply with pending state until the delay completes.
-  Future<void> postCommentAsync({
-    required String reflectionId,
-    required String body,
-  }) async {
+  Future<void> postCommentAsync({required String reflectionId, required String body}) async {
     if (state.threadSendInFlight) return;
     state = state.copyWith(threadSendInFlight: true);
-    final id = _commitComment(
-      reflectionId: reflectionId,
-      body: body,
-      pending: true,
-    );
+    final id = _commitComment(reflectionId: reflectionId, body: body, pending: true);
     if (id == null) {
       state = state.copyWith(threadSendInFlight: false);
       return;
@@ -704,9 +664,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     if (!config.showsComments || !config.syncTables.contains(table)) {
       return null;
     }
-    final reflection = state.reflections
-        .where((r) => r.id == reflectionId)
-        .firstOrNull;
+    final reflection = state.reflections.where((r) => r.id == reflectionId).firstOrNull;
     if (reflection == null) return null;
     String? parent;
     for (final comment in state.comments.reversed) {
@@ -790,12 +748,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
       body: body,
       at: _nowUtc(),
     );
-    final note = DirectNote(
-      id: id,
-      senderId: author.id,
-      recipientId: recipient.id,
-      body: body,
-    );
+    final note = DirectNote(id: id, senderId: author.id, recipientId: recipient.id, body: body);
     _put(
       config: config,
       table: table,
@@ -811,19 +764,11 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
           if (existing.id != id) existing,
         note,
       ],
-      persist: (store) => store.upsertMessage(
-        note,
-        senderName: author.label,
-        createdAt: _nowUtc(),
-      ),
+      persist: (store) => store.upsertMessage(note, senderName: author.label, createdAt: _nowUtc()),
     );
   }
 
-  void recordCrud({
-    required String op,
-    required String table,
-    required String id,
-  }) {
+  void recordCrud({required String op, required String table, required String id}) {
     state = state.copyWith(
       crud: [
         for (final entry in state.crud)
@@ -843,13 +788,7 @@ class DemoSessionNotifier extends Notifier<DemoSession> {
     List<DirectNote>? messages,
     Future<void> Function(SanctuarySyncStore store)? persist,
   }) {
-    final write = planGatewayWrite(
-      op: 'PUT',
-      table: table,
-      id: id,
-      opData: data,
-      config: config,
-    );
+    final write = planGatewayWrite(op: 'PUT', table: table, id: id, opData: data, config: config);
     state = state.copyWith(
       reflections: reflections,
       comments: comments,

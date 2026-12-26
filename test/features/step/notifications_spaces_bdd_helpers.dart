@@ -23,9 +23,7 @@ Future<void> theEmptyNotificationsDemoIsRunning(WidgetTester tester) async {
       overrides: [
         featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
         demoSignedInProvider.overrideWithValue(true),
-        notificationsProvider.overrideWith(
-          (ref) => NotificationsNotifier(const []),
-        ),
+        notificationsProvider.overrideWith((ref) => NotificationsNotifier(const [])),
       ],
       child: const RefugePowerSyncDemoApp(),
     ),
@@ -91,19 +89,10 @@ Future<void> theLongReflectionAppearsOnce(WidgetTester tester) async {
 Future<void> theComposerHasNoAttachMediaControl(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   try {
-    expect(
-      find.bySemanticsIdentifier('composer_add_meme_button'),
-      findsNothing,
-    );
+    expect(find.bySemanticsIdentifier('composer_add_meme_button'), findsNothing);
     expect(find.text('Attach media'), findsNothing);
-    expect(
-      find.bySemanticsIdentifier('reflection_composer_input'),
-      findsOneWidget,
-    );
-    expect(
-      find.bySemanticsIdentifier('publish_reflection_button'),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsIdentifier('reflection_composer_input'), findsOneWidget);
+    expect(find.bySemanticsIdentifier('publish_reflection_button'), findsOneWidget);
   } finally {
     semantics.dispose();
   }

@@ -29,10 +29,7 @@ class MemberDirectoryView extends StatelessWidget {
             Expanded(
               child: rows.isEmpty
                   ? const Center(
-                      child: Text(
-                        'No members match',
-                        key: Key('member_directory_empty'),
-                      ),
+                      child: Text('No members match', key: Key('member_directory_empty')),
                     )
                   : ListView.builder(
                       key: const Key('member_directory_list'),
@@ -47,15 +44,9 @@ class MemberDirectoryView extends StatelessWidget {
                               displayName: member.displayName,
                               avatarUrl: member.avatarUrl,
                             ),
-                            title: Text(
-                              member.displayName,
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            subtitle: member.bio.isEmpty
-                                ? null
-                                : Text(member.bio),
-                            onTap: () =>
-                                showOtherMemberProfileDialog(context, member),
+                            title: Text(member.displayName, style: theme.textTheme.titleSmall),
+                            subtitle: member.bio.isEmpty ? null : Text(member.bio),
+                            onTap: () => showOtherMemberProfileDialog(context, member),
                           ),
                         );
                       },

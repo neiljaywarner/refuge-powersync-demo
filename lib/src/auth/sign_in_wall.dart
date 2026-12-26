@@ -132,9 +132,7 @@ class SignInWall extends HookConsumerWidget {
                     liveRegion: true,
                     child: Text(
                       errorMessage.value!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
                     ),
                   ),
                 ],

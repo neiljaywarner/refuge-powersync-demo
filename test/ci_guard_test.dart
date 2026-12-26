@@ -17,19 +17,10 @@ void main() {
   t.test('nested build is scanned', _nestedBuildIsScanned);
   t.test('root build stays skipped', _rootBuildStaysSkipped);
   t.test('invalid utf-8 is not a clean scan', _invalidUtf8IsNotClean);
-  t.test(
-    'a token marker before a NUL is still reported',
-    _nulFileWithTokenIsReported,
-  );
+  t.test('a token marker before a NUL is still reported', _nulFileWithTokenIsReported);
   t.test('EC private key header is detected', _ecPrivateKeyIsDetected);
-  t.test(
-    'GitHub App token prefixes are detected',
-    _githubAppPrefixesAreDetected,
-  );
-  t.test(
-    'a harmless word is not a GitHub token prefix',
-    _harmlessWordIsNotAToken,
-  );
+  t.test('GitHub App token prefixes are detected', _githubAppPrefixesAreDetected);
+  t.test('a harmless word is not a GitHub token prefix', _harmlessWordIsNotAToken);
   t.test('a tracked symlink is not followed', _trackedSymlinkIsNotFollowed);
   t.test('fixture env file is rejected', _fixtureEnvIsRejected);
   t.test('help preempts forgejo fallback', _helpPreemptsFallback);
@@ -44,35 +35,17 @@ void main() {
   );
   t.test('health body read is bounded by the deadline', _healthBodyIsBounded);
   t.test('a failed health status does not stop polling', _healthPollsUntilOk);
-  t.test(
-    'health header and body waits share one budget',
-    _healthWaitsShareOneBudget,
-  );
-  t.test(
-    'metadata body read is bounded by the deadline',
-    _metadataBodyIsBounded,
-  );
-  t.test(
-    'metadata header and body waits share one budget',
-    _metadataWaitsShareOneBudget,
-  );
-  t.test(
-    'authenticated metadata requests pub v2',
-    _authenticatedMetadataRequestsPubV2,
-  );
+  t.test('health header and body waits share one budget', _healthWaitsShareOneBudget);
+  t.test('metadata body read is bounded by the deadline', _metadataBodyIsBounded);
+  t.test('metadata header and body waits share one budget', _metadataWaitsShareOneBudget);
+  t.test('authenticated metadata requests pub v2', _authenticatedMetadataRequestsPubV2);
   t.test('an exhausted budget is rejected', () {
     final past = DateTime.now().subtract(const Duration(seconds: 1));
     t.expect(budgetLeft(past), t.isNull);
   });
   t.test('a hosted token is exported for later steps', _hostedTokenIsExported);
-  t.test(
-    'a failed checkout deletes its temp dir',
-    _failedCheckoutDeletesTempDir,
-  );
-  t.test(
-    'a finished checkout is kept until the caller deletes it',
-    _finishedCheckoutIsKept,
-  );
+  t.test('a failed checkout deletes its temp dir', _failedCheckoutDeletesTempDir);
+  t.test('a finished checkout is kept until the caller deletes it', _finishedCheckoutIsKept);
   t.test(
     'a command that ignores SIGTERM is killed',
     _timedOutCommandIsKilled,
@@ -82,29 +55,21 @@ void main() {
     const raw = 'name: refuge_core\nversion: 0.1.0\n';
     t.expect(pubspecField(raw, 'name'), 'refuge_core');
     t.expect(pubspecField(raw, 'version'), '0.1.0');
-    const nested =
-        'name: app\ndependencies:\n  name: nested\n  version: 9.9.9\n';
+    const nested = 'name: app\ndependencies:\n  name: nested\n  version: 9.9.9\n';
     t.expect(pubspecField(nested, 'name'), 'app');
     t.expect(pubspecField(nested, 'version'), t.isNull);
   });
-  t.test(
-    'pubspec sandbox copies workspace lib trees',
-    _pubspecSandboxCopiesWorkspaceLib,
-  );
+  t.test('pubspec sandbox copies workspace lib trees', _pubspecSandboxCopiesWorkspaceLib);
   t.test('decodeWorkspaceEntry strips quotes and comments', () {
     expect(
-      decodeWorkspaceEntry("'packages/refuge_testing' # main") ==
-          'packages/refuge_testing',
+      decodeWorkspaceEntry("'packages/refuge_testing' # main") == 'packages/refuge_testing',
       'single-quoted path with comment',
     );
     expect(
       decodeWorkspaceEntry('"packages/demo_pkg"') == 'packages/demo_pkg',
       'double-quoted path',
     );
-    expect(
-      decodeWorkspaceEntry('packages/plain') == 'packages/plain',
-      'plain path',
-    );
+    expect(decodeWorkspaceEntry('packages/plain') == 'packages/plain', 'plain path');
   });
   t.test('parseWorkspaceMemberEntries reads workspace header with comment', () {
     const manifest = '''
@@ -136,10 +101,7 @@ environment:
       'decoded paths mismatch: $paths',
     );
   });
-  t.test(
-    'resolveWorkspaceMembers expands packages glob',
-    _resolveWorkspaceMembersExpandsGlob,
-  );
+  t.test('resolveWorkspaceMembers expands packages glob', _resolveWorkspaceMembersExpandsGlob);
   t.test('the lockfile must use the temporary registry for both packages', () {
     const registry = 'http://127.0.0.1:9/api/packages/refuge/pub';
     const lock =
@@ -154,11 +116,7 @@ environment:
     source: hosted
 ''';
     t.expect(
-      lockfileUsesRegistry(
-        lock,
-        registry: registry,
-        packages: const ['refuge_core', 'refuge_ui'],
-      ),
+      lockfileUsesRegistry(lock, registry: registry, packages: const ['refuge_core', 'refuge_ui']),
       t.isFalse,
     );
     const slashed =
@@ -209,10 +167,7 @@ environment:
     t.expect(metadataProofOk(anonymous: 500, authenticated: 200), t.isTrue);
     t.expect(metadataProofOk(anonymous: 401, authenticated: 404), t.isFalse);
   });
-  t.test(
-    'populated example env literals are rejected',
-    _populatedExampleSecretsAreRejected,
-  );
+  t.test('populated example env literals are rejected', _populatedExampleSecretsAreRejected);
   t.test('a raw address is flagged and loopback is not', _rawAddressIsFlagged);
   t.test(
     'stdout is drained on a deadline after exit',
@@ -220,14 +175,8 @@ environment:
     timeout: const t.Timeout(Duration(seconds: 8)),
   );
   t.test('forgejo image candidates start with the data registry', () {
-    t.expect(
-      forgejoImageCandidates.first,
-      'data.forgejo.org/forgejo/forgejo:15',
-    );
-    t.expect(
-      forgejoImageCandidates,
-      t.contains('codeberg.org/forgejo/forgejo:15'),
-    );
+    t.expect(forgejoImageCandidates.first, 'data.forgejo.org/forgejo/forgejo:15');
+    t.expect(forgejoImageCandidates, t.contains('codeberg.org/forgejo/forgejo:15'));
   });
 }
 
@@ -241,10 +190,7 @@ Future<void> _rawAddressIsFlagged() async {
     await loopback.writeAsString('bind 127.0.0.1 and 0.0.0.0\n');
     final findings = await scanWorkspace(root);
     expect(
-      findings.any(
-        (finding) =>
-            finding.rule == 'raw-ip' && finding.path.endsWith('hosts.txt'),
-      ),
+      findings.any((finding) => finding.rule == 'raw-ip' && finding.path.endsWith('hosts.txt')),
       'a public-looking address must be raw-ip, got $findings',
     );
     expect(
@@ -271,18 +217,11 @@ Future<void> _populatedExampleSecretsAreRejected() async {
       "$key='#private-value'\n",
     );
     final findings = await scanWorkspace(root);
-    final hits = findings
-        .where((finding) => finding.rule == 'populated-forgejo-token')
-        .toList();
+    final hits = findings.where((finding) => finding.rule == 'populated-forgejo-token').toList();
     expect(hits.length == 2, 'expected two populated tokens, got $findings');
-    expect(
-      hits.first.line == 7,
-      'first populated value is line 7, got $findings',
-    );
+    expect(hits.first.line == 7, 'first populated value is line 7, got $findings');
     expect(hits.last.line == 12, 'quoted # literal is line 12, got $findings');
-    final keys = findings.where(
-      (finding) => finding.rule == 'populated-signing-key',
-    );
+    final keys = findings.where((finding) => finding.rule == 'populated-signing-key');
     expect(keys.length == 1, 'expected one signing key, got $findings');
     expect(keys.single.line == 11, 'signing key is line 11, got $findings');
   } finally {
@@ -336,14 +275,8 @@ Future<void> _stdoutDrainIsBounded() async {
       killGrace: const Duration(milliseconds: 400),
     );
     final elapsed = DateTime.now().difference(started);
-    expect(
-      result.exitCode == 0,
-      'parent should exit 0, got ${result.exitCode}',
-    );
-    expect(
-      elapsed < const Duration(seconds: 3),
-      'stdout drain was not bounded: $elapsed',
-    );
+    expect(result.exitCode == 0, 'parent should exit 0, got ${result.exitCode}');
+    expect(elapsed < const Duration(seconds: 3), 'stdout drain was not bounded: $elapsed');
   } finally {
     if (pidFile.existsSync()) {
       final child = pidFile.readAsStringSync().trim();
@@ -406,9 +339,7 @@ Future<void> _nulFileWithTokenIsReported() async {
     final findings = await scanWorkspace(root);
     expect(
       findings.any(
-        (finding) =>
-            finding.rule == 'token-prefix' &&
-            finding.path.endsWith('secret.bin'),
+        (finding) => finding.rule == 'token-prefix' && finding.path.endsWith('secret.bin'),
       ),
       'a token before NUL must not scan clean, got $findings',
     );
@@ -457,10 +388,7 @@ Future<void> _finishedCheckoutIsKept() async {
     },
   );
   try {
-    expect(
-      dest.existsSync(),
-      'a successful checkout must stay until publication finishes',
-    );
+    expect(dest.existsSync(), 'a successful checkout must stay until publication finishes');
   } finally {
     if (dest.parent.existsSync()) {
       await dest.parent.delete(recursive: true);
@@ -535,9 +463,7 @@ Future<void> _harmlessWordIsNotAToken() async {
   final root = await _fixture();
   try {
     await File('${root.path}/words.txt').writeAsString('highs_and_lows\n');
-    await File(
-      '${root.path}/cred.txt',
-    ).writeAsString('${'gh'}s_exampletoken\n');
+    await File('${root.path}/cred.txt').writeAsString('${'gh'}s_exampletoken\n');
     final findings = await scanWorkspace(root);
     expect(
       findings.every((finding) => !finding.path.endsWith('words.txt')),
@@ -545,8 +471,7 @@ Future<void> _harmlessWordIsNotAToken() async {
     );
     expect(
       findings.any(
-        (finding) =>
-            finding.rule == 'token-prefix' && finding.path.endsWith('cred.txt'),
+        (finding) => finding.rule == 'token-prefix' && finding.path.endsWith('cred.txt'),
       ),
       'a standalone prefix must still be a token, got $findings',
     );
@@ -558,9 +483,7 @@ Future<void> _harmlessWordIsNotAToken() async {
 Future<void> _trackedSymlinkIsNotFollowed() async {
   final root = await _fixture();
   try {
-    final init = await Process.run('git', [
-      'init',
-    ], workingDirectory: root.path);
+    final init = await Process.run('git', ['init'], workingDirectory: root.path);
     expect(init.exitCode == 0, 'git init failed: ${init.stderr}');
     final outside = File('${root.path}/outside.txt');
     await outside.writeAsString('${'gh'}p_secret\n');
@@ -581,9 +504,7 @@ Future<void> _trackedSymlinkIsNotFollowed() async {
     );
     expect(
       findings.any(
-        (finding) =>
-            finding.rule == 'home-path' &&
-            finding.path.endsWith('home-link.txt'),
+        (finding) => finding.rule == 'home-path' && finding.path.endsWith('home-link.txt'),
       ),
       'symlink text must be scanned, got $findings',
     );
@@ -633,15 +554,9 @@ Future<void> _helpPreemptsFallback() async {
       '--help',
     ]).timeout(const Duration(seconds: 15));
     final out = '${result.stdout}';
-    expect(
-      result.exitCode == 0,
-      'help exit ${result.exitCode}: $out ${result.stderr}',
-    );
+    expect(result.exitCode == 0, 'help exit ${result.exitCode}: $out ${result.stderr}');
     expect(out.contains('Usage'), 'help must print Usage, got $out');
-    expect(
-      !out.contains('SKIPPED'),
-      'help must not start the fallback, got $out',
-    );
+    expect(!out.contains('SKIPPED'), 'help must not start the fallback, got $out');
   } finally {
     if (temp.existsSync()) await temp.delete(recursive: true);
   }
@@ -650,17 +565,12 @@ Future<void> _helpPreemptsFallback() async {
 Future<void> _trackedScanIgnoresLocalEnv() async {
   final root = await _fixture();
   try {
-    final init = await Process.run('git', [
-      'init',
-    ], workingDirectory: root.path);
+    final init = await Process.run('git', ['init'], workingDirectory: root.path);
     expect(init.exitCode == 0, 'git init failed: ${init.stderr}');
     await File('${root.path}/.gitignore').writeAsString('.env\n');
     await File('${root.path}/.env').writeAsString('LOCAL=1\n');
     await File('${root.path}/notes.txt').writeAsString('${'gh'}p_example\n');
-    final added = await Process.run('git', [
-      'add',
-      '-A',
-    ], workingDirectory: root.path);
+    final added = await Process.run('git', ['add', '-A'], workingDirectory: root.path);
     expect(added.exitCode == 0, 'git add failed: ${added.stderr}');
     final findings = await scanTracked(root);
     expect(
@@ -680,8 +590,7 @@ Future<void> _ephemeralPubspecRestoresOnFailure() async {
   final root = await _fixture();
   try {
     final pubspec = File('${root.path}/pubspec.yaml');
-    const original =
-        '  hosted: https://pub.refugesite.com/api/packages/refuge/pub\n';
+    const original = '  hosted: https://pub.refugesite.com/api/packages/refuge/pub\n';
     await pubspec.writeAsString(original);
     Object? error;
     try {
@@ -712,8 +621,7 @@ Future<void> _ephemeralPubspecKeepsRewriteWhenAsked() async {
   final root = await _fixture();
   try {
     final pubspec = File('${root.path}/pubspec.yaml');
-    const original =
-        '  hosted: https://pub.refugesite.com/api/packages/refuge/pub\n';
+    const original = '  hosted: https://pub.refugesite.com/api/packages/refuge/pub\n';
     await pubspec.writeAsString(original);
     await withEphemeralResolution(
       pubspec: pubspec,
@@ -783,10 +691,7 @@ Future<void> _hostedTokenIsExported() async {
   try {
     final envFile = File('${root.path}/github.env');
     await envFile.writeAsString('EXISTING=1\n');
-    await exportTokenForLaterSteps(
-      'hosted-example-token',
-      githubEnvPath: envFile.path,
-    );
+    await exportTokenForLaterSteps('hosted-example-token', githubEnvPath: envFile.path);
     final written = await envFile.readAsString();
     expect(written.startsWith('EXISTING=1\n'), 'must append, got $written');
     expect(
@@ -812,10 +717,7 @@ Future<void> _healthPollsUntilOk() async {
       budget: const Duration(seconds: 8),
     );
     expect(ok, 'a later 200 must count as healthy');
-    expect(
-      calls >= 3,
-      'non-200 statuses including 204 must not end the poll, calls=$calls',
-    );
+    expect(calls >= 3, 'non-200 statuses including 204 must not end the poll, calls=$calls');
   } finally {
     await server.close(force: true);
   }
@@ -859,10 +761,7 @@ Future<void> _metadataBodyIsBounded() async {
   final elapsed = DateTime.now().difference(started);
   await server.close(force: true);
   expect(error is TimeoutException, 'expected TimeoutException, got $error');
-  expect(
-    elapsed < const Duration(seconds: 3),
-    'metadata exchange ran for $elapsed',
-  );
+  expect(elapsed < const Duration(seconds: 3), 'metadata exchange ran for $elapsed');
 }
 
 Future<void> _resolveWorkspaceMembersExpandsGlob() async {

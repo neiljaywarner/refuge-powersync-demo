@@ -66,9 +66,7 @@ Color belongNavInk(ThemeData theme, {required bool selected}) {
   final background = theme.scaffoldBackgroundColor;
   final onSurface = theme.colorScheme.onSurface;
   final preferred = selected ? theme.colorScheme.primary : onSurface;
-  final ink = belongNavContrastRatio(preferred, background) >= 4.5
-      ? preferred
-      : onSurface;
+  final ink = belongNavContrastRatio(preferred, background) >= 4.5 ? preferred : onSurface;
   if (!selected) return ink;
   final stronger = Color.lerp(ink, onSurface, 0.22)!;
   return belongNavContrastRatio(stronger, background) >= 4.5 ? stronger : ink;
@@ -76,10 +74,8 @@ Color belongNavInk(ThemeData theme, {required bool selected}) {
 
 IconData _iconFor(BelongTab tab, {required bool selected}) => switch (tab) {
   BelongTab.home => selected ? Icons.home : Icons.home_outlined,
-  BelongTab.notifications =>
-    selected ? Icons.notifications : Icons.notifications_outlined,
-  BelongTab.messages =>
-    selected ? Icons.chat_bubble : Icons.chat_bubble_outline,
+  BelongTab.notifications => selected ? Icons.notifications : Icons.notifications_outlined,
+  BelongTab.messages => selected ? Icons.chat_bubble : Icons.chat_bubble_outline,
   BelongTab.search => selected ? Icons.search : Icons.search_outlined,
 };
 
@@ -169,11 +165,7 @@ class _NavTab extends StatelessWidget {
       size: 24,
     );
     final glyph = unread > 0
-        ? Badge.count(
-            key: const Key('bottom_nav_notifications_badge'),
-            count: unread,
-            child: icon,
-          )
+        ? Badge.count(key: const Key('bottom_nav_notifications_badge'), count: unread, child: icon)
         : icon;
     final label = Text(
       tab.label,

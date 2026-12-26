@@ -7,11 +7,7 @@ import '../ui/refuge_theme.dart';
 /// Tenant-neutral About dialog with injected name, build stamp, and install note.
 class AboutTenantDialog extends StatelessWidget {
   /// Creates the dialog.
-  const AboutTenantDialog({
-    required this.tenantName,
-    required this.buildStamp,
-    super.key,
-  });
+  const AboutTenantDialog({required this.tenantName, required this.buildStamp, super.key});
 
   /// Display name injected by the active tenant pack.
   final String tenantName;
@@ -69,6 +65,5 @@ Future<void> showAboutTenantDialog(
   required String buildStamp,
 }) => showDialog<void>(
   context: context,
-  builder: (context) =>
-      AboutTenantDialog(tenantName: tenantName, buildStamp: buildStamp),
+  builder: (context) => AboutTenantDialog(tenantName: tenantName, buildStamp: buildStamp),
 );
