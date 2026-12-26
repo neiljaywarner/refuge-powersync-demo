@@ -44,10 +44,7 @@ final class SmokeHttpResponse {
 /// Precedence: `--base-url`, then `PREPROD_BASE_URL`, then
 /// `GATEWAY_BASE_URL` / `POWERSYNC_URL`, then [smokeDefaultBaseUrl].
 /// A `--base-url` or `PREPROD_BASE_URL` value sets both origins.
-SmokeTargets resolveSmokeTargets({
-  List<String> args = const [],
-  Map<String, String>? environment,
-}) {
+SmokeTargets resolveSmokeTargets({List<String> args = const [], Map<String, String>? environment}) {
   final env = environment ?? Platform.environment;
   final argOverride = _argBaseUrl(args);
   if (argOverride != null) {
@@ -60,12 +57,8 @@ SmokeTargets resolveSmokeTargets({
     return SmokeTargets(gatewayBase: base, powerSyncBase: base);
   }
   return SmokeTargets(
-    gatewayBase: normalizeBaseUrl(
-      _nonEmpty(env['GATEWAY_BASE_URL']) ?? smokeDefaultBaseUrl,
-    ),
-    powerSyncBase: normalizeBaseUrl(
-      _nonEmpty(env['POWERSYNC_URL']) ?? smokeDefaultBaseUrl,
-    ),
+    gatewayBase: normalizeBaseUrl(_nonEmpty(env['GATEWAY_BASE_URL']) ?? smokeDefaultBaseUrl),
+    powerSyncBase: normalizeBaseUrl(_nonEmpty(env['POWERSYNC_URL']) ?? smokeDefaultBaseUrl),
   );
 }
 
@@ -132,13 +125,9 @@ Future<void> runSmokeChecks(
   Duration deadline = const Duration(seconds: 15),
 }) async {
   final owned = client == null;
-  final http =
-      client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 10));
+  final http = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 10));
   try {
-    final health = await _get(
-      http,
-      '${targets.gatewayBase}/healthz',
-    ).timeout(deadline);
+    final health = await _get(http, '${targets.gatewayBase}/healthz').timeout(deadline);
     expectHealthzOk(health);
 
     final token = await _postJson(
@@ -148,11 +137,7 @@ Future<void> runSmokeChecks(
     ).timeout(deadline);
     expectEmptyTokenRejected(token);
 
-    final batch = await _postJson(
-      http,
-      '${targets.gatewayBase}/batch',
-      '{}',
-    ).timeout(deadline);
+    final batch = await _postJson(http, '${targets.gatewayBase}/batch', '{}').timeout(deadline);
     expectBatchUnauthorized(batch);
 
     final stream = await _postJson(
@@ -220,9 +205,7 @@ void _rejectHtml(String label, SmokeHttpResponse response) {
   if (type.contains('text/html') ||
       trimmed.startsWith('<!doctype') ||
       trimmed.startsWith('<html')) {
-    throw StateError(
-      '$label returned the SPA HTML shell, not a JSON API response',
-    );
+    throw StateError('$label returned the SPA HTML shell, not a JSON API response');
   }
 }
 
@@ -240,11 +223,7 @@ Future<SmokeHttpResponse> _get(HttpClient client, String url) async {
   return _readResponse(res);
 }
 
-Future<SmokeHttpResponse> _postJson(
-  HttpClient client,
-  String url,
-  String payload,
-) async {
+Future<SmokeHttpResponse> _postJson(HttpClient client, String url, String payload) async {
   final req = await client.postUrl(Uri.parse(url));
   req.headers.contentType = ContentType.json;
   req.write(payload);
@@ -258,8 +237,7 @@ Future<SmokeHttpResponse> _readResponse(HttpClientResponse res) async {
     status: res.statusCode,
     body: body,
     contentType:
-        res.headers.contentType?.mimeType ??
-        res.headers.value(HttpHeaders.contentTypeHeader),
+        res.headers.contentType?.mimeType ?? res.headers.value(HttpHeaders.contentTypeHeader),
     wwwAuthenticate: res.headers.value(HttpHeaders.wwwAuthenticateHeader),
   );
 }

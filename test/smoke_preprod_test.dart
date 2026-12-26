@@ -62,11 +62,7 @@ void main() {
         ),
       ),
       throwsA(
-        isA<StateError>().having(
-          (error) => error.message,
-          'message',
-          contains('SPA HTML shell'),
-        ),
+        isA<StateError>().having((error) => error.message, 'message', contains('SPA HTML shell')),
       ),
     );
   });
@@ -84,11 +80,7 @@ void main() {
   test('unauthenticated POST /batch requires JSON 401 and Bearer', () {
     expect(
       () => expectBatchUnauthorized(
-        const SmokeHttpResponse(
-          status: 405,
-          body: 'method not allowed',
-          contentType: 'text/plain',
-        ),
+        const SmokeHttpResponse(status: 405, body: 'method not allowed', contentType: 'text/plain'),
       ),
       throwsStateError,
     );
@@ -101,11 +93,7 @@ void main() {
         ),
       ),
       throwsA(
-        isA<StateError>().having(
-          (error) => error.message,
-          'message',
-          contains('WWW-Authenticate'),
-        ),
+        isA<StateError>().having((error) => error.message, 'message', contains('WWW-Authenticate')),
       ),
     );
     expectBatchUnauthorized(
@@ -150,9 +138,7 @@ void main() {
     });
 
     final origin = 'http://127.0.0.1:${server.port}';
-    await runSmokeChecks(
-      SmokeTargets(gatewayBase: origin, powerSyncBase: origin),
-    );
+    await runSmokeChecks(SmokeTargets(gatewayBase: origin, powerSyncBase: origin));
   });
 
   test('runSmokeChecks fails when /healthz is the SPA shell', () async {
@@ -170,11 +156,7 @@ void main() {
     await expectLater(
       runSmokeChecks(SmokeTargets(gatewayBase: origin, powerSyncBase: origin)),
       throwsA(
-        isA<StateError>().having(
-          (error) => error.message,
-          'message',
-          contains('SPA HTML shell'),
-        ),
+        isA<StateError>().having((error) => error.message, 'message', contains('SPA HTML shell')),
       ),
     );
   });
