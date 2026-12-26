@@ -101,11 +101,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      app(
-        const CourseVideoPlayback(
-          videoUrl: 'https://cdn.example/lesson.mp4',
-        ),
-      ),
+      app(const CourseVideoPlayback(videoUrl: 'https://cdn.example/lesson.mp4')),
     );
 
     expect(
