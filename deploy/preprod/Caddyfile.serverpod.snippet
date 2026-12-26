@@ -21,7 +21,10 @@
 	handle /probes* {
 		reverse_proxy refuge_ps_serverpod_powersync:8080
 	}
-	handle /powersync* {
+	handle /powersync {
+		reverse_proxy refuge_ps_serverpod_powersync:8080
+	}
+	handle /powersync/* {
 		reverse_proxy refuge_ps_serverpod_powersync:8080
 	}
 	handle /healthz {

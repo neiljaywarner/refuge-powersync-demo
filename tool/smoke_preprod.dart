@@ -49,10 +49,14 @@ SmokeTargets resolveSmokeTargets({
   Map<String, String>? environment,
 }) {
   final env = environment ?? Platform.environment;
-  final override =
-      _nonEmpty(_argBaseUrl(args)) ?? _nonEmpty(env['PREPROD_BASE_URL']);
-  if (override != null) {
-    final base = normalizeBaseUrl(override);
+  final argOverride = _argBaseUrl(args);
+  if (argOverride != null) {
+    final base = normalizeBaseUrl(argOverride);
+    return SmokeTargets(gatewayBase: base, powerSyncBase: base);
+  }
+  final envOverride = _nonEmpty(env['PREPROD_BASE_URL']);
+  if (envOverride != null) {
+    final base = normalizeBaseUrl(envOverride);
     return SmokeTargets(gatewayBase: base, powerSyncBase: base);
   }
   return SmokeTargets(
