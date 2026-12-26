@@ -27,13 +27,9 @@ Widget _harness({
       demoClockProvider.overrideWithValue(_clock),
       sensoryModeProvider.overrideWith((ref) => mode),
       fontScaleProvider.overrideWith((ref) => fontScale),
-      tenantPaletteProvider.overrideWith(
-        (ref) => tenant ?? TenantThemePalette.demoDefault,
-      ),
+      tenantPaletteProvider.overrideWith((ref) => tenant ?? TenantThemePalette.demoDefault),
       reducedMotionOverrideProvider.overrideWith((ref) => reducedMotion),
-      sensoryPersistenceProvider.overrideWith(
-        (ref) => InMemorySensoryPersistence(),
-      ),
+      sensoryPersistenceProvider.overrideWith((ref) => InMemorySensoryPersistence()),
     ],
     child: const RefugePowerSyncDemoApp(),
   );
@@ -48,9 +44,7 @@ Future<void> _pumpSage(WidgetTester tester) async {
 }
 
 Future<void> _pumpAltTenant(WidgetTester tester) async {
-  await tester.pumpWidget(
-    _harness(mode: SensoryMode.sage, tenant: TenantThemePalette.altDemo),
-  );
+  await tester.pumpWidget(_harness(mode: SensoryMode.sage, tenant: TenantThemePalette.altDemo));
 }
 
 Future<void> _pumpReducedMotion(WidgetTester tester) async {
@@ -61,10 +55,7 @@ Future<void> _pumpLargestFont(WidgetTester tester) async {
   await tester.pumpWidget(_harness(fontScale: FontScale.largest));
   await tester.pumpAndSettle();
   final context = tester.element(find.byType(MaterialApp));
-  expect(
-    ProviderScope.containerOf(context).read(fontScaleProvider),
-    FontScale.largest,
-  );
+  expect(ProviderScope.containerOf(context).read(fontScaleProvider), FontScale.largest);
 }
 
 ThemeData _activeTheme(WidgetTester tester) =>
@@ -102,15 +93,10 @@ void main() {
     testWidgets('Tenant palette overrides mode colors', (tester) async {
       await _pumpAltTenant(tester);
       await tester.pumpAndSettle();
-      expect(
-        _activeTheme(tester).colorScheme.primary,
-        TenantThemePalette.altDemo.sagePrimary,
-      );
+      expect(_activeTheme(tester).colorScheme.primary, TenantThemePalette.altDemo.sagePrimary);
     });
 
-    testWidgets('Reduced motion shows a still calm media frame', (
-      tester,
-    ) async {
+    testWidgets('Reduced motion shows a still calm media frame', (tester) async {
       await _pumpReducedMotion(tester);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(CalmMediaPost));
@@ -120,18 +106,17 @@ void main() {
   });
 
   group('Large text accessibility layout', () {
-    testWidgets(
-      'Largest font scale uses the large-text home layout without overflow',
-      (tester) async {
-        await _pumpLargestFont(tester);
-        tester.view.physicalSize = const Size(390, 844);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        await tester.pumpAndSettle();
-        expect(find.byKey(LargeTextHomeLayout.layoutKey), findsOneWidget);
-        await tester.pump();
-        expect(tester.takeException(), isNull);
-      },
-    );
+    testWidgets('Largest font scale uses the large-text home layout without overflow', (
+      tester,
+    ) async {
+      await _pumpLargestFont(tester);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpAndSettle();
+      expect(find.byKey(LargeTextHomeLayout.layoutKey), findsOneWidget);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
   });
 }

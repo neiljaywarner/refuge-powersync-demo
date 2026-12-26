@@ -8,11 +8,10 @@ class HealthRoute extends Route {
   HealthRoute() : super(methods: const {.get});
 
   @override
-  Future<Result> handleCall(Session session, Request request) async =>
-      Response.ok(
-        body: Body.fromString(
-          jsonEncode({'status': 'ok'}),
-          mimeType: MimeType.json,
-        ),
-      );
+  Future<Result> handleCall(Session session, Request request) async => Response.ok(
+    body: Body.fromString(
+      jsonEncode({'status': 'ok'}),
+      mimeType: MimeType.json,
+    ),
+  );
 }

@@ -75,11 +75,7 @@ class ContentReport {
 /// A queued local write ready for Serverpod, with no network call.
 class ModerationQueueEntry {
   /// Creates a queue row.
-  const ModerationQueueEntry({
-    required this.op,
-    required this.table,
-    required this.id,
-  });
+  const ModerationQueueEntry({required this.op, required this.table, required this.id});
 
   /// `PUT` or `DELETE`.
   final String op;
@@ -121,8 +117,7 @@ class ModerationState {
   final bool actionInFlight;
 
   /// Standing for [memberId], defaulting to active.
-  AccountStanding standingFor(String memberId) =>
-      standing[memberId] ?? AccountStanding.active;
+  AccountStanding standingFor(String memberId) => standing[memberId] ?? AccountStanding.active;
 
   /// True when [viewerId] has blocked [authorId].
   bool hidesAuthor({required String viewerId, required String authorId}) =>
@@ -134,8 +129,7 @@ class ModerationState {
   /// directories. The directory still shows the viewer's own row.
   Set<String> get pausedMemberIds => {
     for (final entry in standing.entries)
-      if (entry.value == AccountStanding.paused ||
-          entry.value == AccountStanding.deletionRequested)
+      if (entry.value == AccountStanding.paused || entry.value == AccountStanding.deletionRequested)
         entry.key,
   };
 
@@ -260,11 +254,7 @@ class ModerationNotifier extends Notifier<ModerationState> {
       actionInFlight: false,
       queue: [
         ...state.queue,
-        ModerationQueueEntry(
-          op: 'PUT',
-          table: 'account_standings',
-          id: memberId,
-        ),
+        ModerationQueueEntry(op: 'PUT', table: 'account_standings', id: memberId),
       ],
     );
   }
@@ -275,7 +265,6 @@ class ModerationNotifier extends Notifier<ModerationState> {
 }
 
 /// App-wide moderation ledger.
-final moderationProvider =
-    NotifierProvider<ModerationNotifier, ModerationState>(
-      ModerationNotifier.new,
-    );
+final moderationProvider = NotifierProvider<ModerationNotifier, ModerationState>(
+  ModerationNotifier.new,
+);

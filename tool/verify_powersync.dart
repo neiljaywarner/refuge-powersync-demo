@@ -5,9 +5,7 @@ import 'dart:math';
 const _image = 'journeyapps/powersync-service:latest';
 
 Future<void> main() async {
-  final feature = await File(
-    'features/powersync_roundtrip.feature',
-  ).readAsString();
+  final feature = await File('features/powersync_roundtrip.feature').readAsString();
   const required = [
     'Maya writes a reflection',
     'the same id is written again',
@@ -30,10 +28,7 @@ Future<void> main() async {
     exitCode = 2;
     return;
   }
-  final pull = await _run('docker', [
-    'pull',
-    _image,
-  ], timeout: const Duration(minutes: 8));
+  final pull = await _run('docker', ['pull', _image], timeout: const Duration(minutes: 8));
   if (pull.code != 0) {
     stderr.writeln(
       'SKIPPED: $_image is not pullable (exit ${pull.code}). '
@@ -84,12 +79,7 @@ Future<void> main() async {
       exitCode = 1;
       return;
     }
-    await _psql(
-      project,
-      env,
-      'CREATE DATABASE refuge_ps OWNER postgres;',
-      database: 'postgres',
-    );
+    await _psql(project, env, 'CREATE DATABASE refuge_ps OWNER postgres;', database: 'postgres');
     await _psql(
       project,
       env,
@@ -136,9 +126,7 @@ Future<void> main() async {
     stdout.write(serverpodVerify.out);
     stderr.write(serverpodVerify.err);
     if (serverpodVerify.code != 0) {
-      stderr.writeln(
-        'serverpod-powersync-roundtrip failed with exit ${serverpodVerify.code}.',
-      );
+      stderr.writeln('serverpod-powersync-roundtrip failed with exit ${serverpodVerify.code}.');
       exitCode = 1;
       return;
     }
@@ -263,14 +251,8 @@ Future<_Done> _run(
   );
   final out = StringBuffer();
   final err = StringBuffer();
-  final outDone = process.stdout
-      .transform(utf8.decoder)
-      .listen(out.write)
-      .asFuture<void>();
-  final errDone = process.stderr
-      .transform(utf8.decoder)
-      .listen(err.write)
-      .asFuture<void>();
+  final outDone = process.stdout.transform(utf8.decoder).listen(out.write).asFuture<void>();
+  final errDone = process.stderr.transform(utf8.decoder).listen(err.write).asFuture<void>();
   var code = -1;
   try {
     code = await process.exitCode.timeout(timeout);

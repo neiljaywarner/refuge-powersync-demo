@@ -17,44 +17,29 @@ void main() {
       overrides: [
         featureConfigProvider.overrideWithValue(config),
         demoClockProvider.overrideWithValue(clock),
-        notificationsProvider.overrideWith(
-          (ref) => NotificationsNotifier(const []),
-        ),
+        notificationsProvider.overrideWith((ref) => NotificationsNotifier(const [])),
         unreadNotificationCountProvider.overrideWith((ref) => unread),
       ],
       child: const RefugePowerSyncDemoApp(),
     );
   }
 
-  testWidgets('notifications tab is empty and has no badge at zero', (
-    tester,
-  ) async {
+  testWidgets('notifications tab is empty and has no badge at zero', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
 
-    expect(
-      find.byKey(const Key('bottom_nav_notifications_badge')),
-      findsNothing,
-    );
+    expect(find.byKey(const Key('bottom_nav_notifications_badge')), findsNothing);
 
     await tester.tap(find.byKey(const Key('bottom_nav_tab_notifications')));
     await tester.pump();
 
     expect(find.text('No notifications yet'), findsOneWidget);
-    expect(
-      find.byKey(const Key('bottom_nav_notifications_badge')),
-      findsNothing,
-    );
+    expect(find.byKey(const Key('bottom_nav_notifications_badge')), findsNothing);
   });
 
-  testWidgets('a non-zero unread count shows a badge and a count line', (
-    tester,
-  ) async {
+  testWidgets('a non-zero unread count shows a badge and a count line', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly, unread: 2));
 
-    expect(
-      find.byKey(const Key('bottom_nav_notifications_badge')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('bottom_nav_notifications_badge')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('bottom_nav_tab_notifications')));
     await tester.pump();

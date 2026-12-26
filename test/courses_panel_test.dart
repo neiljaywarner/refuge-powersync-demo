@@ -10,10 +10,7 @@ import 'package:refuge_powersync_demo/src/courses/courses_panel.dart';
 import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 
 void main() {
-  Widget panel(
-    FeatureConfig config, {
-    CourseLesson lesson = demoCourseLesson,
-  }) => ProviderScope(
+  Widget panel(FeatureConfig config, {CourseLesson lesson = demoCourseLesson}) => ProviderScope(
     overrides: [
       featureConfigProvider.overrideWithValue(config),
       courseLessonProvider.overrideWithValue(lesson),
@@ -23,9 +20,7 @@ void main() {
     ),
   );
 
-  testWidgets('courses flag on shows the title and one lesson line', (
-    tester,
-  ) async {
+  testWidgets('courses flag on shows the title and one lesson line', (tester) async {
     await tester.pumpWidget(panel(FeatureConfig.coursesOnly));
     expect(find.text(CoursesPanel.title), findsOneWidget);
     expect(find.text(CoursesPanel.lessonLine), findsOneWidget);
@@ -41,9 +36,7 @@ void main() {
   testWidgets('courses-only demo reveals the lesson line', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          featureConfigProvider.overrideWithValue(FeatureConfig.coursesOnly),
-        ],
+        overrides: [featureConfigProvider.overrideWithValue(FeatureConfig.coursesOnly)],
         child: const RefugePowerSyncDemoApp(),
       ),
     );
@@ -54,9 +47,7 @@ void main() {
   testWidgets('community-only demo hides the lesson line', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
-        ],
+        overrides: [featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly)],
         child: const RefugePowerSyncDemoApp(),
       ),
     );
@@ -64,31 +55,21 @@ void main() {
     expect(find.byType(CourseVideoPlayer), findsNothing);
   });
 
-  testWidgets('configured lesson shows the video card and play control', (
-    tester,
-  ) async {
+  testWidgets('configured lesson shows the video card and play control', (tester) async {
     await tester.pumpWidget(panel(FeatureConfig.coursesOnly));
 
-    expect(
-      find.bySemanticsIdentifier(CourseVideoPlayer.cardSemanticsId),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsIdentifier(CourseVideoPlayer.cardSemanticsId), findsOneWidget);
     expect(find.text('Play'), findsOneWidget);
     await tester.tap(find.text('Play'));
     await tester.pump();
     expect(find.text(CourseVideoPlayer.playingMessage), findsOneWidget);
   });
 
-  testWidgets('unconfigured lesson shows the video fallback stub', (
-    tester,
-  ) async {
+  testWidgets('unconfigured lesson shows the video fallback stub', (tester) async {
     await tester.pumpWidget(
       panel(
         FeatureConfig.coursesOnly,
-        lesson: const CourseLesson(
-          id: 'lesson-welcome',
-          title: CoursesPanel.lessonLine,
-        ),
+        lesson: const CourseLesson(id: 'lesson-welcome', title: CoursesPanel.lessonLine),
       ),
     );
 

@@ -30,9 +30,7 @@ void main() {
       await theCommunityFeedDemoIsRunning(tester);
     }
 
-    testWidgets('''Send shows a spinner and ignores a second tap''', (
-      tester,
-    ) async {
+    testWidgets('''Send shows a spinner and ignores a second tap''', (tester) async {
       await bddSetUp(tester);
       await iTypeInTheComposer(tester, 'Hello feed');
       await iTapSendOnTheComposer(tester);
@@ -48,9 +46,7 @@ void main() {
       await iTapCareOn(tester, 'Encourage');
       await careCountForIs(tester, 'Encourage', 0);
     });
-    testWidgets('''Every sort option reorders without crashing''', (
-      tester,
-    ) async {
+    testWidgets('''Every sort option reorders without crashing''', (tester) async {
       await bddSetUp(tester);
       await reflectionsAndAreVisible(tester, 'Alpha', 'Beta');
       await iPickSort(tester, 'Newest');
@@ -68,9 +64,7 @@ void main() {
       await iDeleteMyPost(tester, 'Remove me');
       await iDontSeeText(tester, 'Remove me');
     });
-    testWidgets('''Pending reply survives closing the thread sheet''', (
-      tester,
-    ) async {
+    testWidgets('''Pending reply survives closing the thread sheet''', (tester) async {
       await bddSetUp(tester);
       await aReflectionIsVisible(tester, 'Thread host');
       await iOpenTheThreadFor(tester, 'Thread host');

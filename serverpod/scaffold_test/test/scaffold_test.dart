@@ -4,9 +4,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('generated server references the health check', () {
-    final fromPackage = File(
-      '../refuge_ps_server/lib/src/generated/serverpod.dart',
-    );
+    final fromPackage = File('../refuge_ps_server/lib/src/generated/serverpod.dart');
     final serverpod = fromPackage.existsSync()
         ? fromPackage
         : File('serverpod/refuge_ps_server/lib/src/generated/serverpod.dart');

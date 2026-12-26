@@ -17,9 +17,7 @@ void main() {
     );
   }
 
-  testWidgets('signed-out communityOnly hides messages and send', (
-    tester,
-  ) async {
+  testWidgets('signed-out communityOnly hides messages and send', (tester) async {
     await tester.pumpWidget(app(signedIn: false));
 
     expect(find.text('Sign in required'), findsOneWidget);
@@ -48,9 +46,7 @@ void main() {
     expect(find.text('Send a message'), findsOneWidget);
   });
 
-  testWidgets('wrong password shows friendly error and stays signed out', (
-    tester,
-  ) async {
+  testWidgets('wrong password shows friendly error and stays signed out', (tester) async {
     await tester.pumpWidget(app(signedIn: false));
     await tester.pumpAndSettle();
 
@@ -66,15 +62,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sign in required'), findsOneWidget);
-    expect(
-      find.text('That password did not match. Please try again or reset it.'),
-      findsOneWidget,
-    );
+    expect(find.text('That password did not match. Please try again or reset it.'), findsOneWidget);
   });
 
-  testWidgets('valid credentials sign in via AuthGateway and unlock feed', (
-    tester,
-  ) async {
+  testWidgets('valid credentials sign in via AuthGateway and unlock feed', (tester) async {
     await tester.pumpWidget(app(signedIn: false));
     await tester.pumpAndSettle();
 

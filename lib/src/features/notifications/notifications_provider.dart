@@ -54,19 +54,14 @@ class NotificationsNotifier extends StateNotifier<List<NotificationNotice>> {
   void markAllRead(String tenantId) {
     state = [
       for (final notice in state)
-        if (notice.tenantId == tenantId)
-          notice.copyWith(isRead: true)
-        else
-          notice,
+        if (notice.tenantId == tenantId) notice.copyWith(isRead: true) else notice,
     ];
   }
 }
 
 /// Provides the list of [NotificationNotice] items for the active tenant.
 final notificationsProvider =
-    StateNotifierProvider<NotificationsNotifier, List<NotificationNotice>>((
-      ref,
-    ) {
+    StateNotifierProvider<NotificationsNotifier, List<NotificationNotice>>((ref) {
       final tenantId = ref.watch(bundledTenantPackProvider).slug;
       return NotificationsNotifier(defaultDemoNotices(tenantId));
     });
@@ -77,6 +72,4 @@ final notificationPreferencesProvider = StateProvider<NotificationPreferences>(
 );
 
 /// Holds the most recently opened [DeepLinkTarget] from a notification tap.
-final selectedDeepLinkTargetProvider = StateProvider<DeepLinkTarget?>(
-  (ref) => null,
-);
+final selectedDeepLinkTargetProvider = StateProvider<DeepLinkTarget?>((ref) => null);

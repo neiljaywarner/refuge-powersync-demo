@@ -30,10 +30,7 @@ class AsyncActionButton extends StatefulWidget {
     this.style,
     this.busyLabel,
     this.semanticLabel,
-  }) : assert(
-         label != null || child != null,
-         'Provide a label, a child, or both.',
-       );
+  }) : assert(label != null || child != null, 'Provide a label, a child, or both.');
 
   /// Async work started by a tap. Null disables the button.
   final Future<void> Function()? onPressed;
@@ -100,21 +97,9 @@ class _AsyncActionButtonState extends State<AsyncActionButton> {
           );
 
     final button = switch (widget.variant) {
-      .filled => FilledButton(
-        onPressed: onPressed,
-        style: widget.style,
-        child: child,
-      ),
-      .outlined => OutlinedButton(
-        onPressed: onPressed,
-        style: widget.style,
-        child: child,
-      ),
-      .text => TextButton(
-        onPressed: onPressed,
-        style: widget.style,
-        child: child,
-      ),
+      .filled => FilledButton(onPressed: onPressed, style: widget.style, child: child),
+      .outlined => OutlinedButton(onPressed: onPressed, style: widget.style, child: child),
+      .text => TextButton(onPressed: onPressed, style: widget.style, child: child),
     };
 
     // Child-only buttons keep the child's accessible name unless we replace it.

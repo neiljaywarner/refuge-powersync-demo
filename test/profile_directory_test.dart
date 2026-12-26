@@ -17,9 +17,7 @@ void main() {
   }) => MaterialApp(
     theme: refugeTheme(SensoryMode.sage),
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(
-        context,
-      ).copyWith(textScaler: TextScaler.linear(textScale)),
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
       child: child!,
     ),
     home: Scaffold(body: home),
@@ -51,12 +49,7 @@ void main() {
     final controller = MemberDirectoryController(
       members: const [
         MemberProfile(id: 'maya', displayName: 'Maya', bio: 'Reader'),
-        MemberProfile(
-          id: 'jordan',
-          displayName: 'Jordan',
-          bio: 'Tea',
-          listedInDirectory: false,
-        ),
+        MemberProfile(id: 'jordan', displayName: 'Jordan', bio: 'Tea', listedInDirectory: false),
       ],
     );
     addTearDown(controller.dispose);
@@ -89,15 +82,10 @@ void main() {
       isTrue,
     );
     expect(controller.memberById('maya')?.displayName, 'Maya Field');
-    expect(
-      controller.visibleMembers.map((m) => m.displayName),
-      contains('Maya Field'),
-    );
+    expect(controller.visibleMembers.map((m) => m.displayName), contains('Maya Field'));
   });
 
-  testWidgets('editing display name updates the directory immediately', (
-    tester,
-  ) async {
+  testWidgets('editing display name updates the directory immediately', (tester) async {
     final controller = seeded();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -107,10 +95,7 @@ void main() {
       ),
     );
 
-    await tester.enterText(
-      find.byKey(const Key('member_profile_display_name')),
-      'Maya Field',
-    );
+    await tester.enterText(find.byKey(const Key('member_profile_display_name')), 'Maya Field');
     await tapKey(tester, const Key('member_profile_save'));
 
     await tester.pumpWidget(
@@ -131,9 +116,7 @@ void main() {
     );
   });
 
-  testWidgets('turning off listedInDirectory removes the member', (
-    tester,
-  ) async {
+  testWidgets('turning off listedInDirectory removes the member', (tester) async {
     final controller = seeded();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -170,36 +153,22 @@ void main() {
 
     expect(find.byKey(const Key('member_directory_row_maya')), findsOneWidget);
     expect(find.byKey(const Key('member_directory_row_alex')), findsOneWidget);
-    expect(
-      find.byKey(const Key('member_directory_row_jordan')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('member_directory_row_jordan')), findsOneWidget);
 
-    await tester.enterText(
-      find.byKey(const Key('member_directory_search')),
-      'tea',
-    );
+    await tester.enterText(find.byKey(const Key('member_directory_search')), 'tea');
     await tester.pump();
 
-    expect(
-      find.byKey(const Key('member_directory_row_jordan')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('member_directory_row_jordan')), findsOneWidget);
     expect(find.byKey(const Key('member_directory_row_maya')), findsNothing);
     expect(find.byKey(const Key('member_directory_row_alex')), findsNothing);
 
-    await tester.enterText(
-      find.byKey(const Key('member_directory_search')),
-      'ALEX',
-    );
+    await tester.enterText(find.byKey(const Key('member_directory_search')), 'ALEX');
     await tester.pump();
     expect(find.byKey(const Key('member_directory_row_alex')), findsOneWidget);
     expect(find.byKey(const Key('member_directory_row_jordan')), findsNothing);
   });
 
-  testWidgets('tapping a listed member opens the read-only profile dialog', (
-    tester,
-  ) async {
+  testWidgets('tapping a listed member opens the read-only profile dialog', (tester) async {
     final controller = seeded();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -212,18 +181,13 @@ void main() {
     await tester.tap(find.byKey(const Key('member_directory_row_maya')));
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const Key('other_member_profile_dialog')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('other_member_profile_dialog')), findsOneWidget);
     expect(find.text('Hosts the reading table.'), findsWidgets);
     expect(find.text('she/her'), findsOneWidget);
     expect(find.byKey(const Key('member_profile_save')), findsNothing);
   });
 
-  testWidgets('blank display name shows an inline validation error', (
-    tester,
-  ) async {
+  testWidgets('blank display name shows an inline validation error', (tester) async {
     final controller = seeded();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -233,19 +197,14 @@ void main() {
       ),
     );
 
-    await tester.enterText(
-      find.byKey(const Key('member_profile_display_name')),
-      '   ',
-    );
+    await tester.enterText(find.byKey(const Key('member_profile_display_name')), '   ');
     await tapKey(tester, const Key('member_profile_save'));
 
     expect(find.text('Display name cannot be blank.'), findsOneWidget);
     expect(controller.memberById('maya')?.displayName, 'Maya');
   });
 
-  testWidgets('profile sheet and dialog stay usable at text scale 3.0', (
-    tester,
-  ) async {
+  testWidgets('profile sheet and dialog stay usable at text scale 3.0', (tester) async {
     final controller = seeded();
     addTearDown(controller.dispose);
     await tester.binding.setSurfaceSize(const Size(360, 640));
@@ -259,14 +218,8 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(
-      find.byKey(const Key('member_profile_sheet_scroll')),
-      findsOneWidget,
-    );
-    await tester.drag(
-      find.byKey(const Key('member_profile_sheet_scroll')),
-      const Offset(0, -240),
-    );
+    expect(find.byKey(const Key('member_profile_sheet_scroll')), findsOneWidget);
+    await tester.drag(find.byKey(const Key('member_profile_sheet_scroll')), const Offset(0, -240));
     await tester.pump();
     expect(find.byKey(const Key('member_profile_save')), findsOneWidget);
 
@@ -276,10 +229,7 @@ void main() {
         textScale: 3,
         home: Builder(
           builder: (context) => TextButton(
-            onPressed: () => showOtherMemberProfileDialog(
-              context,
-              controller.memberById('maya')!,
-            ),
+            onPressed: () => showOtherMemberProfileDialog(context, controller.memberById('maya')!),
             child: const Text('Open'),
           ),
         ),
@@ -288,15 +238,10 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(
-      find.byKey(const Key('other_member_profile_dialog')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('other_member_profile_dialog')), findsOneWidget);
   });
 
-  testWidgets('directory search field shows pre-populated query on mount', (
-    tester,
-  ) async {
+  testWidgets('directory search field shows pre-populated query on mount', (tester) async {
     final controller = seeded();
     addTearDown(controller.dispose);
     controller.setQuery('tea');
@@ -308,14 +253,9 @@ void main() {
       ),
     );
 
-    final field = tester.widget<TextField>(
-      find.byKey(const Key('member_directory_search')),
-    );
+    final field = tester.widget<TextField>(find.byKey(const Key('member_directory_search')));
     expect(field.controller?.text, 'tea');
-    expect(
-      find.byKey(const Key('member_directory_row_jordan')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('member_directory_row_jordan')), findsOneWidget);
     expect(find.byKey(const Key('member_directory_row_maya')), findsNothing);
 
     controller.setQuery('');
@@ -325,42 +265,32 @@ void main() {
     expect(find.byKey(const Key('member_directory_row_alex')), findsOneWidget);
   });
 
-  testWidgets(
-    'changing memberId in place does not save the prior member text',
-    (tester) async {
-      final controller = seeded();
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        harness(
-          controller: controller,
-          home: _ProfileMemberHost(controller: controller),
-        ),
-      );
+  testWidgets('changing memberId in place does not save the prior member text', (tester) async {
+    final controller = seeded();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      harness(
+        controller: controller,
+        home: _ProfileMemberHost(controller: controller),
+      ),
+    );
 
-      await tester.enterText(
-        find.byKey(const Key('member_profile_display_name')),
-        'Maya Tampered',
-      );
-      await tapKey(tester, const Key('switch_member_to_alex'));
-      expect(
-        tester
-            .widget<TextField>(
-              find.byKey(const Key('member_profile_display_name')),
-            )
-            .controller
-            ?.text,
-        'Alex',
-      );
-      await tapKey(tester, const Key('member_profile_save'));
+    await tester.enterText(find.byKey(const Key('member_profile_display_name')), 'Maya Tampered');
+    await tapKey(tester, const Key('switch_member_to_alex'));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('member_profile_display_name')))
+          .controller
+          ?.text,
+      'Alex',
+    );
+    await tapKey(tester, const Key('member_profile_save'));
 
-      expect(controller.memberById('maya')?.displayName, 'Maya');
-      expect(controller.memberById('alex')?.displayName, 'Alex');
-    },
-  );
+    expect(controller.memberById('maya')?.displayName, 'Maya');
+    expect(controller.memberById('alex')?.displayName, 'Alex');
+  });
 
-  testWidgets('directory and sheet expose semantics actions and values', (
-    tester,
-  ) async {
+  testWidgets('directory and sheet expose semantics actions and values', (tester) async {
     final handle = tester.ensureSemantics();
     final controller = seeded();
     addTearDown(controller.dispose);
@@ -371,15 +301,9 @@ void main() {
           children: [
             SizedBox(
               height: 520,
-              child: MemberProfileSheet(
-                controller: controller,
-                memberId: 'maya',
-              ),
+              child: MemberProfileSheet(controller: controller, memberId: 'maya'),
             ),
-            SizedBox(
-              height: 360,
-              child: MemberDirectoryView(controller: controller),
-            ),
+            SizedBox(height: 360, child: MemberDirectoryView(controller: controller)),
           ],
         ),
       ),
@@ -403,9 +327,7 @@ void main() {
       of: find.byKey(const Key('member_profile_display_name')),
       matching: find.byType(EditableText),
     );
-    final nameSemantics = tester
-        .getSemantics(nameFieldSemantics)
-        .getSemanticsData();
+    final nameSemantics = tester.getSemantics(nameFieldSemantics).getSemanticsData();
     expect(nameSemantics.flagsCollection.isTextField, isTrue);
     expect(nameSemantics.value, contains('Maya'));
     expect(
@@ -464,10 +386,7 @@ class _ProfileMemberHostState extends State<_ProfileMemberHost> {
   Widget build(BuildContext context) => Column(
     children: [
       Expanded(
-        child: MemberProfileSheet(
-          controller: widget.controller,
-          memberId: _memberId,
-        ),
+        child: MemberProfileSheet(controller: widget.controller, memberId: _memberId),
       ),
       TextButton(
         key: const Key('switch_member_to_alex'),

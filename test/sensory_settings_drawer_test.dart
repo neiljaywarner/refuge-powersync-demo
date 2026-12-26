@@ -12,9 +12,7 @@ import 'dart:async';
 import 'package:refuge_ui/refuge_ui.dart';
 
 void main() {
-  testWidgets('shows retry when mode save fails then saves latest pick', (
-    tester,
-  ) async {
+  testWidgets('shows retry when mode save fails then saves latest pick', (tester) async {
     final store = _FlakySensoryPersistence();
     final scaffoldKey = GlobalKey<ScaffoldState>();
     await tester.pumpWidget(
@@ -47,9 +45,7 @@ void main() {
     expect(store.lastMode, SensoryMode.charcoal);
   });
 
-  testWidgets('does not use disposed ref when drawer closes during save', (
-    tester,
-  ) async {
+  testWidgets('does not use disposed ref when drawer closes during save', (tester) async {
     final store = _SlowSensoryPersistence();
     final scaffoldKey = GlobalKey<ScaffoldState>();
     var showDrawer = true;
@@ -63,9 +59,7 @@ void main() {
               setDrawerVisible = setState;
               return Scaffold(
                 key: scaffoldKey,
-                drawer: showDrawer
-                    ? const Drawer(child: SensorySettingsDrawer())
-                    : null,
+                drawer: showDrawer ? const Drawer(child: SensorySettingsDrawer()) : null,
                 body: const SizedBox.shrink(),
               );
             },
@@ -85,9 +79,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('soundscape row explains unavailability in public copy', (
-    tester,
-  ) async {
+  testWidgets('soundscape row explains unavailability in public copy', (tester) async {
     final scaffoldKey = GlobalKey<ScaffoldState>();
     await tester.pumpWidget(
       ProviderScope(
@@ -111,9 +103,7 @@ void main() {
     expect(find.text('Audio preview is not available yet'), findsOneWidget);
   });
 
-  testWidgets('account settings sheet scrolls on short large-text screens', (
-    tester,
-  ) async {
+  testWidgets('account settings sheet scrolls on short large-text screens', (tester) async {
     tester.view
       ..physicalSize = const Size(640, 260)
       ..devicePixelRatio = 1;
@@ -140,10 +130,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.byType(SingleChildScrollView),
-      ),
+      find.descendant(of: find.byType(BottomSheet), matching: find.byType(SingleChildScrollView)),
       findsOneWidget,
     );
     await tester.ensureVisible(find.byKey(const Key('account_delete')));
@@ -186,9 +173,7 @@ final class _SlowSensoryPersistence implements SensoryPersistence {
   }
 
   @override
-  Set<String> get lastCommittedPreferenceKeys => {
-    sensoryPreferenceModeStorageKey,
-  };
+  Set<String> get lastCommittedPreferenceKeys => {sensoryPreferenceModeStorageKey};
 
   @override
   Future<FontScale?> readFontScale() async => FontScale.medium;

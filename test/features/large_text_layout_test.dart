@@ -8,15 +8,14 @@ void main() {
       await theDefaultSensoryDemoIsRunning(tester);
     }
 
-    testWidgets(
-      '''Largest font scale uses the large-text home layout without overflow''',
-      (tester) async {
-        await bddSetUp(tester);
-        await theFontScaleIsLargest(tester);
-        await theHomeScreenRendersAtPhoneWidth(tester);
-        await theLargeTextHomeLayoutIsVisible(tester);
-        await theHomeScreenHasNoLayoutOverflow(tester);
-      },
-    );
+    testWidgets('''Largest font scale uses the large-text home layout without overflow''', (
+      tester,
+    ) async {
+      await bddSetUp(tester);
+      await theFontScaleIsLargest(tester);
+      await theHomeScreenRendersAtPhoneWidth(tester);
+      await theLargeTextHomeLayoutIsVisible(tester);
+      await theHomeScreenHasNoLayoutOverflow(tester);
+    });
   });
 }

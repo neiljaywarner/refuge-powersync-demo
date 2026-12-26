@@ -10,11 +10,7 @@ import 'member_profile.dart';
 /// and the listed-in-directory switch.
 class MemberProfileSheet extends StatefulWidget {
   /// Creates the sheet for [memberId] bound to [controller].
-  const MemberProfileSheet({
-    required this.controller,
-    required this.memberId,
-    super.key,
-  });
+  const MemberProfileSheet({required this.controller, required this.memberId, super.key});
 
   /// Shared in-memory directory store.
   final MemberDirectoryController controller;
@@ -48,8 +44,7 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
   @override
   void didUpdateWidget(covariant MemberProfileSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.memberId != widget.memberId ||
-        oldWidget.controller != widget.controller) {
+    if (oldWidget.memberId != widget.memberId || oldWidget.controller != widget.controller) {
       _resetFieldsFromProfile(widget.controller.memberById(widget.memberId));
     }
   }
@@ -138,10 +133,7 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
                 controller: _nameController,
                 enabled: !_saving,
                 textInputAction: .next,
-                decoration: InputDecoration(
-                  labelText: 'Display name',
-                  errorText: _nameError,
-                ),
+                decoration: InputDecoration(labelText: 'Display name', errorText: _nameError),
                 onChanged: (_) {
                   if (_nameError != null) {
                     setState(() => _nameError = null);
@@ -171,27 +163,21 @@ class _MemberProfileSheetState extends State<MemberProfileSheet> {
               key: const Key('member_profile_pronouns'),
               controller: _pronounsController,
               enabled: !_saving,
-              decoration: const InputDecoration(
-                labelText: 'Pronouns (optional)',
-              ),
+              decoration: const InputDecoration(labelText: 'Pronouns (optional)'),
             ),
             const SizedBox(height: 12),
             TextField(
               key: const Key('member_profile_tagline'),
               controller: _taglineController,
               enabled: !_saving,
-              decoration: const InputDecoration(
-                labelText: 'Tagline (optional)',
-              ),
+              decoration: const InputDecoration(labelText: 'Tagline (optional)'),
             ),
             SwitchListTile(
               key: const Key('member_profile_listed'),
               contentPadding: EdgeInsets.zero,
               title: const Text('Listed in member directory'),
               value: _listedInDirectory,
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() => _listedInDirectory = value),
+              onChanged: _saving ? null : (value) => setState(() => _listedInDirectory = value),
             ),
             const SizedBox(height: 12),
             Semantics(

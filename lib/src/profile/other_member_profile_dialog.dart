@@ -63,10 +63,8 @@ class OtherMemberProfileDialog extends StatelessWidget {
 }
 
 /// Opens [OtherMemberProfileDialog] for [profile].
-Future<void> showOtherMemberProfileDialog(
-  BuildContext context,
-  MemberProfile profile,
-) => showDialog<void>(
-  context: context,
-  builder: (context) => OtherMemberProfileDialog(profile: profile),
-);
+Future<void> showOtherMemberProfileDialog(BuildContext context, MemberProfile profile) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => OtherMemberProfileDialog(profile: profile),
+    );

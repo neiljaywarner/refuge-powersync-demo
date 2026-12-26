@@ -38,64 +38,42 @@ void main() {
       expect(latestSession?.status, AuthStatus.guest);
     });
 
-    testWidgets(
-      'wrong password shows friendly copy once in semantics and preserves email field',
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        await tester.pumpWidget(
-          ProviderScope(
-            child: MaterialApp(
-              home: Scaffold(
-                body: SignInWall(
-                  tenantName: 'Sanctuary Demo',
-                  onSessionChanged: (_) {},
-                ),
-              ),
-            ),
-          ),
-        );
-
-        await tester.enterText(
-          find.byKey(const Key('sign_in_email_field')),
-          'member@example.com',
-        );
-        await tester.enterText(
-          find.byKey(const Key('sign_in_password_field')),
-          'wrong-password',
-        );
-
-        await tester.tap(find.byKey(const Key('sign_in_submit_button')));
-        await tester.pumpAndSettle();
-
-        const copy = AuthErrorCopy.tenantDefault();
-        final expectedError = copy.messageFor(.wrongPassword);
-        expect(find.text(expectedError), findsOneWidget);
-        expect(
-          find.bySemanticsLabel(RegExp(RegExp.escape(expectedError))),
-          findsOneWidget,
-        );
-        expect(
-          tester.getSemantics(find.text(expectedError)).label,
-          expectedError,
-        );
-        expect(find.textContaining('firebase_auth'), findsNothing);
-        expect(find.text('member@example.com'), findsOneWidget);
-        expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(
-          tester
-              .widget<FilledButton>(
-                find.byKey(const Key('sign_in_submit_button')),
-              )
-              .onPressed,
-          isNotNull,
-        );
-        semantics.dispose();
-      },
-    );
-
-    testWidgets('sign-in failure after disposal does not throw', (
+    testWidgets('wrong password shows friendly copy once in semantics and preserves email field', (
       tester,
     ) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SignInWall(tenantName: 'Sanctuary Demo', onSessionChanged: (_) {}),
+            ),
+          ),
+        ),
+      );
+
+      await tester.enterText(find.byKey(const Key('sign_in_email_field')), 'member@example.com');
+      await tester.enterText(find.byKey(const Key('sign_in_password_field')), 'wrong-password');
+
+      await tester.tap(find.byKey(const Key('sign_in_submit_button')));
+      await tester.pumpAndSettle();
+
+      const copy = AuthErrorCopy.tenantDefault();
+      final expectedError = copy.messageFor(.wrongPassword);
+      expect(find.text(expectedError), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(RegExp.escape(expectedError))), findsOneWidget);
+      expect(tester.getSemantics(find.text(expectedError)).label, expectedError);
+      expect(find.textContaining('firebase_auth'), findsNothing);
+      expect(find.text('member@example.com'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        tester.widget<FilledButton>(find.byKey(const Key('sign_in_submit_button'))).onPressed,
+        isNotNull,
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('sign-in failure after disposal does not throw', (tester) async {
       final gateway = _PendingAuthGateway();
 
       await tester.pumpWidget(_wall(gateway, onSessionChanged: _noopSession));
@@ -110,9 +88,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('sign-in success after disposal does not report a session', (
-      tester,
-    ) async {
+    testWidgets('sign-in success after disposal does not report a session', (tester) async {
       final gateway = _PendingAuthGateway();
       var calls = 0;
 
@@ -123,10 +99,7 @@ void main() {
       await _removeWall(tester);
 
       gateway.signIn.complete(
-        const AuthSession(
-          status: .signedInVerified,
-          email: 'member@example.com',
-        ),
+        const AuthSession(status: .signedInVerified, email: 'member@example.com'),
       );
       await tester.pump();
 
@@ -134,16 +107,11 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('guest skip failure shows friendly copy and stays signed out', (
-      tester,
-    ) async {
+    testWidgets('guest skip failure shows friendly copy and stays signed out', (tester) async {
       AuthSession? latestSession;
 
       await tester.pumpWidget(
-        _wall(
-          _FailingGuestAuthGateway(),
-          onSessionChanged: (session) => latestSession = session,
-        ),
+        _wall(_FailingGuestAuthGateway(), onSessionChanged: (session) => latestSession = session),
       );
 
       await tester.tap(find.byKey(const Key('guest_skip_button')));
@@ -154,16 +122,12 @@ void main() {
       expect(latestSession, isNull);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(
-        tester
-            .widget<TextButton>(find.byKey(const Key('guest_skip_button')))
-            .onPressed,
+        tester.widget<TextButton>(find.byKey(const Key('guest_skip_button'))).onPressed,
         isNotNull,
       );
     });
 
-    testWidgets('guest skip after disposal does not report a session', (
-      tester,
-    ) async {
+    testWidgets('guest skip after disposal does not report a session', (tester) async {
       final gateway = _PendingAuthGateway();
       var calls = 0;
 
@@ -182,19 +146,14 @@ void main() {
   });
 
   group('VerificationBanner', () {
-    testWidgets('shows for unverified session and hides for verified', (
-      tester,
-    ) async {
+    testWidgets('shows for unverified session and hides for verified', (tester) async {
       var resent = false;
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: VerificationBanner(
-              session: const AuthSession(
-                status: .signedInUnverified,
-                email: 'new@example.com',
-              ),
+              session: const AuthSession(status: .signedInUnverified, email: 'new@example.com'),
               onResend: () async => resent = true,
             ),
           ),
@@ -210,10 +169,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: VerificationBanner(
-              session: const AuthSession(
-                status: .signedInVerified,
-                email: 'verified@example.com',
-              ),
+              session: const AuthSession(status: .signedInVerified, email: 'verified@example.com'),
               onResend: () async {},
             ),
           ),
@@ -227,27 +183,19 @@ void main() {
 
 void _noopSession(AuthSession session) {}
 
-Widget _wall(
-  AuthGateway gateway, {
-  required ValueChanged<AuthSession> onSessionChanged,
-}) {
+Widget _wall(AuthGateway gateway, {required ValueChanged<AuthSession> onSessionChanged}) {
   return ProviderScope(
     overrides: [authGatewayProvider.overrideWithValue(gateway)],
     child: MaterialApp(
       home: Scaffold(
-        body: SignInWall(
-          tenantName: 'Sanctuary Demo',
-          onSessionChanged: onSessionChanged,
-        ),
+        body: SignInWall(tenantName: 'Sanctuary Demo', onSessionChanged: onSessionChanged),
       ),
     ),
   );
 }
 
 Future<void> _removeWall(WidgetTester tester) {
-  return tester.pumpWidget(
-    const MaterialApp(home: Scaffold(body: SizedBox.shrink())),
-  );
+  return tester.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox.shrink())));
 }
 
 class _FailingGuestAuthGateway implements AuthGateway {
@@ -287,8 +235,7 @@ class _PendingAuthGateway implements AuthGateway {
   final guest = Completer<AuthSession>();
 
   @override
-  Future<AuthSession> signInWithEmail(String email, String password) =>
-      signIn.future;
+  Future<AuthSession> signInWithEmail(String email, String password) => signIn.future;
 
   @override
   Future<AuthSession> continueAsGuest() => guest.future;

@@ -30,10 +30,7 @@ void main() {
     expect(blocked.reports, hasLength(1));
     expect(blocked.reports.single.reason, ReportReason.harmful);
     expect(blocked.hidesAuthor(viewerId: 'maya', authorId: 'alex'), isTrue);
-    expect(blocked.queue.map((row) => row.line), [
-      'PUT content_reports',
-      'PUT member_blocks',
-    ]);
+    expect(blocked.queue.map((row) => row.line), ['PUT content_reports', 'PUT member_blocks']);
 
     notifier.unblockMember(viewerId: 'maya', authorId: 'alex');
     final open = container.read(moderationProvider);
@@ -65,55 +62,42 @@ void main() {
     );
   });
 
-  test(
-    'paused member who requests deletion stays hidden from other directories',
-    () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final notifier = container.read(moderationProvider.notifier);
-      await notifier.pauseAccount('jordan');
-      await notifier.requestAccountDeletion('jordan');
-      final state = container.read(moderationProvider);
-      expect(state.standingFor('jordan'), AccountStanding.deletionRequested);
-      expect(state.pausedMemberIds, contains('jordan'));
+  test('paused member who requests deletion stays hidden from other directories', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(moderationProvider.notifier);
+    await notifier.pauseAccount('jordan');
+    await notifier.requestAccountDeletion('jordan');
+    final state = container.read(moderationProvider);
+    expect(state.standingFor('jordan'), AccountStanding.deletionRequested);
+    expect(state.pausedMemberIds, contains('jordan'));
 
-      final others = MemberProfilesState.seed().directoryFor(
-        'maya',
-        hiddenIds: state.pausedMemberIds,
-      );
-      expect(others.map((row) => row.id), isNot(contains('jordan')));
+    final others = MemberProfilesState.seed().directoryFor(
+      'maya',
+      hiddenIds: state.pausedMemberIds,
+    );
+    expect(others.map((row) => row.id), isNot(contains('jordan')));
 
-      final self = MemberProfilesState.seed().directoryFor(
-        'jordan',
-        hiddenIds: state.pausedMemberIds,
-      );
-      expect(self.map((row) => row.id), contains('jordan'));
-    },
-  );
+    final self = MemberProfilesState.seed().directoryFor(
+      'jordan',
+      hiddenIds: state.pausedMemberIds,
+    );
+    expect(self.map((row) => row.id), contains('jordan'));
+  });
 
-  test(
-    'soft-delete queues one standing row and ignores a second call',
-    () async {
-      final container = ProviderContainer(
-        overrides: [
-          moderationDelayProvider.overrideWithValue(
-            const Duration(milliseconds: 30),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      final notifier = container.read(moderationProvider.notifier);
-      final first = notifier.requestAccountDeletion('maya');
-      final second = notifier.requestAccountDeletion('maya');
-      expect(container.read(moderationProvider).actionInFlight, isTrue);
-      await Future.wait([first, second]);
-      final state = container.read(moderationProvider);
-      expect(state.standingFor('maya'), AccountStanding.deletionRequested);
-      expect(state.actionInFlight, isFalse);
-      expect(
-        state.queue.where((row) => row.table == 'account_standings'),
-        hasLength(1),
-      );
-    },
-  );
+  test('soft-delete queues one standing row and ignores a second call', () async {
+    final container = ProviderContainer(
+      overrides: [moderationDelayProvider.overrideWithValue(const Duration(milliseconds: 30))],
+    );
+    addTearDown(container.dispose);
+    final notifier = container.read(moderationProvider.notifier);
+    final first = notifier.requestAccountDeletion('maya');
+    final second = notifier.requestAccountDeletion('maya');
+    expect(container.read(moderationProvider).actionInFlight, isTrue);
+    await Future.wait([first, second]);
+    final state = container.read(moderationProvider);
+    expect(state.standingFor('maya'), AccountStanding.deletionRequested);
+    expect(state.actionInFlight, isFalse);
+    expect(state.queue.where((row) => row.table == 'account_standings'), hasLength(1));
+  });
 }

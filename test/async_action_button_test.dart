@@ -15,18 +15,14 @@ void main() {
       tester.widget<FilledButton>(find.byType(FilledButton));
 
   testWidgets('shows the idle label and stays enabled', (tester) async {
-    await tester.pumpWidget(
-      harness(AsyncActionButton(onPressed: () async {}, label: 'Save')),
-    );
+    await tester.pumpWidget(harness(AsyncActionButton(onPressed: () async {}, label: 'Save')));
 
     expect(find.text('Save'), findsOneWidget);
     expect(spinner(), findsNothing);
     expect(filled(tester).onPressed, isNotNull);
   });
 
-  testWidgets('rapid double-tap invokes onPressed only once while in flight', (
-    tester,
-  ) async {
+  testWidgets('rapid double-tap invokes onPressed only once while in flight', (tester) async {
     final gate = Completer<void>();
     var calls = 0;
 
@@ -64,9 +60,7 @@ void main() {
     final gate = Completer<void>();
 
     await tester.pumpWidget(
-      harness(
-        AsyncActionButton(onPressed: () => gate.future, label: 'Continue'),
-      ),
+      harness(AsyncActionButton(onPressed: () => gate.future, label: 'Continue')),
     );
 
     await tester.tap(find.text('Continue'));
@@ -138,9 +132,7 @@ void main() {
   });
 
   testWidgets('null onPressed disables the button', (tester) async {
-    await tester.pumpWidget(
-      harness(const AsyncActionButton(onPressed: null, label: 'Save')),
-    );
+    await tester.pumpWidget(harness(const AsyncActionButton(onPressed: null, label: 'Save')));
 
     expect(filled(tester).onPressed, isNull);
     await tester.tap(find.text('Save'));
@@ -148,20 +140,12 @@ void main() {
     expect(spinner(), findsNothing);
   });
 
-  testWidgets('announces the busy semantics label while running', (
-    tester,
-  ) async {
+  testWidgets('announces the busy semantics label while running', (tester) async {
     final gate = Completer<void>();
     final handle = tester.ensureSemantics();
 
     await tester.pumpWidget(
-      harness(
-        AsyncActionButton(
-          onPressed: () => gate.future,
-          label: 'Send',
-          busyLabel: 'Sending',
-        ),
-      ),
+      harness(AsyncActionButton(onPressed: () => gate.future, label: 'Send', busyLabel: 'Sending')),
     );
 
     expect(find.bySemanticsLabel('Send'), findsOneWidget);
@@ -176,19 +160,12 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('child-only buttons keep the child accessible name while busy', (
-    tester,
-  ) async {
+  testWidgets('child-only buttons keep the child accessible name while busy', (tester) async {
     final gate = Completer<void>();
     final handle = tester.ensureSemantics();
 
     await tester.pumpWidget(
-      harness(
-        AsyncActionButton(
-          onPressed: () => gate.future,
-          child: const Text('Save'),
-        ),
-      ),
+      harness(AsyncActionButton(onPressed: () => gate.future, child: const Text('Save'))),
     );
 
     expect(find.bySemanticsLabel('Save'), findsOneWidget);
@@ -207,52 +184,39 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets(
-    'label or semanticLabel replaces child semantics without duplicating',
-    (tester) async {
-      final handle = tester.ensureSemantics();
+  testWidgets('label or semanticLabel replaces child semantics without duplicating', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
 
-      await tester.pumpWidget(
-        harness(
-          Column(
-            children: [
-              AsyncActionButton(
-                onPressed: () async {},
-                label: 'Save',
-                child: const Text('Save'),
-              ),
-              AsyncActionButton(
-                onPressed: () async {},
-                label: 'Visible',
-                semanticLabel: 'Save',
-                child: const Text('Visible'),
-              ),
-            ],
-          ),
+    await tester.pumpWidget(
+      harness(
+        Column(
+          children: [
+            AsyncActionButton(onPressed: () async {}, label: 'Save', child: const Text('Save')),
+            AsyncActionButton(
+              onPressed: () async {},
+              label: 'Visible',
+              semanticLabel: 'Save',
+              child: const Text('Visible'),
+            ),
+          ],
         ),
-      );
+      ),
+    );
 
-      expect(find.bySemanticsLabel('Save'), findsNWidgets(2));
-      expect(find.bySemanticsLabel('Visible'), findsNothing);
-      handle.dispose();
-    },
-  );
+    expect(find.bySemanticsLabel('Save'), findsNWidgets(2));
+    expect(find.bySemanticsLabel('Visible'), findsNothing);
+    handle.dispose();
+  });
 
   testWidgets('outlined and text variants render their labels', (tester) async {
     await tester.pumpWidget(
       harness(
         Column(
           children: [
-            AsyncActionButton(
-              onPressed: () async {},
-              label: 'Outline',
-              variant: .outlined,
-            ),
-            AsyncActionButton(
-              onPressed: () async {},
-              label: 'Plain',
-              variant: .text,
-            ),
+            AsyncActionButton(onPressed: () async {}, label: 'Outline', variant: .outlined),
+            AsyncActionButton(onPressed: () async {}, label: 'Plain', variant: .text),
           ],
         ),
       ),

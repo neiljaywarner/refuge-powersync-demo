@@ -23,9 +23,7 @@ void main() {
       await iSeeText(tester, 'Messages');
       await iDontSeeText(tester, 'Courses');
     });
-    testWidgets('''Community without messages hides messages''', (
-      tester,
-    ) async {
+    testWidgets('''Community without messages hides messages''', (tester) async {
       await theCommunityWithoutMessagesDemoIsRunning(tester);
       await iSeeText(tester, 'Community');
       await iDontSeeText(tester, 'Messages');

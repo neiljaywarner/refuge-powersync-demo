@@ -85,9 +85,7 @@ class VoteFeedbackSession {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is VoteFeedbackSession &&
-          other.tenantId == tenantId &&
-          other.voterId == voterId;
+      other is VoteFeedbackSession && other.tenantId == tenantId && other.voterId == voterId;
 
   @override
   int get hashCode => Object.hash(tenantId, voterId);
@@ -124,8 +122,7 @@ class VoteFeedbackState {
   final String? successMessage;
 
   /// Feature row for [id].
-  FeatureVoteItem featureById(String id) =>
-      features.firstWhere((feature) => feature.id == id);
+  FeatureVoteItem featureById(String id) => features.firstWhere((feature) => feature.id == id);
 
   /// Copies with selective overrides.
   VoteFeedbackState copyWith({
@@ -139,12 +136,8 @@ class VoteFeedbackState {
     features: features ?? this.features,
     submittedFeedback: submittedFeedback ?? this.submittedFeedback,
     submitting: submitting ?? this.submitting,
-    contactError: identical(contactError, _keep)
-        ? this.contactError
-        : contactError as String?,
-    messageError: identical(messageError, _keep)
-        ? this.messageError
-        : messageError as String?,
+    contactError: identical(contactError, _keep) ? this.contactError : contactError as String?,
+    messageError: identical(messageError, _keep) ? this.messageError : messageError as String?,
     successMessage: identical(successMessage, _keep)
         ? this.successMessage
         : successMessage as String?,
@@ -164,9 +157,7 @@ String deterministicVoteId({
   final bytes = Uint8List.fromList(digest.sublist(0, 16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final hex = bytes
-      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-      .join();
+  final hex = bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
@@ -198,9 +189,7 @@ String? validateOptionalContact(String? value) {
 class VoteFeedbackStore {
   /// Isolated store for tests and the local demo slice.
   VoteFeedbackStore.memory({List<FeatureVoteItem>? features})
-    : _catalog = List<FeatureVoteItem>.unmodifiable(
-        features ?? defaultFeatureVoteItems,
-      );
+    : _catalog = List<FeatureVoteItem>.unmodifiable(features ?? defaultFeatureVoteItems);
 
   final List<FeatureVoteItem> _catalog;
   final Map<String, Set<String>> _voteIdsByFeature = {};
@@ -237,10 +226,7 @@ class VoteFeedbackStore {
   );
 
   /// Records an idempotent vote for [session] on [featureId].
-  void castVote({
-    required VoteFeedbackSession session,
-    required String featureId,
-  }) {
+  void castVote({required VoteFeedbackSession session, required String featureId}) {
     final voteId = deterministicVoteId(
       tenantId: session.tenantId,
       featureId: featureId,
@@ -250,10 +236,7 @@ class VoteFeedbackStore {
   }
 
   /// Toggles the current voter's vote without creating a second id.
-  void toggleVote({
-    required VoteFeedbackSession session,
-    required String featureId,
-  }) {
+  void toggleVote({required VoteFeedbackSession session, required String featureId}) {
     final voteId = deterministicVoteId(
       tenantId: session.tenantId,
       featureId: featureId,
@@ -317,9 +300,7 @@ const defaultFeatureVoteItems = <FeatureVoteItem>[
 ];
 
 /// Shared Phase 1 vote store.
-final voteFeedbackStoreProvider = Provider<VoteFeedbackStore>(
-  (ref) => VoteFeedbackStore.memory(),
-);
+final voteFeedbackStoreProvider = Provider<VoteFeedbackStore>((ref) => VoteFeedbackStore.memory());
 
 /// Active tenant and voter for the sheet.
 final voteFeedbackSessionProvider = Provider<VoteFeedbackSession>(
@@ -367,16 +348,11 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
   }
 
   /// Validates optional contact, then stores private feedback.
-  Future<bool> submitFeedback({
-    required String message,
-    String? optionalContact,
-  }) async {
+  Future<bool> submitFeedback({required String message, String? optionalContact}) async {
     if (_submitInFlight) return false;
     final contactError = validateOptionalContact(optionalContact);
     final trimmed = message.trim();
-    final messageError = trimmed.isEmpty
-        ? 'Write a short note before sending.'
-        : null;
+    final messageError = trimmed.isEmpty ? 'Write a short note before sending.' : null;
     if (contactError != null || messageError != null) {
       state = state.copyWith(
         contactError: contactError,
@@ -402,9 +378,7 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
         session: session,
         submission: FeedbackSubmission(
           message: trimmed,
-          optionalContact: (contact == null || contact.isEmpty)
-              ? null
-              : contact,
+          optionalContact: (contact == null || contact.isEmpty) ? null : contact,
           createdAt: DateTime.now().toUtc(),
           tenantId: session.tenantId,
           voterId: session.voterId,
@@ -414,8 +388,7 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
           .snapshot(session)
           .copyWith(
             submitting: false,
-            successMessage:
-                'Thanks. Your note was saved privately on this device.',
+            successMessage: 'Thanks. Your note was saved privately on this device.',
           );
       return true;
     } finally {
@@ -428,7 +401,6 @@ class VoteFeedbackController extends Notifier<VoteFeedbackState> {
 }
 
 /// Vote and feedback controller for the current session.
-final voteFeedbackProvider =
-    NotifierProvider<VoteFeedbackController, VoteFeedbackState>(
-      VoteFeedbackController.new,
-    );
+final voteFeedbackProvider = NotifierProvider<VoteFeedbackController, VoteFeedbackState>(
+  VoteFeedbackController.new,
+);

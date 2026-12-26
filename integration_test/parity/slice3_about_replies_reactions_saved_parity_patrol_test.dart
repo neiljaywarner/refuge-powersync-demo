@@ -24,10 +24,7 @@ void main() {
 
     await $(find.bySemanticsIdentifier('about_belong_info_button')).tap();
     await $.pumpAndSettle();
-    expect(
-      find.textContaining('About Belong on the Spectrum:'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('About Belong on the Spectrum:'), findsOneWidget);
     expect(find.textContaining('Sensory Theme Palettes:'), findsOneWidget);
 
     await $(find.text('Close')).scrollTo();
@@ -37,24 +34,17 @@ void main() {
     expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
   });
 
-  patrolTest('parity: open Discussion and Replies sheet and close it', (
-    $,
-  ) async {
+  patrolTest('parity: open Discussion and Replies sheet and close it', ($) async {
     await pumpParityHome($);
 
-    final discussionButton = find.textContaining(
-      RegExp(r'^(\d+ Repl(y|ies)|Reply)$'),
-    );
+    final discussionButton = find.textContaining(RegExp(r'^(\d+ Repl(y|ies)|Reply)$'));
     await $(discussionButton).scrollTo();
     await $(discussionButton.first).tap();
     await $.pumpAndSettle();
 
     expect($('Discussion & Replies'), findsOneWidget);
     expect(find.byTooltip('Close discussion'), findsOneWidget);
-    expect(
-      find.textContaining('Share an unhurried, gentle thought'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Share an unhurried, gentle thought'), findsOneWidget);
 
     await $(find.byTooltip('Close discussion')).tap();
     await $.pumpAndSettle();
@@ -62,9 +52,7 @@ void main() {
     expect(find.bySemanticsIdentifier('feed_tab'), findsOneWidget);
   });
 
-  patrolTest('parity: care reactions long-press Praying shows who reacted', (
-    $,
-  ) async {
+  patrolTest('parity: care reactions long-press Praying shows who reacted', ($) async {
     await pumpParityHome($);
 
     final praying = find.textContaining(RegExp(r'^\d+ Praying$'));
@@ -103,24 +91,15 @@ void main() {
       initiallySaved = true;
     }
 
-    final targetCard = find.ancestor(
-      of: targetAction,
-      matching: find.byType(Card),
-    );
-    final bodyFinder = find.descendant(
-      of: targetCard,
-      matching: find.byType(Text),
-    );
+    final targetCard = find.ancestor(of: targetAction, matching: find.byType(Card));
+    final bodyFinder = find.descendant(of: targetCard, matching: find.byType(Text));
     expect(bodyFinder, findsWidgets);
     final bodyWidget = $.tester.widget<Text>(bodyFinder.first);
-    final reflectionBody =
-        bodyWidget.data ?? bodyWidget.textSpan?.toPlainText() ?? '';
+    final reflectionBody = bodyWidget.data ?? bodyWidget.textSpan?.toPlainText() ?? '';
     expect(reflectionBody, isNotEmpty);
 
-    Finder cardForBody() => find.ancestor(
-      of: find.text(reflectionBody),
-      matching: find.byType(Card),
-    );
+    Finder cardForBody() =>
+        find.ancestor(of: find.text(reflectionBody), matching: find.byType(Card));
 
     Finder actionOnCard(String tooltip) =>
         find.descendant(of: cardForBody(), matching: find.byTooltip(tooltip));
@@ -133,10 +112,7 @@ void main() {
     await $(actionOnCard('Save for Later (Private)')).scrollTo();
     await $(actionOnCard('Save for Later (Private)')).tap();
     await $.pumpAndSettle();
-    expect(
-      find.textContaining('Saved to your private Saved for Later space.'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Saved to your private Saved for Later space.'), findsOneWidget);
 
     await $(find.text('View Saved')).tap();
     await $.pumpAndSettle();

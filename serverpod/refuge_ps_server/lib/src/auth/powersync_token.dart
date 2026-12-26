@@ -163,5 +163,4 @@ bool _base64UrlKey(String key) {
   return true;
 }
 
-String _b64Json(Map<String, Object?> value) =>
-    _b64(utf8.encode(jsonEncode(value)));
+String _b64Json(Map<String, Object?> value) => _b64(utf8.encode(jsonEncode(value)));

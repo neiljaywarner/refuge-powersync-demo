@@ -30,9 +30,7 @@ void main() {
     final bundled = BundledTenantPack.minimal(config);
     return ProviderScope(
       overrides: [
-        bundledTenantPackProvider.overrideWith(
-          () => _PinnedBundledTenantPack(bundled),
-        ),
+        bundledTenantPackProvider.overrideWith(() => _PinnedBundledTenantPack(bundled)),
         featureConfigProvider.overrideWithValue(config),
         demoSignedInProvider.overrideWithValue(true),
         demoClockProvider.overrideWithValue(clock),
@@ -41,9 +39,7 @@ void main() {
     );
   }
 
-  patrolWidgetTest('courses only hides community, messages, and notes', (
-    $,
-  ) async {
+  patrolWidgetTest('courses only hides community, messages, and notes', ($) async {
     await $.tester.pumpWidget(app(FeatureConfig.coursesOnly));
     expect($('Courses'), findsOneWidget);
     expect($('Community'), findsNothing);
@@ -63,12 +59,8 @@ void main() {
     expect($('Notes'), findsOneWidget);
   });
 
-  patrolWidgetTest('community without messages hides the message pane', (
-    $,
-  ) async {
-    await $.tester.pumpWidget(
-      app(FeatureConfig.communityWithoutDirectMessages),
-    );
+  patrolWidgetTest('community without messages hides the message pane', ($) async {
+    await $.tester.pumpWidget(app(FeatureConfig.communityWithoutDirectMessages));
     expect($('Community'), findsOneWidget);
     expect($('Messages'), findsNothing);
     expect($('Send a message'), findsNothing);
@@ -78,10 +70,7 @@ void main() {
   testWidgets('swapping the theme repaints the scaffold', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
     Color background() {
-      return tester
-          .widget<MaterialApp>(find.byType(MaterialApp))
-          .theme!
-          .scaffoldBackgroundColor;
+      return tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!.scaffoldBackgroundColor;
     }
 
     final sage = background();
@@ -98,9 +87,7 @@ void main() {
     await tester.tap(finder);
   }
 
-  testWidgets('the double-tap button leaves one note and one inspector row', (
-    tester,
-  ) async {
+  testWidgets('the double-tap button leaves one note and one inspector row', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
     await tapVisible(tester, find.text('Send the same note twice'));
     await tester.pump();
@@ -135,9 +122,7 @@ void main() {
 
   // "Add a reply" is the sync demo shortcut: it calls [DemoSessionNotifier.addReply]
   // immediately (not the thread composer) and queues one PUT sanctuary_comments row.
-  testWidgets('a reply shows under the note and in the inspector', (
-    tester,
-  ) async {
+  testWidgets('a reply shows under the note and in the inspector', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
     await tapVisible(tester, find.text('Send the same note twice'));
     await tester.pump();
@@ -171,20 +156,14 @@ void main() {
     const metrics = RefugeMetrics.sage;
     expect(metrics.copyWith().gap, metrics.gap);
     expect(metrics.copyWith(pad: 4, gap: 2, radius: 1).radius, 1);
-    expect(
-      metrics.lerp(RefugeMetrics.contrast, 1).pad,
-      RefugeMetrics.contrast.pad,
-    );
+    expect(metrics.lerp(RefugeMetrics.contrast, 1).pad, RefugeMetrics.contrast.pad);
     expect(metrics.lerp(null, 0.5).radius, metrics.radius);
     expect(metrics.corner, isA<BorderRadius>());
   });
 
   testWidgets('a theme without metrics fails closed', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
-    expect(
-      () => RefugeMetrics.of(tester.element(find.byType(SizedBox))),
-      throwsStateError,
-    );
+    expect(() => RefugeMetrics.of(tester.element(find.byType(SizedBox))), throwsStateError);
   });
 
   test('demo screens do not hardcode paint', () {
@@ -196,9 +175,7 @@ void main() {
     expect(source, isNot(contains('fontSize')));
   });
 
-  testWidgets('M5 Maestro semantics identifiers render cleanly', (
-    tester,
-  ) async {
+  testWidgets('M5 Maestro semantics identifiers render cleanly', (tester) async {
     await tester.pumpWidget(app(FeatureConfig.communityOnly));
     for (final id in const [
       'sync_status_chip',
@@ -208,9 +185,7 @@ void main() {
       'add_reply_button',
     ]) {
       expect(
-        find.byWidgetPredicate(
-          (w) => w is Semantics && w.properties.identifier == id,
-        ),
+        find.byWidgetPredicate((w) => w is Semantics && w.properties.identifier == id),
         findsOneWidget,
       );
     }

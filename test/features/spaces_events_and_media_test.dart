@@ -12,24 +12,18 @@ import './step/the_community_feed_demo_is_running.dart';
 
 void main() {
   group('''Spaces, weekly study, and composer media edges''', () {
-    testWidgets('''Spaces directory lists sanctuary spaces in sort order''', (
-      tester,
-    ) async {
+    testWidgets('''Spaces directory lists sanctuary spaces in sort order''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await iSeeText(tester, 'Reading table');
       await iSeeText(tester, 'Prayer');
       await iSeeText(tester, 'Study');
       await iSeeText(tester, 'All spaces');
     });
-    testWidgets('''Bema weekly study card is visible on the home feed''', (
-      tester,
-    ) async {
+    testWidgets('''Bema weekly study card is visible on the home feed''', (tester) async {
       await theBemaTenantPackDemoIsRunning(tester);
       await iSeeText(tester, 'Weekly Study Gathering');
     });
-    testWidgets('''Switching spaces hides reflections from other spaces''', (
-      tester,
-    ) async {
+    testWidgets('''Switching spaces hides reflections from other spaces''', (tester) async {
       await theCommunityFeedDemoIsRunning(tester);
       await iTypeInTheComposer(tester, 'A reading table note');
       await iSendTheComposerAndWait(tester);
@@ -59,9 +53,7 @@ void main() {
       await iSendTheComposerAndWait(tester);
       await theLongReflectionAppearsOnce(tester);
     });
-    testWidgets('''Calm media is shown and composer attach is absent''', (
-      tester,
-    ) async {
+    testWidgets('''Calm media is shown and composer attach is absent''', (tester) async {
       await theBelongSignedInDemoIsRunning(tester);
       await iSeeText(tester, 'Calm media');
       await iDontSeeText(tester, 'Attach media');

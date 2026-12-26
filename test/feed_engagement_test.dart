@@ -14,10 +14,7 @@ void main() {
     });
 
     test('uses hours inside a day', () {
-      expect(
-        relativeTimestamp(clock.subtract(const Duration(hours: 3)), clock),
-        '3h ago',
-      );
+      expect(relativeTimestamp(clock.subtract(const Duration(hours: 3)), clock), '3h ago');
     });
   });
 
@@ -122,9 +119,7 @@ void main() {
       final session = container.read(demoSessionProvider);
       expect(session.reflections, isEmpty);
       expect(
-        session.crud.where(
-          (e) => e.op == 'DELETE' && e.table == 'sanctuary_reflections',
-        ),
+        session.crud.where((e) => e.op == 'DELETE' && e.table == 'sanctuary_reflections'),
         hasLength(1),
       );
     });
@@ -134,9 +129,7 @@ void main() {
         overrides: [
           featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
           demoClockProvider.overrideWithValue(clock),
-          feedAsyncDelayProvider.overrideWith(
-            (ref) => const Duration(milliseconds: 50),
-          ),
+          feedAsyncDelayProvider.overrideWith((ref) => const Duration(milliseconds: 50)),
         ],
       );
       addTearDown(container.dispose);
@@ -152,24 +145,15 @@ void main() {
         overrides: [
           featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
           demoClockProvider.overrideWithValue(clock),
-          feedAsyncDelayProvider.overrideWith(
-            (ref) => const Duration(milliseconds: 200),
-          ),
+          feedAsyncDelayProvider.overrideWith((ref) => const Duration(milliseconds: 200)),
         ],
       );
       addTearDown(container.dispose);
       final notifier = container.read(demoSessionProvider.notifier);
       notifier.postReflection('Thread host');
-      final reflectionId = container
-          .read(demoSessionProvider)
-          .reflections
-          .single
-          .id;
+      final reflectionId = container.read(demoSessionProvider).reflections.single.id;
       notifier.openThread(reflectionId);
-      final pending = notifier.postCommentAsync(
-        reflectionId: reflectionId,
-        body: 'Pending reply',
-      );
+      final pending = notifier.postCommentAsync(reflectionId: reflectionId, body: 'Pending reply');
       // Unit scope: real async delay is fine outside widget binding.
       await Future<void>.delayed(const Duration(milliseconds: 20));
       notifier.closeThread();

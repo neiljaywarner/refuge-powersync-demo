@@ -6,10 +6,7 @@ void main() {
   group('FakeAuthGateway', () {
     test('signInWithEmail succeeds for valid credentials', () async {
       final gateway = FakeAuthGateway();
-      final session = await gateway.signInWithEmail(
-        'member@example.com',
-        'correct-password',
-      );
+      final session = await gateway.signInWithEmail('member@example.com', 'correct-password');
       expect(session.status, AuthStatus.signedInVerified);
       expect(session.email, 'member@example.com');
     });
@@ -18,13 +15,7 @@ void main() {
       final gateway = FakeAuthGateway();
       expect(
         () => gateway.signInWithEmail('member@example.com', 'wrong-password'),
-        throwsA(
-          isA<AuthException>().having(
-            (e) => e.code,
-            'code',
-            AuthErrorCode.wrongPassword,
-          ),
-        ),
+        throwsA(isA<AuthException>().having((e) => e.code, 'code', AuthErrorCode.wrongPassword)),
       );
     });
 
@@ -32,22 +23,13 @@ void main() {
       final gateway = FakeAuthGateway();
       expect(
         () => gateway.registerWithEmail('new@example.com', '1234567'),
-        throwsA(
-          isA<AuthException>().having(
-            (e) => e.code,
-            'code',
-            AuthErrorCode.weakPassword,
-          ),
-        ),
+        throwsA(isA<AuthException>().having((e) => e.code, 'code', AuthErrorCode.weakPassword)),
       );
     });
 
     test('registerWithEmail returns unverified first-visit session', () async {
       final gateway = FakeAuthGateway();
-      final session = await gateway.registerWithEmail(
-        'new@example.com',
-        'strong-password',
-      );
+      final session = await gateway.registerWithEmail('new@example.com', 'strong-password');
       expect(session.status, AuthStatus.signedInUnverified);
       expect(session.isFirstVisit, isTrue);
     });

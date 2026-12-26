@@ -27,8 +27,7 @@ class AuthSession {
   final String? displayName;
   final bool isFirstVisit;
 
-  bool get isSignedIn =>
-      status == .signedInUnverified || status == .signedInVerified;
+  bool get isSignedIn => status == .signedInUnverified || status == .signedInVerified;
 
   bool get needsVerification => status == .signedInUnverified;
 }
@@ -82,8 +81,7 @@ class FakeAuthGateway implements AuthGateway {
   Future<void> resendVerification() async {}
 
   @override
-  Future<AuthSession> continueAsGuest() async =>
-      const AuthSession(status: .guest);
+  Future<AuthSession> continueAsGuest() async => const AuthSession(status: .guest);
 
   @override
   Future<void> signOut() async {}

@@ -99,19 +99,14 @@ const demoCourseLesson = CourseLesson(
 /// Resolved playback sources for a course lesson.
 class CourseVideoPlayback {
   /// Creates a playback snapshot from optional lesson metadata.
-  const CourseVideoPlayback({
-    this.muxPlaybackId,
-    this.videoUrl,
-    this.durationSeconds,
-  });
+  const CourseVideoPlayback({this.muxPlaybackId, this.videoUrl, this.durationSeconds});
 
   /// Builds playback from [lesson] metadata.
-  factory CourseVideoPlayback.fromLesson(CourseLesson lesson) =>
-      CourseVideoPlayback(
-        muxPlaybackId: lesson.muxPlaybackId,
-        videoUrl: lesson.videoUrl,
-        durationSeconds: lesson.durationSeconds,
-      );
+  factory CourseVideoPlayback.fromLesson(CourseLesson lesson) => CourseVideoPlayback(
+    muxPlaybackId: lesson.muxPlaybackId,
+    videoUrl: lesson.videoUrl,
+    durationSeconds: lesson.durationSeconds,
+  );
 
   /// Unkeyed stub used when no playback source is configured.
   static const unconfigured = CourseVideoPlayback();

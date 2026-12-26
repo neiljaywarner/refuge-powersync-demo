@@ -47,8 +47,7 @@ class FakeSanctuarySyncStore implements SanctuarySyncStore {
   final List<DeadLetterWrite> _deadEntries = [];
 
   @override
-  List<DeadLetterWrite> get currentDeadLetters =>
-      List.unmodifiable(_deadEntries);
+  List<DeadLetterWrite> get currentDeadLetters => List.unmodifiable(_deadEntries);
 
   void emitReflections(List<ReflectionNote> items) => _reflections.add(items);
 
@@ -89,16 +88,10 @@ class FakeSanctuarySyncStore implements SanctuarySyncStore {
   Future<void> disconnect() async {}
 
   @override
-  Future<void> upsertReflection(
-    ReflectionNote note, {
-    DateTime? createdAt,
-  }) async {}
+  Future<void> upsertReflection(ReflectionNote note, {DateTime? createdAt}) async {}
 
   @override
-  Future<void> upsertComment(
-    CommentNote comment, {
-    DateTime? createdAt,
-  }) async {}
+  Future<void> upsertComment(CommentNote comment, {DateTime? createdAt}) async {}
 
   @override
   Future<void> upsertMessage(

@@ -68,18 +68,8 @@ GatewayWrite planGatewayWrite({
   }
   return switch (op.trim().toUpperCase()) {
     'DELETE' => GatewayWrite(op: 'DELETE', table: table, id: id),
-    'PUT' => GatewayWrite(
-      op: 'PUT',
-      table: table,
-      id: id,
-      opData: opData ?? const {},
-    ),
-    'PATCH' => GatewayWrite(
-      op: 'PATCH',
-      table: table,
-      id: id,
-      opData: opData ?? const {},
-    ),
+    'PUT' => GatewayWrite(op: 'PUT', table: table, id: id, opData: opData ?? const {}),
+    'PATCH' => GatewayWrite(op: 'PATCH', table: table, id: id, opData: opData ?? const {}),
     _ => throw ArgumentError.value(op, 'op', 'Unsupported CRUD op'),
   };
 }
@@ -160,17 +150,10 @@ final class GatewayUploadException implements Exception {
 /// request. Use [postGatewayBatches] for a longer list. [uploadId] names this
 /// attempt. A retry passes the same value. An empty list is not a body
 /// `POST /batch` accepts.
-Map<String, Object?> planGatewayBatch(
-  Iterable<GatewayWrite> writes, {
-  String? uploadId,
-}) {
+Map<String, Object?> planGatewayBatch(Iterable<GatewayWrite> writes, {String? uploadId}) {
   final planned = writes.toList();
   if (planned.isEmpty) {
-    throw ArgumentError.value(
-      writes,
-      'writes',
-      'at least one operation is required',
-    );
+    throw ArgumentError.value(writes, 'writes', 'at least one operation is required');
   }
   final batches = planGatewayBatches(planned, uploadId: uploadId);
   if (batches.length != 1) {
@@ -208,10 +191,7 @@ List<Map<String, Object?>> planGatewayBatches(
   return [
     ...committed,
     for (var index = 0; index < chunks.length; index++)
-      _batchBody(
-        chunks[index],
-        uploadId: _chunkUploadId(uploadId, start + index, chunks[index]),
-      ),
+      _batchBody(chunks[index], uploadId: _chunkUploadId(uploadId, start + index, chunks[index])),
   ];
 }
 
@@ -221,20 +201,11 @@ void _requireUploadId(String? uploadId) {
   }
 }
 
-String? _chunkUploadId(
-  String? uploadId,
-  int index,
-  List<GatewayWrite> writes,
-) => uploadId == null ? null : '$uploadId:$index:${_chunkFingerprint(writes)}';
+String? _chunkUploadId(String? uploadId, int index, List<GatewayWrite> writes) =>
+    uploadId == null ? null : '$uploadId:$index:${_chunkFingerprint(writes)}';
 
 String _chunkFingerprint(List<GatewayWrite> writes) => sha256
-    .convert(
-      utf8.encode(
-        jsonEncode(
-          _canonicalJson([for (final write in writes) write.crudItem]),
-        ),
-      ),
-    )
+    .convert(utf8.encode(jsonEncode(_canonicalJson([for (final write in writes) write.crudItem]))))
     .toString();
 
 /// Map keys are sorted so object order does not change the id. Lists stay
@@ -253,20 +224,12 @@ Object? _canonicalJson(Object? value) {
 /// Server limit for one `uploadId`, including the chunk suffix.
 const _uploadIdMax = 128;
 
-void _requireChunkIds(
-  String? uploadId,
-  List<List<GatewayWrite>> chunks, {
-  int startIndex = 0,
-}) {
+void _requireChunkIds(String? uploadId, List<List<GatewayWrite>> chunks, {int startIndex = 0}) {
   if (uploadId == null) return;
   for (var index = 0; index < chunks.length; index++) {
     final id = _chunkUploadId(uploadId, startIndex + index, chunks[index]);
     if (id != null && id.length > _uploadIdMax) {
-      throw ArgumentError.value(
-        uploadId,
-        'uploadId',
-        'is too long once the chunk suffix is added',
-      );
+      throw ArgumentError.value(uploadId, 'uploadId', 'is too long once the chunk suffix is added');
     }
   }
 }
@@ -282,27 +245,17 @@ List<List<GatewayWrite>> _chunkWrites(
     final next = [...current, write];
     final tooWide = next.length > gatewayBatchLimit;
     final tooBig =
-        _batchBytes(
-          next,
-          uploadId: _chunkUploadId(uploadId, startIndex + batches.length, next),
-        ) >
+        _batchBytes(next, uploadId: _chunkUploadId(uploadId, startIndex + batches.length, next)) >
         gatewayBatchMaxBytes;
     if (!tooWide && !tooBig) {
       current.add(write);
       continue;
     }
-    final aloneIndex =
-        startIndex + (current.isEmpty ? batches.length : batches.length + 1);
+    final aloneIndex = startIndex + (current.isEmpty ? batches.length : batches.length + 1);
     if (current.isEmpty ||
-        _batchBytes([
-              write,
-            ], uploadId: _chunkUploadId(uploadId, aloneIndex, [write])) >
+        _batchBytes([write], uploadId: _chunkUploadId(uploadId, aloneIndex, [write])) >
             gatewayBatchMaxBytes) {
-      throw ArgumentError.value(
-        write.id,
-        'writes',
-        'operation exceeds the batch body limit',
-      );
+      throw ArgumentError.value(write.id, 'writes', 'operation exceeds the batch body limit');
     }
     batches.add([...current]);
     current
@@ -353,10 +306,7 @@ Future<void> postGatewayBatches({
 }) async {
   final pending = writes.toList();
   final rest = unsent.toList();
-  if (pending.isEmpty &&
-      rest.isEmpty &&
-      confirmed.isEmpty &&
-      uncertain.isEmpty) {
+  if (pending.isEmpty && rest.isEmpty && confirmed.isEmpty && uncertain.isEmpty) {
     return;
   }
   final accepted = await _replayConfirmed(
@@ -518,11 +468,7 @@ Future<void> _postFresh(
 }) async {
   if (pending.isEmpty) return;
   final groups = _chunkWrites(pending, uploadId: uploadId, startIndex: start);
-  final planned = planGatewayBatches(
-    pending,
-    uploadId: uploadId,
-    committed: accepted,
-  );
+  final planned = planGatewayBatches(pending, uploadId: uploadId, committed: accepted);
   final fresh = planned.skip(accepted.length).toList();
   var offset = 0;
   for (var index = 0; index < groups.length; index++) {
@@ -548,9 +494,7 @@ Future<void> _postFresh(
       throw GatewayUploadException(
         status,
         confirmed: [...accepted],
-        uncertain: correct
-            ? trailing
-            : [GatewayChunk(body: body, writes: group), ...trailing],
+        uncertain: correct ? trailing : [GatewayChunk(body: body, writes: group), ...trailing],
         pending: correct ? group : const [],
         unsent: [...pending.skip(offset + group.length), ...unsent],
         mayCorrect: correct,
@@ -576,16 +520,9 @@ Future<int> _postChunk(
 /// 401 and 408 are not in this set. An expired token or a timeout does not
 /// prove the chunk was rolled back.
 bool _conclusiveRejection(int status) =>
-    status == 400 ||
-    status == 403 ||
-    status == 409 ||
-    status == 413 ||
-    status == 422;
+    status == 400 || status == 403 || status == 409 || status == 413 || status == 422;
 
-Map<String, Object?> _batchBody(
-  List<GatewayWrite> writes, {
-  String? uploadId,
-}) => {
+Map<String, Object?> _batchBody(List<GatewayWrite> writes, {String? uploadId}) => {
   'uploadId': ?uploadId,
   'crud': [for (final write in writes) write.crudItem],
 };
@@ -596,16 +533,12 @@ int _batchBytes(List<GatewayWrite> writes, {String? uploadId}) =>
 Map<String, Object?>? _snapshot(Map<String, Object?>? value) =>
     value == null ? null : _snapshotMap(value);
 
-Map<String, Object?> _snapshotMap(Map<dynamic, dynamic> value) =>
-    Map<String, Object?>.unmodifiable({
-      for (final entry in value.entries)
-        '${entry.key}': _snapshotValue(entry.value),
-    });
+Map<String, Object?> _snapshotMap(Map<dynamic, dynamic> value) => Map<String, Object?>.unmodifiable(
+  {for (final entry in value.entries) '${entry.key}': _snapshotValue(entry.value)},
+);
 
 Object? _snapshotValue(Object? value) => switch (value) {
   Map() => _snapshotMap(value),
-  List() => List<Object?>.unmodifiable([
-    for (final item in value) _snapshotValue(item),
-  ]),
+  List() => List<Object?>.unmodifiable([for (final item in value) _snapshotValue(item)]),
   _ => value,
 };

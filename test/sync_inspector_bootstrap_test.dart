@@ -17,83 +17,66 @@ import 'package:refuge_ui/refuge_ui.dart';
 
 void main() {
   group('DeadLetterWrite inspector labels', () {
-    test(
-      'HTTP rejections keep the status code and expose a truncated message',
-      () {
-        final write = DeadLetterWrite(
-          op: 'PUT',
-          table: 'sanctuary_reflections',
-          id: 'r-bad',
-          status: 403,
-          message: 'Forbidden cross-owner write',
-          recordedAt: DateTime.utc(2026, 12, 19),
-        );
-        expect(write.isLocalError, isFalse);
-        expect(write.line, 'Rejected (403) PUT sanctuary_reflections (r-bad)');
-        expect(write.inspectorMessage, 'Forbidden cross-owner write');
-      },
-    );
+    test('HTTP rejections keep the status code and expose a truncated message', () {
+      final write = DeadLetterWrite(
+        op: 'PUT',
+        table: 'sanctuary_reflections',
+        id: 'r-bad',
+        status: 403,
+        message: 'Forbidden cross-owner write',
+        recordedAt: DateTime.utc(2026, 12, 19),
+      );
+      expect(write.isLocalError, isFalse);
+      expect(write.line, 'Rejected (403) PUT sanctuary_reflections (r-bad)');
+      expect(write.inspectorMessage, 'Forbidden cross-owner write');
+    });
 
-    test(
-      'local SQLite stream errors are labeled Local error and include the message',
-      () {
-        final write = DeadLetterWrite(
-          op: 'STORE',
-          table: 'sqlite',
-          id: 'stream',
-          status: 0,
-          message: 'Bad state: initialize() must be called before watch()',
-          recordedAt: DateTime.utc(2026, 12, 19),
-        );
-        expect(write.isLocalError, isTrue);
-        expect(write.line, isNot(contains('Rejected (500)')));
-        expect(write.line, isNot(contains('(500)')));
-        expect(
-          write.line,
-          'Local error STORE sqlite (stream): '
-          'Bad state: initialize() must be called before watch()',
-        );
-      },
-    );
+    test('local SQLite stream errors are labeled Local error and include the message', () {
+      final write = DeadLetterWrite(
+        op: 'STORE',
+        table: 'sqlite',
+        id: 'stream',
+        status: 0,
+        message: 'Bad state: initialize() must be called before watch()',
+        recordedAt: DateTime.utc(2026, 12, 19),
+      );
+      expect(write.isLocalError, isTrue);
+      expect(write.line, isNot(contains('Rejected (500)')));
+      expect(write.line, isNot(contains('(500)')));
+      expect(
+        write.line,
+        'Local error STORE sqlite (stream): '
+        'Bad state: initialize() must be called before watch()',
+      );
+    });
 
     test('inspector messages redact tokens and truncate long text', () {
-      const jwt =
-          'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtYXlhIn0.signature';
+      const jwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtYXlhIn0.signature';
       final write = DeadLetterWrite(
         op: 'CONNECT',
         table: 'powersync',
         id: 'connection',
         status: 0,
-        message:
-            'Authorization: Bearer $jwt firebaseIdToken=$jwt ${'detail ' * 40}',
+        message: 'Authorization: Bearer $jwt firebaseIdToken=$jwt ${'detail ' * 40}',
         recordedAt: DateTime.utc(2026, 12, 19),
       );
       expect(write.inspectorMessage, isNot(contains(jwt)));
       expect(write.inspectorMessage, contains('[redacted'));
-      expect(
-        write.inspectorMessage.length,
-        lessThanOrEqualTo(deadLetterInspectorMessageLimit + 1),
-      );
-      expect(
-        write.line,
-        startsWith('Local error CONNECT powersync (connection)'),
-      );
+      expect(write.inspectorMessage.length, lessThanOrEqualTo(deadLetterInspectorMessageLimit + 1));
+      expect(write.line, startsWith('Local error CONNECT powersync (connection)'));
       expect(write.line, isNot(contains(jwt)));
     });
 
-    test(
-      'sanitizer redacts quoted JSON credential fields before truncation',
-      () {
-        const secret = 'opaque-refresh-secret-value';
-        final sanitized = sanitizeDeadLetterMessage(
-          '{"refresh_token":"$secret","firebaseIdToken":"$secret"}',
-        );
-        expect(sanitized, isNot(contains(secret)));
-        expect(sanitized, contains('refresh_token=[redacted]'));
-        expect(sanitized, contains('firebaseIdToken=[redacted]'));
-        expect(sanitized, isNot(contains(r'$1=')));
-      },
-    );
+    test('sanitizer redacts quoted JSON credential fields before truncation', () {
+      const secret = 'opaque-refresh-secret-value';
+      final sanitized = sanitizeDeadLetterMessage(
+        '{"refresh_token":"$secret","firebaseIdToken":"$secret"}',
+      );
+      expect(sanitized, isNot(contains(secret)));
+      expect(sanitized, contains('refresh_token=[redacted]'));
+      expect(sanitized, contains('firebaseIdToken=[redacted]'));
+      expect(sanitized, isNot(contains(r'$1=')));
+    });
   });
 
   group('DemoSessionNotifier store bootstrap', () {
@@ -132,131 +115,103 @@ void main() {
       expect(store.connectCalls, 0);
     });
 
-    test(
-      'seeded sessions honor startup offline when no live store is attached',
-      () {
-        const pack = BundledTenantPack(
-          slug: 'belong',
-          displayName: 'Belong',
-          primaryColorHex: '#0F766E',
-          featureConfig: FeatureConfig.communityOnly,
-          copy: {},
-          showWeeklyStudyCard: false,
-          seedReflections: [
-            TenantSeedReflection(
-              id: 'seed-1',
-              authorName: 'Seed',
-              body: 'Seeded note',
-            ),
-          ],
-        );
-        final container = ProviderContainer(
-          overrides: [
-            featureConfigProvider.overrideWithValue(
-              FeatureConfig.communityOnly,
-            ),
-            applyTenantSeedProvider.overrideWithValue(true),
-            demoStartsOfflineProvider.overrideWithValue(true),
-            bundledTenantPackProvider.overrideWith(
-              () => _PinnedBundledTenantPack(pack),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
+    test('seeded sessions honor startup offline when no live store is attached', () {
+      const pack = BundledTenantPack(
+        slug: 'belong',
+        displayName: 'Belong',
+        primaryColorHex: '#0F766E',
+        featureConfig: FeatureConfig.communityOnly,
+        copy: {},
+        showWeeklyStudyCard: false,
+        seedReflections: [
+          TenantSeedReflection(id: 'seed-1', authorName: 'Seed', body: 'Seeded note'),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+          applyTenantSeedProvider.overrideWithValue(true),
+          demoStartsOfflineProvider.overrideWithValue(true),
+          bundledTenantPackProvider.overrideWith(() => _PinnedBundledTenantPack(pack)),
+        ],
+      );
+      addTearDown(container.dispose);
 
-        final session = container.read(demoSessionProvider);
-        expect(session.offline, isTrue);
-        expect(session.liveSyncState, isNull);
-        expect(session.reflections.single.body, 'Seeded note');
-      },
-    );
+      final session = container.read(demoSessionProvider);
+      expect(session.offline, isTrue);
+      expect(session.liveSyncState, isNull);
+      expect(session.reflections.single.body, 'Seeded note');
+    });
 
-    test(
-      'startup offline without a store keeps pending count on local crud',
-      () {
-        final container = ProviderContainer(
-          overrides: [
-            featureConfigProvider.overrideWithValue(
-              FeatureConfig.communityOnly,
-            ),
-            demoStartsOfflineProvider.overrideWithValue(true),
-          ],
-        );
-        addTearDown(container.dispose);
+    test('startup offline without a store keeps pending count on local crud', () {
+      final container = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+          demoStartsOfflineProvider.overrideWithValue(true),
+        ],
+      );
+      addTearDown(container.dispose);
 
-        final notifier = container.read(demoSessionProvider.notifier);
-        notifier.postReflection('Queued while offline');
-        final session = container.read(demoSessionProvider);
-        expect(session.offline, isTrue);
-        expect(session.liveSyncState, isNull);
-        expect(session.effectivePendingCount, session.crud.length);
-        expect(session.effectivePendingCount, greaterThan(0));
-      },
-    );
+      final notifier = container.read(demoSessionProvider.notifier);
+      notifier.postReflection('Queued while offline');
+      final session = container.read(demoSessionProvider);
+      expect(session.offline, isTrue);
+      expect(session.liveSyncState, isNull);
+      expect(session.effectivePendingCount, session.crud.length);
+      expect(session.effectivePendingCount, greaterThan(0));
+    });
 
-    test(
-      'records a local CONNECT error without crashing when connect throws',
-      () async {
-        final store = _RecordingSyncStore(connectError: StateError('no radio'));
-        addTearDown(store.close);
-        final container = ProviderContainer(
-          overrides: [
-            featureConfigProvider.overrideWithValue(
-              FeatureConfig.communityOnly,
-            ),
-            sanctuarySyncStoreProvider.overrideWithValue(store),
-          ],
-        );
-        addTearDown(container.dispose);
+    test('records a local CONNECT error without crashing when connect throws', () async {
+      final store = _RecordingSyncStore(connectError: StateError('no radio'));
+      addTearDown(store.close);
+      final container = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+          sanctuarySyncStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(container.dispose);
 
-        container.read(demoSessionProvider);
-        await Future<void>.delayed(Duration.zero);
-        final session = container.read(demoSessionProvider);
-        expect(session.deadLetters, hasLength(1));
-        expect(session.deadLetters.single.status, 0);
-        expect(
-          session.deadLetters.single.line,
-          contains('Local error CONNECT powersync (connection)'),
-        );
-        expect(session.deadLetters.single.line, contains('no radio'));
-        expect(session.deadLetters.single.line, isNot(contains('(500)')));
-      },
-    );
+      container.read(demoSessionProvider);
+      await Future<void>.delayed(Duration.zero);
+      final session = container.read(demoSessionProvider);
+      expect(session.deadLetters, hasLength(1));
+      expect(session.deadLetters.single.status, 0);
+      expect(
+        session.deadLetters.single.line,
+        contains('Local error CONNECT powersync (connection)'),
+      );
+      expect(session.deadLetters.single.line, contains('no radio'));
+      expect(session.deadLetters.single.line, isNot(contains('(500)')));
+    });
 
-    test(
-      'SQLite watch stream errors are local inspector lines, not HTTP 500s',
-      () async {
-        final store = _RecordingSyncStore(
-          reflections: Stream.error(StateError('sqlite worker closed')),
-        );
-        addTearDown(store.close);
-        final container = ProviderContainer(
-          overrides: [
-            featureConfigProvider.overrideWithValue(
-              FeatureConfig.communityOnly,
-            ),
-            sanctuarySyncStoreProvider.overrideWithValue(store),
-          ],
-        );
-        addTearDown(container.dispose);
+    test('SQLite watch stream errors are local inspector lines, not HTTP 500s', () async {
+      final store = _RecordingSyncStore(
+        reflections: Stream.error(StateError('sqlite worker closed')),
+      );
+      addTearDown(store.close);
+      final container = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+          sanctuarySyncStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(container.dispose);
 
-        container.read(demoSessionProvider);
-        await Future<void>.delayed(Duration.zero);
-        final session = container.read(demoSessionProvider);
-        expect(session.deadLetters, isNotEmpty);
-        expect(session.deadLetters.every((entry) => entry.status == 0), isTrue);
-        expect(
-          session.deadLetters.map((entry) => entry.line),
-          contains(
-            'Local error STORE sqlite (stream): Bad state: sqlite worker closed',
-          ),
-        );
-        expect(
-          session.deadLetters.map((entry) => entry.line).join('\n'),
-          isNot(contains('Rejected (500) STORE sqlite (stream)')),
-        );
-      },
-    );
+      container.read(demoSessionProvider);
+      await Future<void>.delayed(Duration.zero);
+      final session = container.read(demoSessionProvider);
+      expect(session.deadLetters, isNotEmpty);
+      expect(session.deadLetters.every((entry) => entry.status == 0), isTrue);
+      expect(
+        session.deadLetters.map((entry) => entry.line),
+        contains('Local error STORE sqlite (stream): Bad state: sqlite worker closed'),
+      );
+      expect(
+        session.deadLetters.map((entry) => entry.line).join('\n'),
+        isNot(contains('Rejected (500) STORE sqlite (stream)')),
+      );
+    });
   });
 
   group('LivePowerSyncStore.open bootstrap', () {
@@ -270,10 +225,75 @@ void main() {
       if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
     });
 
-    test(
-      'awaits initialize before watch streams and does not emit STORE sqlite errors',
-      () async {
-        final store = await LivePowerSyncStore.open(
+    test('awaits initialize before watch streams and does not emit STORE sqlite errors', () async {
+      final store = await LivePowerSyncStore.open(
+        path: '${tempDir.path}/boot.sqlite',
+        endpoints: const RefugeEndpointConfig(
+          gatewayBaseUrl: 'http://127.0.0.1:8182',
+          powerSyncUrl: 'http://127.0.0.1:8085',
+        ),
+        config: FeatureConfig.communityOnly,
+        getFirebaseIdToken: () async => null,
+      );
+      addTearDown(store.close);
+
+      expect(await store.watchReflections().first, isEmpty);
+      expect(await store.watchComments().first, isEmpty);
+      expect(await store.watchMessages().first, isEmpty);
+      expect(await store.watchPendingCount().first, 0);
+
+      final container = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+          sanctuarySyncStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(demoSessionProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final session = container.read(demoSessionProvider);
+      expect(
+        session.deadLetters.where((entry) => entry.op == 'STORE' && entry.table == 'sqlite'),
+        isEmpty,
+      );
+      expect(
+        session.deadLetters.map((entry) => entry.line).join('\n'),
+        isNot(contains('STORE sqlite (stream)')),
+      );
+    });
+  });
+
+  group('RefugeBootstrapApp store initialize', () {
+    setUp(rootBundle.clear);
+
+    testWidgets('shows retry when PowerSync initialize fails instead of skipping runApp', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: RefugeBootstrapApp(openStore: () async => throw StateError('sqlite init failed')),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Failed to start:'), findsOneWidget);
+      expect(find.textContaining('sqlite init failed'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('successful bootstrap binds the store and persists edits to SQLite', (
+      tester,
+    ) async {
+      final tempDir = Directory.systemTemp.createTempSync('refuge_ps_ui_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      late final LivePowerSyncStore store;
+      // PowerSync initialize uses real I/O that FakeAsync never completes.
+      await tester.runAsync(() async {
+        store = await LivePowerSyncStore.open(
           path: '${tempDir.path}/boot.sqlite',
           endpoints: const RefugeEndpointConfig(
             gatewayBaseUrl: 'http://127.0.0.1:8182',
@@ -282,127 +302,45 @@ void main() {
           config: FeatureConfig.communityOnly,
           getFirebaseIdToken: () async => null,
         );
-        addTearDown(store.close);
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [demoStartsOfflineProvider.overrideWithValue(true)],
+          child: RefugeBootstrapApp(openStore: () async => store),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(RefugePowerSyncDemoApp), findsOneWidget);
 
-        expect(await store.watchReflections().first, isEmpty);
-        expect(await store.watchComments().first, isEmpty);
-        expect(await store.watchMessages().first, isEmpty);
-        expect(await store.watchPendingCount().first, 0);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(RefugePowerSyncDemoApp)),
+      );
+      expect(container.read(sanctuarySyncStoreProvider), same(store));
 
-        final container = ProviderContainer(
-          overrides: [
-            featureConfigProvider.overrideWithValue(
-              FeatureConfig.communityOnly,
-            ),
-            sanctuarySyncStoreProvider.overrideWithValue(store),
-          ],
-        );
-        addTearDown(container.dispose);
+      // Persist uses real SQLite I/O, so the write must start on the real
+      // async clock; FakeAsync never completes that Future.
+      await tester.runAsync(() async {
+        container.read(demoSessionProvider.notifier).postReflection('Bootstrap persisted note');
+        await container.read(demoSessionProvider.notifier).flush();
+      });
+      await tester.pump();
 
-        container.read(demoSessionProvider);
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-        final session = container.read(demoSessionProvider);
-        expect(
-          session.deadLetters.where(
-            (entry) => entry.op == 'STORE' && entry.table == 'sqlite',
-          ),
-          isEmpty,
-        );
-        expect(
-          session.deadLetters.map((entry) => entry.line).join('\n'),
-          isNot(contains('STORE sqlite (stream)')),
-        );
-      },
-    );
-  });
-
-  group('RefugeBootstrapApp store initialize', () {
-    setUp(rootBundle.clear);
-
-    testWidgets(
-      'shows retry when PowerSync initialize fails instead of skipping runApp',
-      (tester) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            child: RefugeBootstrapApp(
-              openStore: () async => throw StateError('sqlite init failed'),
-            ),
-          ),
-        );
-        await tester.pump();
-        await tester.pumpAndSettle();
-        expect(find.textContaining('Failed to start:'), findsOneWidget);
-        expect(find.textContaining('sqlite init failed'), findsOneWidget);
-        expect(find.text('Retry'), findsOneWidget);
-        expect(find.byType(CircularProgressIndicator), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'successful bootstrap binds the store and persists edits to SQLite',
-      (tester) async {
-        final tempDir = Directory.systemTemp.createTempSync('refuge_ps_ui_');
-        addTearDown(() {
-          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
-        });
-        late final LivePowerSyncStore store;
-        // PowerSync initialize uses real I/O that FakeAsync never completes.
-        await tester.runAsync(() async {
-          store = await LivePowerSyncStore.open(
-            path: '${tempDir.path}/boot.sqlite',
-            endpoints: const RefugeEndpointConfig(
-              gatewayBaseUrl: 'http://127.0.0.1:8182',
-              powerSyncUrl: 'http://127.0.0.1:8085',
-            ),
-            config: FeatureConfig.communityOnly,
-            getFirebaseIdToken: () async => null,
-          );
-        });
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [demoStartsOfflineProvider.overrideWithValue(true)],
-            child: RefugeBootstrapApp(openStore: () async => store),
-          ),
-        );
-        await tester.pump();
-        expect(find.byType(RefugePowerSyncDemoApp), findsOneWidget);
-
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(RefugePowerSyncDemoApp)),
-        );
-        expect(container.read(sanctuarySyncStoreProvider), same(store));
-
-        // Persist uses real SQLite I/O, so the write must start on the real
-        // async clock; FakeAsync never completes that Future.
-        await tester.runAsync(() async {
-          container
-              .read(demoSessionProvider.notifier)
-              .postReflection('Bootstrap persisted note');
-          await container.read(demoSessionProvider.notifier).flush();
-        });
-        await tester.pump();
-
-        final row = await tester.runAsync(
-          () => store.database.get(
-            'SELECT count(*) AS count FROM sanctuary_reflections',
-          ),
-        );
-        expect(row!['count'], 1);
-        expect(
-          container.read(demoSessionProvider).reflections.single.body,
-          'Bootstrap persisted note',
-        );
-      },
-    );
+      final row = await tester.runAsync(
+        () => store.database.get('SELECT count(*) AS count FROM sanctuary_reflections'),
+      );
+      expect(row!['count'], 1);
+      expect(
+        container.read(demoSessionProvider).reflections.single.body,
+        'Bootstrap persisted note',
+      );
+    });
   });
 }
 
 /// Stream-backed store that records connect/disconnect for bootstrap tests.
 class _RecordingSyncStore implements SanctuarySyncStore {
-  _RecordingSyncStore({
-    this.connectError,
-    Stream<List<ReflectionNote>>? reflections,
-  }) : _reflections = reflections ?? Stream<List<ReflectionNote>>.multi((_) {});
+  _RecordingSyncStore({this.connectError, Stream<List<ReflectionNote>>? reflections})
+    : _reflections = reflections ?? Stream<List<ReflectionNote>>.multi((_) {});
 
   final Object? connectError;
   final Stream<List<ReflectionNote>> _reflections;
@@ -446,16 +384,10 @@ class _RecordingSyncStore implements SanctuarySyncStore {
   }
 
   @override
-  Future<void> upsertReflection(
-    ReflectionNote note, {
-    DateTime? createdAt,
-  }) async {}
+  Future<void> upsertReflection(ReflectionNote note, {DateTime? createdAt}) async {}
 
   @override
-  Future<void> upsertComment(
-    CommentNote comment, {
-    DateTime? createdAt,
-  }) async {}
+  Future<void> upsertComment(CommentNote comment, {DateTime? createdAt}) async {}
 
   @override
   Future<void> upsertMessage(

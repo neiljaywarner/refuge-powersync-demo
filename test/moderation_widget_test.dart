@@ -42,25 +42,19 @@ Future<void> pauseAccountFromSettings(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('blocked author notes disappear and return on unblock', (
-    tester,
-  ) async {
+  testWidgets('blocked author notes disappear and return on unblock', (tester) async {
     useTallSurface(tester);
     await tester.pumpWidget(buildFeedDemo(sendDelay: Duration.zero));
     await feedSettle(tester);
 
     await tapOn(tester, find.widgetWithText(TextButton, 'Alex'));
-    await tester.enterText(
-      find.byKey(const Key('feed_composer_field')),
-      'Alex note',
-    );
+    await tester.enterText(find.byKey(const Key('feed_composer_field')), 'Alex note');
     await tapOn(tester, find.byKey(const Key('feed_composer_send')));
     await feedSettle(tester);
     expect(find.text('Alex note'), findsOneWidget);
-    await feedNotifier(tester).postCommentAsync(
-      reflectionId: reflectionIdFor(tester, 'Alex note'),
-      body: 'Alex reply',
-    );
+    await feedNotifier(
+      tester,
+    ).postCommentAsync(reflectionId: reflectionIdFor(tester, 'Alex note'), body: 'Alex reply');
     await tester.pump();
     expect(find.text('Alex reply'), findsOneWidget);
 
@@ -79,10 +73,7 @@ void main() {
     await tester.pumpWidget(buildFeedDemo(sendDelay: Duration.zero));
     await feedSettle(tester);
     await tapOn(tester, find.widgetWithText(TextButton, 'Alex'));
-    await tester.enterText(
-      find.byKey(const Key('feed_composer_field')),
-      'Needs a look',
-    );
+    await tester.enterText(find.byKey(const Key('feed_composer_field')), 'Needs a look');
     await tapOn(tester, find.byKey(const Key('feed_composer_send')));
     await feedSettle(tester);
 
@@ -97,15 +88,10 @@ void main() {
     final reports = feedContainer(tester).read(moderationProvider).reports;
     expect(reports, hasLength(1));
     expect(reports.single.reason, ReportReason.harmful);
-    expect(
-      find.text('Report saved. A person will look at this.'),
-      findsOneWidget,
-    );
+    expect(find.text('Report saved. A person will look at this.'), findsOneWidget);
   });
 
-  testWidgets('pause and resume show the banner and restore the directory', (
-    tester,
-  ) async {
+  testWidgets('pause and resume show the banner and restore the directory', (tester) async {
     useTallSurface(tester);
     await tester.pumpWidget(buildFeedDemo());
     await feedSettle(tester);
@@ -122,9 +108,7 @@ void main() {
     expect(find.byKey(const Key('account_paused_banner')), findsNothing);
   });
 
-  testWidgets('delete confirm shows a spinner and ignores a second tap', (
-    tester,
-  ) async {
+  testWidgets('delete confirm shows a spinner and ignores a second tap', (tester) async {
     useTallSurface(tester);
     await tester.pumpWidget(
       ProviderScope(
@@ -132,9 +116,7 @@ void main() {
           featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
           demoClockProvider.overrideWithValue(feedBddClock),
           feedAsyncDelayProvider.overrideWith((ref) => Duration.zero),
-          moderationDelayProvider.overrideWithValue(
-            const Duration(milliseconds: 400),
-          ),
+          moderationDelayProvider.overrideWithValue(const Duration(milliseconds: 400)),
         ],
         child: const RefugePowerSyncDemoApp(),
       ),
@@ -152,93 +134,78 @@ void main() {
 
     final state = feedContainer(tester).read(moderationProvider);
     expect(state.standingFor('maya'), AccountStanding.deletionRequested);
-    expect(
-      state.queue.where((row) => row.table == 'account_standings'),
-      hasLength(1),
-    );
+    expect(state.queue.where((row) => row.table == 'account_standings'), hasLength(1));
     expect(find.byKey(const Key('account_deletion_notice')), findsOneWidget);
   });
 
-  testWidgets(
-    'paused member who requests deletion stays hidden from other directories',
-    (tester) async {
-      useTallSurface(tester);
-      await tester.pumpWidget(buildFeedDemo());
-      await feedSettle(tester);
-      await pauseAccountFromSettings(tester);
-      await openAccountSettings(tester);
-      await tapOn(tester, find.byKey(const Key('account_delete')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('account_delete_confirm')));
-      await tester.pumpAndSettle();
+  testWidgets('paused member who requests deletion stays hidden from other directories', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(buildFeedDemo());
+    await feedSettle(tester);
+    await pauseAccountFromSettings(tester);
+    await openAccountSettings(tester);
+    await tapOn(tester, find.byKey(const Key('account_delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account_delete_confirm')));
+    await tester.pumpAndSettle();
 
-      await tapOn(tester, find.widgetWithText(TextButton, 'Alex'));
-      await tapOn(tester, find.byKey(const Key('bottom_nav_tab_search')));
-      expect(find.byKey(const Key('member_directory_row_maya')), findsNothing);
-      expect(
-        find.byKey(const Key('member_directory_row_alex')),
-        findsOneWidget,
-      );
+    await tapOn(tester, find.widgetWithText(TextButton, 'Alex'));
+    await tapOn(tester, find.byKey(const Key('bottom_nav_tab_search')));
+    expect(find.byKey(const Key('member_directory_row_maya')), findsNothing);
+    expect(find.byKey(const Key('member_directory_row_alex')), findsOneWidget);
 
-      await tapOn(tester, find.widgetWithText(TextButton, 'Maya'));
-      await tapOn(tester, find.byKey(const Key('bottom_nav_tab_search')));
-      expect(
-        find.byKey(const Key('member_directory_row_maya')),
-        findsOneWidget,
-      );
-    },
-  );
+    await tapOn(tester, find.widgetWithText(TextButton, 'Maya'));
+    await tapOn(tester, find.byKey(const Key('bottom_nav_tab_search')));
+    expect(find.byKey(const Key('member_directory_row_maya')), findsOneWidget);
+  });
 
-  testWidgets(
-    'report sheet stays reachable on a short viewport with large text',
-    (tester) async {
-      tester.view.physicalSize = const Size(320, 480);
-      tester.view.devicePixelRatio = 1;
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  testWidgets('report sheet stays reachable on a short viewport with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: Consumer(
-                builder: (context, ref, _) => TextButton(
-                  onPressed: () => showReportSheet(
-                    context: context,
-                    ref: ref,
-                    kind: ReportedContentKind.reflection,
-                    targetId: 'note-1',
-                    authorId: 'alex',
-                  ),
-                  child: const Text('Open report'),
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () => showReportSheet(
+                  context: context,
+                  ref: ref,
+                  kind: ReportedContentKind.reflection,
+                  targetId: 'note-1',
+                  authorId: 'alex',
                 ),
+                child: const Text('Open report'),
               ),
             ),
           ),
         ),
-      );
-      await tester.tap(find.text('Open report'));
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.tap(find.text('Open report'));
+    await tester.pumpAndSettle();
 
-      expect(tester.takeException(), isNull);
-      expect(find.text('Tell us what is wrong'), findsOneWidget);
-      await tester.ensureVisible(find.byKey(const Key('report_submit')));
-      await tester.pump();
-      expect(find.byKey(const Key('report_submit')), findsOneWidget);
-      expect(tester.takeException(), isNull);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Tell us what is wrong'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('report_submit')));
+    await tester.pump();
+    expect(find.byKey(const Key('report_submit')), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
-      await tester.ensureVisible(find.text('This feels harmful'));
-      await tester.tap(find.text('This feels harmful'));
-      await tester.pump();
-      await tester.ensureVisible(find.byKey(const Key('report_submit')));
-      await tester.tap(find.byKey(const Key('report_submit')));
-      await tester.pumpAndSettle();
-      final container = ProviderScope.containerOf(
-        tester.element(find.text('Open report')),
-      );
-      expect(container.read(moderationProvider).reports, hasLength(1));
-    },
-  );
+    await tester.ensureVisible(find.text('This feels harmful'));
+    await tester.tap(find.text('This feels harmful'));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('report_submit')));
+    await tester.tap(find.byKey(const Key('report_submit')));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.text('Open report')));
+    expect(container.read(moderationProvider).reports, hasLength(1));
+  });
 }

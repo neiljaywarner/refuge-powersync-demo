@@ -26,10 +26,7 @@ final class AppFontTextScaler extends TextScaler {
   double get textScaleFactor => _system.textScaleFactor * _multiplier;
 
   @override
-  TextScaler clamp({
-    double minScaleFactor = 0,
-    double maxScaleFactor = double.infinity,
-  }) {
+  TextScaler clamp({double minScaleFactor = 0, double maxScaleFactor = double.infinity}) {
     final safeMultiplier = _multiplier == 0 ? 1.0 : _multiplier;
     return AppFontTextScaler(
       _system.clamp(
@@ -42,9 +39,7 @@ final class AppFontTextScaler extends TextScaler {
 
   @override
   bool operator ==(Object other) =>
-      other is AppFontTextScaler &&
-      other._system == _system &&
-      other._multiplier == _multiplier;
+      other is AppFontTextScaler && other._system == _system && other._multiplier == _multiplier;
 
   @override
   int get hashCode => Object.hash(_system, _multiplier);
@@ -82,10 +77,7 @@ class TenantThemePalette {
   );
 
   /// Alternate tenant used in tests to prove token wiring.
-  static const altDemo = TenantThemePalette(
-    sagePrimary: Color(0xFF2F6B8F),
-    label: 'alt_demo',
-  );
+  static const altDemo = TenantThemePalette(sagePrimary: Color(0xFF2F6B8F), label: 'alt_demo');
 
   /// Primary accent when [SensoryMode.sage] is active.
   final Color sagePrimary;
@@ -220,8 +212,7 @@ final class _JsonPreferenceStore {
     return _readPersistedMap();
   }
 
-  Future<Map<String, String>> _readPersistedMap() async =>
-      decodePreferenceMap(await _readRaw());
+  Future<Map<String, String>> _readPersistedMap() async => decodePreferenceMap(await _readRaw());
 
   Future<void> _persistMap(Map<String, String> map) async {
     await beforePersist?.call();
@@ -268,11 +259,8 @@ final class FileSensoryPersistence implements SensoryPersistence {
     @visibleForTesting Future<void> Function(File tempFile)? onTempWritten,
   }) : _store = _JsonPreferenceStore(
          readRaw: () => readSensoryPreferenceFileRaw(_file),
-         writeRaw: (encoded) => writePreferenceFileAtomically(
-           _file,
-           encoded,
-           onTempWritten: onTempWritten,
-         ),
+         writeRaw: (encoded) =>
+             writePreferenceFileAtomically(_file, encoded, onTempWritten: onTempWritten),
          beforePersist: beforePersist,
        );
 
@@ -283,8 +271,7 @@ final class FileSensoryPersistence implements SensoryPersistence {
   File get file => _file;
 
   @override
-  Set<String> get lastCommittedPreferenceKeys =>
-      _store.lastCommittedPreferenceKeys;
+  Set<String> get lastCommittedPreferenceKeys => _store.lastCommittedPreferenceKeys;
 
   @override
   Future<FontScale?> readFontScale() => _store.readFontScale();
@@ -316,8 +303,7 @@ final class JsonEncodedSensoryPersistence implements SensoryPersistence {
   final _JsonPreferenceStore _store;
 
   @override
-  Set<String> get lastCommittedPreferenceKeys =>
-      _store.lastCommittedPreferenceKeys;
+  Set<String> get lastCommittedPreferenceKeys => _store.lastCommittedPreferenceKeys;
 
   @override
   Future<FontScale?> readFontScale() => _store.readFontScale();
@@ -349,8 +335,7 @@ final class WebSensoryPersistence implements SensoryPersistence {
   final _JsonPreferenceStore _store;
 
   @override
-  Set<String> get lastCommittedPreferenceKeys =>
-      _store.lastCommittedPreferenceKeys;
+  Set<String> get lastCommittedPreferenceKeys => _store.lastCommittedPreferenceKeys;
 
   @override
   Future<FontScale?> readFontScale() => _store.readFontScale();
@@ -370,8 +355,7 @@ File defaultSensoryPrefsFile() {
   if (kIsWeb) {
     return File('');
   }
-  final home =
-      Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
+  final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
   final base = home ?? Directory.systemTemp.path;
   return File(
     '$base${Platform.pathSeparator}.refuge_powersync_demo'
@@ -403,9 +387,7 @@ final class SensorySaveError {
 }
 
 /// Active sensory preference save failure, if any.
-final sensorySaveFailureProvider = StateProvider<SensorySaveError?>(
-  (ref) => null,
-);
+final sensorySaveFailureProvider = StateProvider<SensorySaveError?>((ref) => null);
 
 Future<void> _reconcileSensorySaveFailure(
   ProviderContainer container,
@@ -429,15 +411,10 @@ Future<void> _persistSensoryPreferences(ProviderContainer container) async {
   final store = container.read(sensoryPersistenceProvider);
   final mode = container.read(sensoryModeProvider);
   final scale = container.read(fontScaleProvider);
-  final modeMutationGeneration = container.read(
-    sensoryUserModeMutationGenerationProvider,
-  );
-  final scaleMutationGeneration = container.read(
-    sensoryUserFontScaleMutationGenerationProvider,
-  );
+  final modeMutationGeneration = container.read(sensoryUserModeMutationGenerationProvider);
+  final scaleMutationGeneration = container.read(sensoryUserFontScaleMutationGenerationProvider);
   final writeMode =
-      container.read(sensoryModeHydratedProvider) ||
-      container.read(sensoryModeDirtyProvider);
+      container.read(sensoryModeHydratedProvider) || container.read(sensoryModeDirtyProvider);
   final writeScale =
       container.read(sensoryFontScaleHydratedProvider) ||
       container.read(sensoryFontScaleDirtyProvider);
@@ -458,31 +435,25 @@ Future<void> _persistSensoryPreferences(ProviderContainer container) async {
     }
   }
   if (scaleFailure != null) {
-    container
-        .read(sensorySaveFailureProvider.notifier)
-        .state = const SensorySaveError(
+    container.read(sensorySaveFailureProvider.notifier).state = const SensorySaveError(
       field: SensoryPersistField.fontScale,
       message: 'Could not save font scale. Check storage and try again.',
     );
     return;
   }
   if (modeFailure != null) {
-    container
-        .read(sensorySaveFailureProvider.notifier)
-        .state = const SensorySaveError(
+    container.read(sensorySaveFailureProvider.notifier).state = const SensorySaveError(
       field: SensoryPersistField.mode,
       message: 'Could not save theme. Check storage and try again.',
     );
     return;
   }
   if (writeMode &&
-      container.read(sensoryUserModeMutationGenerationProvider) ==
-          modeMutationGeneration) {
+      container.read(sensoryUserModeMutationGenerationProvider) == modeMutationGeneration) {
     container.read(sensoryModeDirtyProvider.notifier).state = false;
   }
   if (writeScale &&
-      container.read(sensoryUserFontScaleMutationGenerationProvider) ==
-          scaleMutationGeneration) {
+      container.read(sensoryUserFontScaleMutationGenerationProvider) == scaleMutationGeneration) {
     container.read(sensoryFontScaleDirtyProvider.notifier).state = false;
   }
   await _reconcileSensorySaveFailure(container, store);
@@ -494,13 +465,8 @@ Future<void> persistSensoryMode(BuildContext context, SensoryMode mode) =>
 
 /// Container-backed mode persist for tests and post-await drawer safety.
 @visibleForTesting
-Future<void> persistSensoryModeForContainer(
-  ProviderContainer container,
-  SensoryMode mode,
-) async {
-  container
-      .read(sensoryUserModeMutationGenerationProvider.notifier)
-      .update((v) => v + 1);
+Future<void> persistSensoryModeForContainer(ProviderContainer container, SensoryMode mode) async {
+  container.read(sensoryUserModeMutationGenerationProvider.notifier).update((v) => v + 1);
   container.read(sensoryModeProvider.notifier).state = mode;
   container.read(sensoryModeDirtyProvider.notifier).state = true;
   await _persistSensoryPreferences(container);
@@ -508,10 +474,7 @@ Future<void> persistSensoryModeForContainer(
 
 /// Updates font scale in memory and persists it, surfacing failures to the drawer.
 Future<void> persistSensoryFontScale(BuildContext context, FontScale scale) =>
-    persistSensoryFontScaleForContainer(
-      ProviderScope.containerOf(context),
-      scale,
-    );
+    persistSensoryFontScaleForContainer(ProviderScope.containerOf(context), scale);
 
 /// Container-backed font-scale persist for tests and post-await drawer safety.
 @visibleForTesting
@@ -519,9 +482,7 @@ Future<void> persistSensoryFontScaleForContainer(
   ProviderContainer container,
   FontScale scale,
 ) async {
-  container
-      .read(sensoryUserFontScaleMutationGenerationProvider.notifier)
-      .update((v) => v + 1);
+  container.read(sensoryUserFontScaleMutationGenerationProvider.notifier).update((v) => v + 1);
   container.read(fontScaleProvider.notifier).state = scale;
   container.read(sensoryFontScaleDirtyProvider.notifier).state = true;
   await _persistSensoryPreferences(container);
@@ -539,9 +500,7 @@ Future<void> retrySensorySaveForContainer(ProviderContainer container) async {
 }
 
 /// Active sensory mode. Sage until the member picks another preset.
-final sensoryModeProvider = StateProvider<SensoryMode>(
-  (ref) => SensoryMode.sage,
-);
+final sensoryModeProvider = StateProvider<SensoryMode>((ref) => SensoryMode.sage);
 
 final fontScaleProvider = StateProvider<FontScale>((ref) => FontScale.medium);
 
@@ -559,14 +518,10 @@ final reducedMotionOverrideProvider = StateProvider<bool?>((ref) => null);
 final soundscapeEnabledProvider = StateProvider<bool>((ref) => false);
 
 /// Bumped when the member changes sensory mode before bootstrap settles.
-final sensoryUserModeMutationGenerationProvider = StateProvider<int>(
-  (ref) => 0,
-);
+final sensoryUserModeMutationGenerationProvider = StateProvider<int>((ref) => 0);
 
 /// Bumped when the member changes font scale before bootstrap settles.
-final sensoryUserFontScaleMutationGenerationProvider = StateProvider<int>(
-  (ref) => 0,
-);
+final sensoryUserFontScaleMutationGenerationProvider = StateProvider<int>((ref) => 0);
 
 /// True after bootstrap has finished reading mode from persistence.
 final sensoryModeHydratedProvider = StateProvider<bool>((ref) => false);
@@ -582,25 +537,18 @@ final sensoryFontScaleDirtyProvider = StateProvider<bool>((ref) => false);
 
 /// Loads persisted sensory values once per app start.
 final sensoryBootstrapProvider = FutureProvider<void>((ref) async {
-  final modeLoadGeneration = ref.read(
-    sensoryUserModeMutationGenerationProvider,
-  );
-  final scaleLoadGeneration = ref.read(
-    sensoryUserFontScaleMutationGenerationProvider,
-  );
+  final modeLoadGeneration = ref.read(sensoryUserModeMutationGenerationProvider);
+  final scaleLoadGeneration = ref.read(sensoryUserFontScaleMutationGenerationProvider);
   final store = ref.read(sensoryPersistenceProvider);
   final mode = await store.readMode();
   ref.read(sensoryModeHydratedProvider.notifier).state = true;
-  if (mode != null &&
-      modeLoadGeneration ==
-          ref.read(sensoryUserModeMutationGenerationProvider)) {
+  if (mode != null && modeLoadGeneration == ref.read(sensoryUserModeMutationGenerationProvider)) {
     ref.read(sensoryModeProvider.notifier).state = mode;
   }
   final scale = await store.readFontScale();
   ref.read(sensoryFontScaleHydratedProvider.notifier).state = true;
   if (scale != null &&
-      scaleLoadGeneration ==
-          ref.read(sensoryUserFontScaleMutationGenerationProvider)) {
+      scaleLoadGeneration == ref.read(sensoryUserFontScaleMutationGenerationProvider)) {
     ref.read(fontScaleProvider.notifier).state = scale;
   }
 });
@@ -608,9 +556,7 @@ final sensoryBootstrapProvider = FutureProvider<void>((ref) async {
 /// Guards regression tests that demo screens avoid inline paint.
 abstract final class SensoryLayoutGuard {
   /// `demo_screen.dart` source for static checks.
-  static final String demoScreenSource = File(
-    'lib/src/ui/demo_screen.dart',
-  ).readAsStringSync();
+  static final String demoScreenSource = File('lib/src/ui/demo_screen.dart').readAsStringSync();
 }
 
 /// Calm media frame that respects reduced motion with a still image.
@@ -657,10 +603,7 @@ class _CalmStillFrame extends StatelessWidget {
             color: scheme.primaryContainer,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(
-            Icons.landscape_outlined,
-            color: scheme.onPrimaryContainer,
-          ),
+          child: Icon(Icons.landscape_outlined, color: scheme.onPrimaryContainer),
         ),
       ),
     );
@@ -681,9 +624,7 @@ class _CalmMotionFrame extends StatelessWidget {
         aspectRatio: 16 / 9,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [scheme.primary, scheme.secondary],
-            ),
+            gradient: LinearGradient(colors: [scheme.primary, scheme.secondary]),
             borderRadius: BorderRadius.circular(8),
           ),
           child: const Center(child: Icon(Icons.play_circle_outline)),

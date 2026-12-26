@@ -58,9 +58,7 @@ const demoCommunitySpacesFixture = [
 ];
 
 /// Tenant-overridable space list (fixture when PowerSync is not attached).
-final communitySpacesProvider = Provider<List<CommunitySpace>>(
-  (ref) => demoCommunitySpacesFixture,
-);
+final communitySpacesProvider = Provider<List<CommunitySpace>>((ref) => demoCommunitySpacesFixture);
 
 /// Orders spaces by [CommunitySpace.sortOrder] ascending.
 List<CommunitySpace> sortCommunitySpaces(Iterable<CommunitySpace> spaces) =>
@@ -91,10 +89,9 @@ class SelectedSpaceIdNotifier extends Notifier<String?> {
 }
 
 /// Selected space id for the home feed. Null shows every space.
-final selectedSpaceIdProvider =
-    NotifierProvider<SelectedSpaceIdNotifier, String?>(
-      SelectedSpaceIdNotifier.new,
-    );
+final selectedSpaceIdProvider = NotifierProvider<SelectedSpaceIdNotifier, String?>(
+  SelectedSpaceIdNotifier.new,
+);
 
 /// Lists spaces and drives [selectedSpaceIdProvider].
 class SpacesDirectory extends HookConsumerWidget {
@@ -147,9 +144,7 @@ class SpacesDirectory extends HookConsumerWidget {
               excludeSemantics: true,
               child: Card(
                 key: Key('spaces_directory_card_${space.id}'),
-                color: selectedId == space.id
-                    ? theme.colorScheme.primaryContainer
-                    : null,
+                color: selectedId == space.id ? theme.colorScheme.primaryContainer : null,
                 child: InkWell(
                   onTap: () => notifier.toggle(space.id),
                   child: Padding(
@@ -159,10 +154,7 @@ class SpacesDirectory extends HookConsumerWidget {
                       children: [
                         Text(space.title, style: theme.textTheme.titleSmall),
                         metrics.gapBox,
-                        Text(
-                          space.description,
-                          style: theme.textTheme.bodyMedium,
-                        ),
+                        Text(space.description, style: theme.textTheme.bodyMedium),
                       ],
                     ),
                   ),

@@ -5,11 +5,7 @@ import 'package:refuge_testing/refuge_testing.dart';
 bool? contractRegressionStillValid;
 
 /// Usage: a semantics id is removed from the published contract
-Future<void> aSemanticsIdIsRemovedFromThePublishedContract(
-  WidgetTester tester,
-) async {
+Future<void> aSemanticsIdIsRemovedFromThePublishedContract(WidgetTester tester) async {
   final broken = {...RefugeSemantics.published}..remove('feed_tab');
-  contractRegressionStillValid = refugeSemanticsContractBaseline.every(
-    broken.contains,
-  );
+  contractRegressionStillValid = refugeSemanticsContractBaseline.every(broken.contains);
 }

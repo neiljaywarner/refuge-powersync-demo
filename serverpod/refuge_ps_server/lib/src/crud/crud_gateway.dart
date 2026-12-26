@@ -77,10 +77,9 @@ final class SessionCrudSql implements CrudSql {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      _session.db.transaction(
-        (transaction) => action(_SessionTx(_session, transaction)),
-      );
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => _session.db.transaction(
+    (transaction) => action(_SessionTx(_session, transaction)),
+  );
 }
 
 /// Statements bound to one Serverpod transaction.
@@ -91,12 +90,11 @@ final class _SessionTx implements CrudSql {
   final Transaction _transaction;
 
   @override
-  Future<int> execute(String sql, Map<String, Object?> parameters) =>
-      _session.db.unsafeExecute(
-        sql,
-        parameters: _parameters(parameters),
-        transaction: _transaction,
-      );
+  Future<int> execute(String sql, Map<String, Object?> parameters) => _session.db.unsafeExecute(
+    sql,
+    parameters: _parameters(parameters),
+    transaction: _transaction,
+  );
 
   @override
   Future<List<List<Object?>>> query(
@@ -112,8 +110,7 @@ final class _SessionTx implements CrudSql {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 QueryParameters? _parameters(Map<String, Object?> parameters) =>
@@ -204,11 +201,9 @@ pg.SslMode _sslMode(Map<String, String> environment, String host) {
   };
 }
 
-bool _localHost(String host) =>
-    host == 'localhost' || host == '127.0.0.1' || host == '::1';
+bool _localHost(String host) => host == 'localhost' || host == '127.0.0.1' || host == '::1';
 
-String _text(String? value, String fallback) =>
-    value == null || value.isEmpty ? fallback : value;
+String _text(String? value, String fallback) => value == null || value.isEmpty ? fallback : value;
 
 final _publicationPools = <String, PostgresCrudSql>{};
 
@@ -305,8 +300,7 @@ final class _PostgresTx implements CrudSql {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) =>
-      action(this);
+  Future<T> transaction<T>(Future<T> Function(CrudSql tx) action) => action(this);
 }
 
 Future<pg.Result> _run(
@@ -1123,9 +1117,7 @@ bool _conflictTargetsThisId(DatabaseQueryException error, String id) {
   final detail = error.detail;
   const prefix = 'Key (id)=(';
   const suffix = ') already exists.';
-  if (detail == null ||
-      !detail.startsWith(prefix) ||
-      !detail.endsWith(suffix)) {
+  if (detail == null || !detail.startsWith(prefix) || !detail.endsWith(suffix)) {
     return false;
   }
   return detail.substring(prefix.length, detail.length - suffix.length) == id;
@@ -1188,10 +1180,7 @@ Future<_LockedRow> _lockedRow(
   final owner = ownerColumn(table);
   final compared = [
     for (final column in _columns[table]!)
-      if (column != 'id' &&
-          column != owner &&
-          (fullPut || values.containsKey(column)))
-        column,
+      if (column != 'id' && column != owner && (fullPut || values.containsKey(column))) column,
   ];
   final selected = [?owner, ...compared];
   if (selected.isEmpty) {
@@ -1254,8 +1243,7 @@ Future<int> _applyClaimed(
   }
 }
 
-bool _retryableSqlState(Object error) =>
-    _sqlState(error) == '40P01' || _sqlState(error) == '40001';
+bool _retryableSqlState(Object error) => _sqlState(error) == '40P01' || _sqlState(error) == '40001';
 
 String? _sqlState(Object error) => switch (error) {
   DatabaseQueryException(:final code) => code,
@@ -1313,8 +1301,7 @@ String _uploadReceiptId(
   ]);
 }
 
-String _receiptDigest(Object? parts) =>
-    sha256.convert(utf8.encode(jsonEncode(parts))).toString();
+String _receiptDigest(Object? parts) => sha256.convert(utf8.encode(jsonEncode(parts))).toString();
 
 Map<String, Object?>? _canonicalOpData(Map<String, Object?>? data) {
   final canonical = _canonicalValue(data);
@@ -1413,8 +1400,7 @@ Iterable<String> _splitStatements(String sql) sync* {
   final current = StringBuffer();
   var quoting = false;
   for (var index = 0; index < sql.length; index++) {
-    final dollar =
-        index + 1 < sql.length && sql[index] == '\$' && sql[index + 1] == '\$';
+    final dollar = index + 1 < sql.length && sql[index] == '\$' && sql[index + 1] == '\$';
     if (dollar) {
       current.write('\$\$');
       quoting = !quoting;

@@ -18,8 +18,7 @@ abstract final class RefugeSemantics {
   static const String bottomNavTabHome = 'bottom_nav_tab_home';
 
   /// Notifications tab.
-  static const String bottomNavTabNotifications =
-      'bottom_nav_tab_notifications';
+  static const String bottomNavTabNotifications = 'bottom_nav_tab_notifications';
 
   /// Messages tab.
   static const String bottomNavTabMessages = 'bottom_nav_tab_messages';
@@ -80,25 +79,13 @@ const refugeSemanticsContractBaseline = <String>{
 /// refuge-demo). Packages stay tenant-neutral; only packs carry display names.
 final class TenantPack {
   /// Creates a pack.
-  const TenantPack({
-    required this.slug,
-    required this.displayName,
-    required this.feedTitle,
-  });
+  const TenantPack({required this.slug, required this.displayName, required this.feedTitle});
 
   /// Belong parity tenant (Maestro smoke expects this title on screen).
-  static const belong = TenantPack(
-    slug: 'belong',
-    displayName: 'Belong',
-    feedTitle: 'Feed',
-  );
+  static const belong = TenantPack(slug: 'belong', displayName: 'Belong', feedTitle: 'Feed');
 
   /// Bema white-label tenant.
-  static const bema = TenantPack(
-    slug: 'bema',
-    displayName: 'Bema Study Group',
-    feedTitle: 'Feed',
-  );
+  static const bema = TenantPack(slug: 'bema', displayName: 'Bema Study Group', feedTitle: 'Feed');
 
   /// Tenant slug, e.g. `belong` or `bema`.
   final String slug;
@@ -119,10 +106,7 @@ final class TenantPack {
 /// Configuration-only targeting for the shared Maestro web suite.
 final class MaestroRunnerConfig {
   /// Creates config.
-  const MaestroRunnerConfig({
-    required this.appBaseUrl,
-    required this.tenantSlug,
-  });
+  const MaestroRunnerConfig({required this.appBaseUrl, required this.tenantSlug});
 
   /// Default belong-dev web base URL.
   static const defaultAppBaseUrl = 'http://127.0.0.1:8080';
@@ -153,9 +137,7 @@ final class MaestroRunnerConfig {
   };
 
   /// Relative web flows shipped with this repo.
-  static const webFlows = <String>[
-    'packages/refuge_testing/maestro/web/dev_hosting_smoke.yaml',
-  ];
+  static const webFlows = <String>['packages/refuge_testing/maestro/web/dev_hosting_smoke.yaml'];
 
   /// Black-box mobile parity flows (Maestro native; Patrol twin in
   /// `integration_test/parity/`).

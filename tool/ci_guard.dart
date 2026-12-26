@@ -38,9 +38,7 @@ Future<void> _walk(
 ) async {
   await for (final entity in dir.list(followLinks: false)) {
     if (entity is Directory) {
-      final name = entity.uri.pathSegments
-          .where((part) => part.isNotEmpty)
-          .last;
+      final name = entity.uri.pathSegments.where((part) => part.isNotEmpty).last;
       final atRoot =
           entity.parent.path == root.path ||
           entity.parent.path == root.path.replaceFirst(RegExp(r'[/\\]+$'), '');
@@ -74,9 +72,7 @@ Future<List<GuardFinding>> scanTracked(Directory root) async {
     if (type == FileSystemEntityType.notFound) continue;
     if (type == FileSystemEntityType.link) {
       final linkName = relative.split(Platform.pathSeparator).last;
-      if (linkName == '.env' ||
-          linkName == 'credentials.json' ||
-          linkName == 'id_rsa') {
+      if (linkName == '.env' || linkName == 'credentials.json' || linkName == 'id_rsa') {
         findings.add(GuardFinding(relative, 0, 'forbidden-filename'));
       }
       final target = await Link(path).target();
@@ -91,11 +87,7 @@ Future<List<GuardFinding>> scanTracked(Directory root) async {
   return findings;
 }
 
-Future<List<GuardFinding>> _scanFile(
-  Directory root,
-  File entity,
-  Set<String> skipDirs,
-) async {
+Future<List<GuardFinding>> _scanFile(Directory root, File entity, Set<String> skipDirs) async {
   final findings = <GuardFinding>[];
   final relative = _relative(root, entity.path);
   if (_skipped(relative, skipDirs)) return findings;
@@ -209,17 +201,7 @@ Future<String?> _readScanText(File entity) async {
 }
 
 bool _binaryExtension(String name) {
-  const extensions = {
-    '.png',
-    '.jpg',
-    '.jpeg',
-    '.gif',
-    '.webp',
-    '.wasm',
-    '.ico',
-    '.zip',
-    '.gz',
-  };
+  const extensions = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.wasm', '.ico', '.zip', '.gz'};
   final lower = name.toLowerCase();
   return extensions.any(lower.endsWith);
 }
@@ -253,8 +235,7 @@ String? _lineRule(String line) {
   for (final marker in homeMarkers) {
     if (line.contains(marker)) return 'home-path';
   }
-  if (line.contains(_m('mongo', 'db://')) ||
-      line.contains(_m('mongo', 'db+srv://'))) {
+  if (line.contains(_m('mongo', 'db://')) || line.contains(_m('mongo', 'db+srv://'))) {
     return 'mongodb-url';
   }
   if (line.contains(_m('supabase', '.co'))) return 'supabase-host';
@@ -274,9 +255,7 @@ bool _hasBoundedPrefix(String line, String marker) {
     if (index < 0) return false;
     if (index == 0) return true;
     final previous = line.codeUnitAt(index - 1);
-    final letter =
-        (previous >= 0x41 && previous <= 0x5a) ||
-        (previous >= 0x61 && previous <= 0x7a);
+    final letter = (previous >= 0x41 && previous <= 0x5a) || (previous >= 0x61 && previous <= 0x7a);
     if (!letter) return true;
     start = index + 1;
   }
@@ -309,17 +288,9 @@ String? _populatedAssignment(String line, String key, String rule) {
 }
 
 String? _populatedExampleSecret(String line) {
-  final token = _populatedAssignment(
-    line,
-    _m('FORGEJO_PUB_', 'TOKEN'),
-    'populated-forgejo-token',
-  );
+  final token = _populatedAssignment(line, _m('FORGEJO_PUB_', 'TOKEN'), 'populated-forgejo-token');
   if (token != null) return token;
-  return _populatedAssignment(
-    line,
-    _m('PS_JWK_', 'K'),
-    'populated-signing-key',
-  );
+  return _populatedAssignment(line, _m('PS_JWK_', 'K'), 'populated-signing-key');
 }
 
 const _hostedUrl = 'https://pub.refugesite.com/api/packages/refuge/pub';
@@ -336,13 +307,9 @@ Future<void> _forgejoFallback(Directory root) async {
   final provided = Platform.environment['FORGEJO_PUB_TOKEN'] ?? '';
   if (provided.isNotEmpty) {
     await exportTokenForLaterSteps(provided);
-    stdout.writeln(
-      'forgejo-fallback: FORGEJO_PUB_TOKEN is set; using $_hostedUrl',
-    );
+    stdout.writeln('forgejo-fallback: FORGEJO_PUB_TOKEN is set; using $_hostedUrl');
     final isolate = !_inCi();
-    final checkout = isolate
-        ? await _pubspecSandbox(File('${root.path}/pubspec.yaml'))
-        : root;
+    final checkout = isolate ? await _pubspecSandbox(File('${root.path}/pubspec.yaml')) : root;
     try {
       final ok = await _resolveFromRegistry(
         checkout: checkout,
@@ -490,9 +457,7 @@ Future<void> _forgejoFallback(Directory root) async {
       body: () async {
         await exportTokenForLaterSteps(mintedToken);
         final isolate = !_inCi();
-        final checkout = isolate
-            ? await _pubspecSandbox(File('${root.path}/pubspec.yaml'))
-            : root;
+        final checkout = isolate ? await _pubspecSandbox(File('${root.path}/pubspec.yaml')) : root;
         try {
           final ok = await _resolveFromRegistry(
             checkout: checkout,
@@ -550,17 +515,12 @@ Future<void> withEphemeralResolution({
 
 Future<String?> _pullForgejoImage() async {
   for (final image in forgejoImageCandidates) {
-    final pull = await _run('docker', [
-      'pull',
-      image,
-    ], timeout: const Duration(minutes: 8));
+    final pull = await _run('docker', ['pull', image], timeout: const Duration(minutes: 8));
     if (pull.exitCode == 0) {
       stdout.writeln('forgejo-fallback: using $image');
       return image;
     }
-    stderr.writeln(
-      'forgejo image $image was not pullable (exit ${pull.exitCode}).',
-    );
+    stderr.writeln('forgejo image $image was not pullable (exit ${pull.exitCode}).');
     stderr.writeln(pull.stderr);
   }
   return null;
@@ -590,10 +550,7 @@ Duration? budgetLeft(DateTime deadline) {
 /// Connecting, reading headers, and reading the body each get only the
 /// time still left on one deadline. An exhausted budget is a failed check.
 /// The client is closed on the way out, including after a timeout.
-Future<bool> waitForHttp(
-  String url, {
-  Duration budget = const Duration(minutes: 2),
-}) async {
+Future<bool> waitForHttp(String url, {Duration budget = const Duration(minutes: 2)}) async {
   final client = HttpClient();
   final deadline = DateTime.now().add(budget);
   try {
@@ -617,9 +574,7 @@ Future<bool> waitForHttp(
       } catch (_) {}
       final left = budgetLeft(deadline);
       if (left == null) break;
-      final pause = left < const Duration(seconds: 2)
-          ? left
-          : const Duration(seconds: 2);
+      final pause = left < const Duration(seconds: 2) ? left : const Duration(seconds: 2);
       await Future<void>.delayed(pause);
     }
     return false;
@@ -654,12 +609,7 @@ Future<Directory> preparePackageCheckout({
     if (runner != null) {
       return runner(executable, args, cwd: cwd, timeout: timeout);
     }
-    return _run(
-      executable,
-      args,
-      cwd: cwd,
-      timeout: timeout ?? const Duration(minutes: 2),
-    );
+    return _run(executable, args, cwd: cwd, timeout: timeout ?? const Duration(minutes: 2));
   }
 
   try {
@@ -682,11 +632,7 @@ Future<Directory> preparePackageCheckout({
     if (fetch.exitCode != 0) {
       throw StateError('git fetch failed: ${fetch.stderr}');
     }
-    final checkout = await execute('git', [
-      'checkout',
-      '--detach',
-      'FETCH_HEAD',
-    ], cwd: dest.path);
+    final checkout = await execute('git', ['checkout', '--detach', 'FETCH_HEAD'], cwd: dest.path);
     if (checkout.exitCode != 0) {
       throw StateError('git checkout failed: ${checkout.stderr}');
     }
@@ -730,9 +676,7 @@ Future<void> _publishStaged({
     }
     final pubspecFile = File('${stage.path}/pubspec.yaml');
     final raw = await pubspecFile.readAsString();
-    await pubspecFile.writeAsString(
-      _rewritePubspecForPublish(raw, baseUrl: baseUrl),
-    );
+    await pubspecFile.writeAsString(_rewritePubspecForPublish(raw, baseUrl: baseUrl));
     await _addPubToken(url: baseUrl, envVar: 'FORGEJO_PUB_TOKEN', env: env);
     final flutterPackage = raw.contains('sdk: flutter');
     final tool = flutterPackage ? 'flutter' : 'dart';
@@ -778,11 +722,7 @@ String? pubspecField(String raw, String field) {
 ///
 /// Pub stores a custom hosted path with a trailing slash. `https://pub.dev`
 /// stays unsuffixed, so the comparison ignores one trailing slash.
-bool lockfileUsesRegistry(
-  String lock, {
-  required String registry,
-  required List<String> packages,
-}) {
+bool lockfileUsesRegistry(String lock, {required String registry, required List<String> packages}) {
   final lines = const LineSplitter().convert(lock);
   for (final name in packages) {
     final start = lines.indexWhere((line) => line == '  $name:');
@@ -929,10 +869,7 @@ Future<int> exchangeStatus(
     final request = await client.getUrl(uri).timeout(connect);
     if (bearer != null) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
-      request.headers.set(
-        HttpHeaders.acceptHeader,
-        'application/vnd.pub.v2+json',
-      );
+      request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.pub.v2+json');
     }
     final headers = budgetLeft(deadline);
     if (headers == null) {
@@ -1103,9 +1040,7 @@ Future<bool> _resolveFromRegistry({
       packages: const ['refuge_core', 'refuge_ui'],
     );
     if (!ok) {
-      stderr.writeln(
-        'pub get did not resolve refuge_core and refuge_ui from $registry',
-      );
+      stderr.writeln('pub get did not resolve refuge_core and refuge_ui from $registry');
     }
     return ok;
   } finally {
@@ -1120,14 +1055,7 @@ Future<void> _addPubToken({
   required String envVar,
   Map<String, String>? env,
 }) async {
-  final result = await _run('dart', [
-    'pub',
-    'token',
-    'add',
-    url,
-    '--env-var',
-    envVar,
-  ], env: env);
+  final result = await _run('dart', ['pub', 'token', 'add', url, '--env-var', envVar], env: env);
   if (result.exitCode != 0) {
     throw StateError('dart pub token add failed: ${result.stderr}');
   }
@@ -1138,17 +1066,12 @@ Future<void> _addPubToken({
 ///
 /// [githubEnvPath] overrides `GITHUB_ENV` in tests. An empty token or a
 /// missing env file is a no-op, which is the local run.
-Future<void> exportTokenForLaterSteps(
-  String token, {
-  String? githubEnvPath,
-}) async {
+Future<void> exportTokenForLaterSteps(String token, {String? githubEnvPath}) async {
   _mask(token);
   if (token.isEmpty) return;
   final path = githubEnvPath ?? Platform.environment['GITHUB_ENV'];
   if (path == null || path.isEmpty) return;
-  await File(
-    path,
-  ).writeAsString('FORGEJO_PUB_TOKEN=$token\n', mode: FileMode.append);
+  await File(path).writeAsString('FORGEJO_PUB_TOKEN=$token\n', mode: FileMode.append);
 }
 
 void _mask(String token) {
@@ -1163,13 +1086,9 @@ String _redact(String input, String secret) {
 }
 
 String _randomSecret(int length) {
-  const alphabet =
-      'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   final random = Random.secure();
-  return List.generate(
-    length,
-    (_) => alphabet[random.nextInt(alphabet.length)],
-  ).join();
+  return List.generate(length, (_) => alphabet[random.nextInt(alphabet.length)]).join();
 }
 
 Future<ProcessResult> _run(
@@ -1228,10 +1147,7 @@ Future<ProcessResult> runBounded(
     code = -1;
   }
   try {
-    await Future.wait<void>([
-      stdoutDone.future,
-      stderrDone.future,
-    ]).timeout(killGrace);
+    await Future.wait<void>([stdoutDone.future, stderrDone.future]).timeout(killGrace);
   } on TimeoutException {
     await stdoutSub.cancel();
     await stderrSub.cancel();
@@ -1239,12 +1155,7 @@ Future<ProcessResult> runBounded(
     _complete(stderrDone);
     if (code == -1) process.kill(ProcessSignal.sigkill);
   }
-  return ProcessResult(
-    process.pid,
-    code,
-    stdoutBuffer.toString(),
-    stderrBuffer.toString(),
-  );
+  return ProcessResult(process.pid, code, stdoutBuffer.toString(), stderrBuffer.toString());
 }
 
 void _complete(Completer<void> completer) {

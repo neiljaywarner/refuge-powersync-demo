@@ -13,8 +13,7 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
 import 'dart:io' as _idi;
-import 'package:refuge_ps_server/src/generated/greetings/greeting.dart'
-    as _indp4ju9;
+import 'package:refuge_ps_server/src/generated/greetings/greeting.dart' as _indp4ju9;
 import 'package:serverpod/serverpod.dart' as _is;
 import 'package:serverpod_test/serverpod_test.dart' as _ist;
 import 'package:refuge_ps_server/src/generated/protocol.dart';
@@ -153,8 +152,7 @@ class TestEndpoints {
   late final _GreetingEndpoint greeting;
 }
 
-class _InternalTestEndpoints extends TestEndpoints
-    implements _ist.InternalTestEndpoints {
+class _InternalTestEndpoints extends TestEndpoints implements _ist.InternalTestEndpoints {
   @override
   void initialize(
     _is.SerializationManager serializationManager,
@@ -182,11 +180,10 @@ class _GreetingEndpoint {
     String name,
   ) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
-      var _localUniqueSession =
-          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
-            endpoint: 'greeting',
-            method: 'hello',
-          );
+      var _localUniqueSession = (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+        endpoint: 'greeting',
+        method: 'hello',
+      );
       try {
         var _localCallContext = await _endpointDispatch.getMethodCallContext(
           createSessionCallback: (_) => _localUniqueSession,

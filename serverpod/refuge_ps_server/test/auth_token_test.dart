@@ -80,11 +80,10 @@ void main() {
     return _sign(key ?? privateKey, kid: kid, claims: claims, crit: crit);
   }
 
-  SecureTokenCertificates certificateSet({DateTime? expiresAt}) =>
-      SecureTokenCertificates(
-        byKid: {'test-key': certificate},
-        expiresAt: expiresAt ?? now.add(const .new(hours: 1)),
-      );
+  SecureTokenCertificates certificateSet({DateTime? expiresAt}) => SecureTokenCertificates(
+    byKid: {'test-key': certificate},
+    expiresAt: expiresAt ?? now.add(const .new(hours: 1)),
+  );
 
   test('a valid firebase token yields its sub as the uid', () {
     expect(verifier().verify(firebaseToken()).uid, 'uid-123');
@@ -458,8 +457,7 @@ void main() {
     expect(result.status, 500);
     expect(result.body, {'error': 'token mint unavailable'});
     expect(
-      () =>
-          signPowerSyncJwt(subject: 'uid-123', keyB64Url: _shortKey, now: now),
+      () => signPowerSyncJwt(subject: 'uid-123', keyB64Url: _shortKey, now: now),
       throwsFormatException,
     );
   });
@@ -2262,8 +2260,7 @@ DEMO_PASSWORD=demo-only
   test('the dotenv beside env example wins over a package file', () {
     final root = Directory.systemTemp.createTempSync('token-env');
     addTearDown(() => root.deleteSync(recursive: true));
-    final pkg = Directory('${root.path}/serverpod/refuge_ps_server')
-      ..createSync(recursive: true);
+    final pkg = Directory('${root.path}/serverpod/refuge_ps_server')..createSync(recursive: true);
     File('${root.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
     File('${root.path}/.env').writeAsStringSync(
       'FIREBASE_PROJECT_ID=from-root\nPS_JWK_K=$_key\n',
@@ -2282,8 +2279,7 @@ DEMO_PASSWORD=demo-only
   test('the closest marked dotenv wins over a higher one', () {
     final root = Directory.systemTemp.createTempSync('token-env-marked');
     addTearDown(() => root.deleteSync(recursive: true));
-    final pkg = Directory('${root.path}/serverpod/refuge_ps_server')
-      ..createSync(recursive: true);
+    final pkg = Directory('${root.path}/serverpod/refuge_ps_server')..createSync(recursive: true);
     File('${root.path}/.env.example').writeAsStringSync('PS_JWK_K=\n');
     File('${root.path}/.env').writeAsStringSync(
       'FIREBASE_PROJECT_ID=from-root\nPS_JWK_K=from-root\n',
@@ -2587,15 +2583,13 @@ DEMO_PASSWORD=demo-only
     expect(settings.projectId, 'demo-project');
     final tabbed = tokenMintSettings(
       environment: const {},
-      dotenvText:
-          'export\tFIREBASE_PROJECT_ID=demo-project\nexport\tPS_JWK_K=$_key\n',
+      dotenvText: 'export\tFIREBASE_PROJECT_ID=demo-project\nexport\tPS_JWK_K=$_key\n',
     );
     expect(tabbed.projectId, 'demo-project');
     expect(tabbed.jwtKeyB64Url, _key);
     final em = tokenMintSettings(
       environment: const {},
-      dotenvText:
-          '\u2003export PS_JWK_K=$_key\nFIREBASE_PROJECT_ID=demo-project\n',
+      dotenvText: '\u2003export PS_JWK_K=$_key\nFIREBASE_PROJECT_ID=demo-project\n',
     );
     expect(em.jwtKeyB64Url, _key);
     expect(em.projectId, 'demo-project');
@@ -2769,8 +2763,7 @@ class _DirectHttp extends HttpOverrides {
       super.createHttpClient(context)..findProxy = (_) => 'DIRECT';
 
   @override
-  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
-      'PROXY 127.0.0.1:9';
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) => 'PROXY 127.0.0.1:9';
 }
 
 void _putClaim(Map<String, Object?> claims, String name, Object? value) {
@@ -2844,11 +2837,9 @@ app.Serverpod _tokenPod() {
 
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 
-List<int> _b64Decode(String value) =>
-    base64Url.decode(base64Url.normalize(value));
+List<int> _b64Decode(String value) => base64Url.decode(base64Url.normalize(value));
 
-String _b64Json(Map<String, Object?> value) =>
-    _b64(utf8.encode(jsonEncode(value)));
+String _b64Json(Map<String, Object?> value) => _b64(utf8.encode(jsonEncode(value)));
 
 Map<String, Object?> _jsonMap(List<int> bytes) =>
     (jsonDecode(utf8.decode(bytes)) as Map).cast<String, Object?>();

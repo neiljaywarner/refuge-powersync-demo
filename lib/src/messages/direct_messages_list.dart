@@ -78,10 +78,7 @@ class DirectMessagesList extends StatelessWidget {
     final visible = directMessagesForPersona(messages, personaId);
 
     final children = <Widget>[
-      Semantics(
-        header: true,
-        child: Text('Messages', style: theme.textTheme.titleLarge),
-      ),
+      Semantics(header: true, child: Text('Messages', style: theme.textTheme.titleLarge)),
       metrics.gapBox,
       if (visible.isEmpty)
         const EmptyStateCard(
@@ -96,11 +93,7 @@ class DirectMessagesList extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (!constraints.hasBoundedHeight) {
-          return Column(
-            crossAxisAlignment: .stretch,
-            mainAxisSize: .min,
-            children: children,
-          );
+          return Column(crossAxisAlignment: .stretch, mainAxisSize: .min, children: children);
         }
         return ListView(children: children);
       },
@@ -118,8 +111,7 @@ class _DirectMessageTile extends StatelessWidget {
     final theme = Theme.of(context);
     final metrics = RefugeMetrics.of(context);
     final timestamp = formatDirectMessageTimestamp(message.createdAt);
-    final label =
-        'Message from ${message.senderName} at $timestamp: ${message.body}';
+    final label = 'Message from ${message.senderName} at $timestamp: ${message.body}';
     return Semantics(
       key: Key('direct_message_${message.id}'),
       container: true,

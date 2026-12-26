@@ -11,10 +11,7 @@ import 'gateway_write.dart';
 /// Base URLs pairing Serverpod endpoints with self-hosted PowerSync OE.
 final class RefugeEndpointConfig {
   /// Creates an endpoint pair for auth/batch uploads and sync streaming.
-  const RefugeEndpointConfig({
-    required this.gatewayBaseUrl,
-    required this.powerSyncUrl,
-  });
+  const RefugeEndpointConfig({required this.gatewayBaseUrl, required this.powerSyncUrl});
 
   /// Serverpod origin serving `POST /api/auth/token` and `POST /batch`.
   final String gatewayBaseUrl;
@@ -28,10 +25,7 @@ final class RefugeEndpointConfig {
     const gateway = String.fromEnvironment('GATEWAY_BASE_URL');
     const powerSync = String.fromEnvironment('POWERSYNC_URL');
     if (gateway.isEmpty || powerSync.isEmpty) return null;
-    return RefugeEndpointConfig(
-      gatewayBaseUrl: gateway,
-      powerSyncUrl: powerSync,
-    );
+    return RefugeEndpointConfig(gatewayBaseUrl: gateway, powerSyncUrl: powerSync);
   }
 }
 
@@ -220,10 +214,7 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
     final response = await _httpClient
         .post(
           _endpoint('/api/auth/token'),
-          headers: const {
-            'content-type': 'application/json',
-            'accept': 'application/json',
-          },
+          headers: const {'content-type': 'application/json', 'accept': 'application/json'},
           body: jsonEncode({'firebaseIdToken': idToken}),
         )
         .timeout(requestTimeout);
@@ -241,10 +232,7 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
     }
     final token = decoded['token'];
     if (token is! String || token.isEmpty) {
-      throw const GatewayAuthException(
-        502,
-        'Missing PowerSync JWT in token response',
-      );
+      throw const GatewayAuthException(502, 'Missing PowerSync JWT in token response');
     }
     final user = decoded['user'];
     final userId = user is Map ? user['id'] as String? : null;
@@ -280,19 +268,12 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
         continue;
       }
 
-      await _uploadPlannedTransaction(
-        replayKey: replayKey,
-        uploadId: uploadId,
-        planned: planned,
-      );
+      await _uploadPlannedTransaction(replayKey: replayKey, uploadId: uploadId, planned: planned);
       await tx.complete();
     }
   }
 
-  List<GatewayWrite> _planTransactionWrites(
-    List<ps.CrudEntry> crud, {
-    required String uploadId,
-  }) {
+  List<GatewayWrite> _planTransactionWrites(List<ps.CrudEntry> crud, {required String uploadId}) {
     final planned = <GatewayWrite>[];
     var currentChunk = <GatewayWrite>[];
     var chunkIndex = 0;
@@ -310,16 +291,9 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
         // used at upload time so an oversized single op dead-letters instead of
         // throwing ArgumentError later and jamming ps_crud.
         final candidate = [...currentChunk, write];
-        final committed = List<Map<String, Object?>>.filled(
-          chunkIndex,
-          const {},
-        );
+        final committed = List<Map<String, Object?>>.filled(chunkIndex, const {});
         try {
-          final batches = planGatewayBatches(
-            candidate,
-            uploadId: uploadId,
-            committed: committed,
-          );
+          final batches = planGatewayBatches(candidate, uploadId: uploadId, committed: committed);
           if (batches.length - chunkIndex > 1) {
             chunkIndex += 1;
             currentChunk = [write];
@@ -369,12 +343,7 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
           unsent: replay?.unsent ?? const [],
           replayUncertainFirst: replay?.replayUncertainFirst ?? true,
           post: ({required httpMethod, required path, required body}) =>
-              _postJson(
-                token: creds.token,
-                httpMethod: httpMethod,
-                path: path,
-                body: body,
-              ),
+              _postJson(token: creds.token, httpMethod: httpMethod, path: path, body: body),
         );
         _replays.remove(replayKey);
         return;
@@ -424,9 +393,7 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
     required Map<String, Object?> body,
   }) async {
     if (httpMethod != 'POST') {
-      throw UnsupportedError(
-        'Expected POST for PowerSync batch upload, got $httpMethod',
-      );
+      throw UnsupportedError('Expected POST for PowerSync batch upload, got $httpMethod');
     }
     final response = await _httpClient
         .post(
@@ -460,10 +427,8 @@ class RefugePowerSyncConnector extends ps.PowerSyncBackendConnector {
   );
 
   // Keeps `<uploadId>:<chunkIndex>:<sha256>` comfortably below the 128-char cap.
-  static String _boundedUploadId(String clientId, String txKey) => sha256
-      .convert(utf8.encode('$clientId:$txKey'))
-      .toString()
-      .substring(0, 32);
+  static String _boundedUploadId(String clientId, String txKey) =>
+      sha256.convert(utf8.encode('$clientId:$txKey')).toString().substring(0, 32);
 
   /// Closes the owned HTTP client, if one was created internally.
   void close() {

@@ -8,11 +8,7 @@ import '../sensory/sensory_preferences.dart';
 /// Spacing and corner tokens. Screens read these instead of raw numbers.
 class RefugeMetrics extends ThemeExtension<RefugeMetrics> {
   /// Creates the metrics for one theme.
-  const RefugeMetrics({
-    required this.pad,
-    required this.gap,
-    required this.radius,
-  });
+  const RefugeMetrics({required this.pad, required this.gap, required this.radius});
 
   /// Calm sage metrics.
   static const sage = RefugeMetrics(pad: 16, gap: 12, radius: 16);
@@ -55,11 +51,7 @@ class RefugeMetrics extends ThemeExtension<RefugeMetrics> {
 
   @override
   RefugeMetrics copyWith({double? pad, double? gap, double? radius}) =>
-      RefugeMetrics(
-        pad: pad ?? this.pad,
-        gap: gap ?? this.gap,
-        radius: radius ?? this.radius,
-      );
+      RefugeMetrics(pad: pad ?? this.pad, gap: gap ?? this.gap, radius: radius ?? this.radius);
 
   @override
   RefugeMetrics lerp(ThemeExtension<RefugeMetrics>? other, double t) {
@@ -80,16 +72,10 @@ Color contrastingOnPrimary(Color primary) {
   final lum = primary.computeLuminance();
   final whiteContrast = 1.05 / (lum + 0.05);
   final blackContrast = (lum + 0.05) / 0.05;
-  return whiteContrast > blackContrast
-      ? const Color(0xFFFFFFFF)
-      : const Color(0xFF000000);
+  return whiteContrast > blackContrast ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
 }
 
-ThemeData _applyTenantPalette(
-  ThemeData base,
-  SensoryMode mode,
-  TenantThemePalette palette,
-) {
+ThemeData _applyTenantPalette(ThemeData base, SensoryMode mode, TenantThemePalette palette) {
   if (mode != SensoryMode.sage || base.brightness != Brightness.light) {
     return base;
   }
@@ -122,8 +108,6 @@ ThemeData refugeTheme(
 }) {
   final base = SensoryThemeData.getTheme(mode);
   final metrics = metricsForSensoryMode(mode);
-  final withMetrics = base.copyWith(
-    extensions: [...base.extensions.values, metrics],
-  );
+  final withMetrics = base.copyWith(extensions: [...base.extensions.values, metrics]);
   return _applyTenantPalette(withMetrics, mode, tenant);
 }

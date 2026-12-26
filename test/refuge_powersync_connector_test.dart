@@ -18,12 +18,9 @@ String _fakeJwt({required String sub, int expOffsetSeconds = 3600}) {
   final header = base64Url
       .encode(utf8.encode(jsonEncode({'alg': 'HS256', 'typ': 'JWT'})))
       .replaceAll('=', '');
-  final exp =
-      DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000 + expOffsetSeconds;
+  final exp = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000 + expOffsetSeconds;
   final payload = base64Url
-      .encode(
-        utf8.encode(jsonEncode({'sub': sub, 'aud': 'powersync', 'exp': exp})),
-      )
+      .encode(utf8.encode(jsonEncode({'sub': sub, 'aud': 'powersync', 'exp': exp})))
       .replaceAll('=', '');
   return '$header.$payload.sig';
 }
@@ -41,41 +38,38 @@ void main() {
       expect(await connector.fetchCredentials(), isNull);
     });
 
-    test(
-      'fetchCredentials exchanges Firebase ID token for PowerSync JWT',
-      () async {
-        final jwt = _fakeJwt(sub: 'maya');
-        late Uri requestedUri;
-        late Map<String, Object?> requestedBody;
+    test('fetchCredentials exchanges Firebase ID token for PowerSync JWT', () async {
+      final jwt = _fakeJwt(sub: 'maya');
+      late Uri requestedUri;
+      late Map<String, Object?> requestedBody;
 
-        final connector = RefugePowerSyncConnector(
-          gatewayBaseUrl: 'http://127.0.0.1:8182/',
-          powerSyncUrl: 'http://127.0.0.1:8085',
-          config: FeatureConfig.communityOnly,
-          getFirebaseIdToken: () async => 'firebase-id-token-maya',
-          httpClient: MockClient((request) async {
-            requestedUri = request.url;
-            requestedBody = jsonDecode(request.body) as Map<String, Object?>;
-            return http.Response(
-              jsonEncode({
-                'token': jwt,
-                'user': {'id': 'maya'},
-              }),
-              200,
-            );
-          }),
-        );
+      final connector = RefugePowerSyncConnector(
+        gatewayBaseUrl: 'http://127.0.0.1:8182/',
+        powerSyncUrl: 'http://127.0.0.1:8085',
+        config: FeatureConfig.communityOnly,
+        getFirebaseIdToken: () async => 'firebase-id-token-maya',
+        httpClient: MockClient((request) async {
+          requestedUri = request.url;
+          requestedBody = jsonDecode(request.body) as Map<String, Object?>;
+          return http.Response(
+            jsonEncode({
+              'token': jwt,
+              'user': {'id': 'maya'},
+            }),
+            200,
+          );
+        }),
+      );
 
-        final creds = await connector.fetchCredentials();
-        expect(requestedUri.toString(), 'http://127.0.0.1:8182/api/auth/token');
-        expect(requestedBody['firebaseIdToken'], 'firebase-id-token-maya');
-        expect(creds, isNotNull);
-        expect(creds!.endpoint, 'http://127.0.0.1:8085');
-        expect(creds.token, jwt);
-        expect(creds.userId, 'maya');
-        expect(creds.expiresAt, isNotNull);
-      },
-    );
+      final creds = await connector.fetchCredentials();
+      expect(requestedUri.toString(), 'http://127.0.0.1:8182/api/auth/token');
+      expect(requestedBody['firebaseIdToken'], 'firebase-id-token-maya');
+      expect(creds, isNotNull);
+      expect(creds!.endpoint, 'http://127.0.0.1:8085');
+      expect(creds.token, jwt);
+      expect(creds.userId, 'maya');
+      expect(creds.expiresAt, isNotNull);
+    });
 
     test('fetchCredentials throws GatewayAuthException on 401/503', () async {
       final connector = RefugePowerSyncConnector(
@@ -88,13 +82,7 @@ void main() {
 
       expect(
         connector.fetchCredentials,
-        throwsA(
-          isA<GatewayAuthException>().having(
-            (e) => e.statusCode,
-            'status',
-            401,
-          ),
-        ),
+        throwsA(isA<GatewayAuthException>().having((e) => e.statusCode, 'status', 401)),
       );
     });
 
@@ -190,10 +178,7 @@ void main() {
               '503' => http.Response('upstream busy', 503),
               '401' => http.Response('expired', 401),
               '403' => http.Response('forbidden', 403),
-              _ => http.Response(
-                jsonEncode({'applied': (payload['crud'] as List).length}),
-                200,
-              ),
+              _ => http.Response(jsonEncode({'applied': (payload['crud'] as List).length}), 200),
             };
           }
           return http.Response('not found', 404);
@@ -235,13 +220,7 @@ void main() {
           // 1. Transient 503 preserves ps_crud and rethrows.
           await expectLater(
             connector.uploadData(db),
-            throwsA(
-              isA<GatewayUploadException>().having(
-                (e) => e.status,
-                'status',
-                503,
-              ),
-            ),
+            throwsA(isA<GatewayUploadException>().having((e) => e.status, 'status', 503)),
           );
           expect((await db.getUploadQueueStats()).count, 1);
 
@@ -249,13 +228,7 @@ void main() {
           stage = '401';
           await expectLater(
             connector.uploadData(db),
-            throwsA(
-              isA<GatewayUploadException>().having(
-                (e) => e.status,
-                'status',
-                401,
-              ),
-            ),
+            throwsA(isA<GatewayUploadException>().having((e) => e.status, 'status', 401)),
           );
           expect((await db.getUploadQueueStats()).count, 1);
 
@@ -315,10 +288,7 @@ void main() {
 
         final client = MockClient((request) async {
           if (request.url.path == '/api/auth/token') {
-            return http.Response(
-              jsonEncode({'token': _fakeJwt(sub: 'maya')}),
-              200,
-            );
+            return http.Response(jsonEncode({'token': _fakeJwt(sub: 'maya')}), 200);
           }
           final body = jsonDecode(request.body) as Map<String, Object?>;
           final crud = (body['crud'] as List).cast<Map<String, Object?>>();
@@ -348,14 +318,7 @@ void main() {
                 'INSERT OR REPLACE INTO sanctuary_reflections '
                 '(id, space_id, author_id, author_name, body, created_at) '
                 'VALUES (?, ?, ?, ?, ?, ?)',
-                [
-                  'r-$i',
-                  'space-notes',
-                  'maya',
-                  'Maya',
-                  'Bulk note $i',
-                  '2026-12-15T04:00:00Z',
-                ],
+                ['r-$i', 'space-notes', 'maya', 'Maya', 'Bulk note $i', '2026-12-15T04:00:00Z'],
               );
             }
           });
@@ -378,90 +341,76 @@ void main() {
       },
     );
 
-    test(
-      'double-tap coalesce and reactive PowerSync watch sync into DemoSession',
-      () async {
-        final db = await openTempDb('session_wire');
-        final deadLetters = DeadLetterLog();
-        final connector = RefugePowerSyncConnector(
-          gatewayBaseUrl: 'http://127.0.0.1:8182',
-          powerSyncUrl: 'http://127.0.0.1:8085',
-          config: FeatureConfig.communityOnly,
-          getFirebaseIdToken: () async => null,
-          httpClient: MockClient((_) async => http.Response('ok', 200)),
-          onDeadLetter: deadLetters.record,
-        );
-        final store = LivePowerSyncStore(
-          database: db,
-          connector: connector,
-          config: FeatureConfig.communityOnly,
-          deadLetters: deadLetters,
-        );
-        final container = ProviderContainer(
-          overrides: [
-            featureConfigProvider.overrideWithValue(
-              FeatureConfig.communityOnly,
-            ),
-            demoClockProvider.overrideWithValue(
-              DateTime.utc(2026, 12, 15, 4, 0),
-            ),
-            sanctuarySyncStoreProvider.overrideWithValue(store),
+    test('double-tap coalesce and reactive PowerSync watch sync into DemoSession', () async {
+      final db = await openTempDb('session_wire');
+      final deadLetters = DeadLetterLog();
+      final connector = RefugePowerSyncConnector(
+        gatewayBaseUrl: 'http://127.0.0.1:8182',
+        powerSyncUrl: 'http://127.0.0.1:8085',
+        config: FeatureConfig.communityOnly,
+        getFirebaseIdToken: () async => null,
+        httpClient: MockClient((_) async => http.Response('ok', 200)),
+        onDeadLetter: deadLetters.record,
+      );
+      final store = LivePowerSyncStore(
+        database: db,
+        connector: connector,
+        config: FeatureConfig.communityOnly,
+        deadLetters: deadLetters,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
+          demoClockProvider.overrideWithValue(DateTime.utc(2026, 12, 15, 4, 0)),
+          sanctuarySyncStoreProvider.overrideWithValue(store),
+        ],
+      );
+
+      Future<void> waitUntil(bool Function() predicate) async {
+        final deadline = DateTime.now().add(const Duration(seconds: 2));
+        while (DateTime.now().isBefore(deadline) && !predicate()) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
+
+      try {
+        container.read(demoSessionProvider);
+        container.read(demoSessionProvider.notifier).repeatReflection();
+        await container.read(demoSessionProvider.notifier).flush();
+        await waitUntil(() => container.read(demoSessionProvider).reflections.length == 1);
+
+        // Double tap with identical deterministic ID coalesces to 1 SQLite row.
+        final countRow = await db.get('SELECT count(*) AS count FROM sanctuary_reflections');
+        expect(countRow['count'], 1);
+        expect(container.read(demoSessionProvider).reflections.map((r) => r.body), [
+          'A quiet note',
+        ]);
+
+        // Simulate a second client row arriving through SQLite.
+        await db.execute(
+          'INSERT OR REPLACE INTO sanctuary_reflections '
+          '(id, space_id, author_id, author_name, body, created_at) '
+          'VALUES (?, ?, ?, ?, ?, ?)',
+          [
+            'r-from-client-2',
+            'space-notes',
+            'alex',
+            'Alex',
+            'Synced from client 2',
+            '2026-12-15T04:01:00Z',
           ],
         );
 
-        Future<void> waitUntil(bool Function() predicate) async {
-          final deadline = DateTime.now().add(const Duration(seconds: 2));
-          while (DateTime.now().isBefore(deadline) && !predicate()) {
-            await Future<void>.delayed(const Duration(milliseconds: 20));
-          }
-        }
-
-        try {
-          container.read(demoSessionProvider);
-          container.read(demoSessionProvider.notifier).repeatReflection();
-          await container.read(demoSessionProvider.notifier).flush();
-          await waitUntil(
-            () => container.read(demoSessionProvider).reflections.length == 1,
-          );
-
-          // Double tap with identical deterministic ID coalesces to 1 SQLite row.
-          final countRow = await db.get(
-            'SELECT count(*) AS count FROM sanctuary_reflections',
-          );
-          expect(countRow['count'], 1);
-          expect(
-            container.read(demoSessionProvider).reflections.map((r) => r.body),
-            ['A quiet note'],
-          );
-
-          // Simulate a second client row arriving through SQLite.
-          await db.execute(
-            'INSERT OR REPLACE INTO sanctuary_reflections '
-            '(id, space_id, author_id, author_name, body, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?)',
-            [
-              'r-from-client-2',
-              'space-notes',
-              'alex',
-              'Alex',
-              'Synced from client 2',
-              '2026-12-15T04:01:00Z',
-            ],
-          );
-
-          await waitUntil(
-            () => container.read(demoSessionProvider).reflections.length >= 2,
-          );
-          expect(
-            container.read(demoSessionProvider).reflections.map((r) => r.body),
-            ['A quiet note', 'Synced from client 2'],
-          );
-        } finally {
-          container.dispose();
-          await store.close();
-        }
-      },
-    );
+        await waitUntil(() => container.read(demoSessionProvider).reflections.length >= 2);
+        expect(container.read(demoSessionProvider).reflections.map((r) => r.body), [
+          'A quiet note',
+          'Synced from client 2',
+        ]);
+      } finally {
+        container.dispose();
+        await store.close();
+      }
+    });
 
     test(
       'watchHealth seeds initial offline status, watchSpaces streams ordered rows, and >64 KiB write dead-letters without jamming ps_crud',
@@ -472,10 +421,7 @@ void main() {
 
         final client = MockClient((request) async {
           if (request.url.path == '/api/auth/token') {
-            return http.Response(
-              jsonEncode({'token': _fakeJwt(sub: 'maya')}),
-              200,
-            );
+            return http.Response(jsonEncode({'token': _fakeJwt(sub: 'maya')}), 200);
           }
           final body = jsonDecode(request.body) as Map<String, Object?>;
           final crud = (body['crud'] as List).cast<Map<String, Object?>>();

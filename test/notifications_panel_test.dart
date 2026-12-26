@@ -8,75 +8,57 @@ import 'package:refuge_powersync_demo/src/features/notifications/notifications_p
 import 'package:refuge_powersync_demo/src/features/notifications/notifications_provider.dart';
 
 void main() {
-  testWidgets(
-    'NotificationsPanel renders notices, marks all read, and opens preferences',
-    (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: SingleChildScrollView(child: NotificationsPanel()),
-            ),
-          ),
+  testWidgets('NotificationsPanel renders notices, marks all read, and opens preferences', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: NotificationsPanel())),
         ),
-      );
+      ),
+    );
 
-      expect(find.text('Notifications (2 unread)'), findsOneWidget);
-      expect(find.text('New reply on your reflection'), findsOneWidget);
-      expect(find.text('Direct message from Jordan'), findsOneWidget);
+    expect(find.text('Notifications (2 unread)'), findsOneWidget);
+    expect(find.text('New reply on your reflection'), findsOneWidget);
+    expect(find.text('Direct message from Jordan'), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const Key('notifications_preferences_button')),
-      );
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('notifications_preferences_button')));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Notification preferences'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('dm_alerts_switch')));
-      await tester.pumpAndSettle();
+    expect(find.text('Notification preferences'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('dm_alerts_switch')));
+    await tester.pumpAndSettle();
 
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(NotificationsPanel)),
-      );
-      expect(
-        container.read(notificationPreferencesProvider).dmAlertsEnabled,
-        isFalse,
-      );
+    final container = ProviderScope.containerOf(tester.element(find.byType(NotificationsPanel)));
+    expect(container.read(notificationPreferencesProvider).dmAlertsEnabled, isFalse);
 
-      await tester.tap(find.byKey(const Key('preferences_done_button')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('preferences_done_button')));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('mark_all_read_button')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mark_all_read_button')));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Notifications'), findsOneWidget);
-      expect(container.read(unreadNotificationCountProvider), 0);
-    },
-  );
+    expect(find.text('Notifications'), findsOneWidget);
+    expect(container.read(unreadNotificationCountProvider), 0);
+  });
 
-  testWidgets(
-    'Tapping a DM notice marks it read and navigates to Messages tab',
-    (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: SingleChildScrollView(child: NotificationsPanel()),
-            ),
-          ),
+  testWidgets('Tapping a DM notice marks it read and navigates to Messages tab', (tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: NotificationsPanel())),
         ),
-      );
+      ),
+    );
 
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(NotificationsPanel)),
-      );
-      container.read(belongTabProvider.notifier).state =
-          BelongTab.notifications;
+    final container = ProviderScope.containerOf(tester.element(find.byType(NotificationsPanel)));
+    container.read(belongTabProvider.notifier).state = BelongTab.notifications;
 
-      await tester.tap(find.text('Direct message from Jordan'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('Direct message from Jordan'));
+    await tester.pumpAndSettle();
 
-      expect(container.read(belongTabProvider), BelongTab.messages);
-      expect(container.read(unreadNotificationCountProvider), 1);
-    },
-  );
+    expect(container.read(belongTabProvider), BelongTab.messages);
+    expect(container.read(unreadNotificationCountProvider), 1);
+  });
 }

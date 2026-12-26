@@ -9,7 +9,8 @@ and do not write `/opt/refuge-demo/infra/Caddyfile` or
 
 - Pull requests touch 10 files or fewer.
 - `dart format --output=none --set-exit-if-changed` and
-  `dart analyze --fatal-infos` must pass.
+  `dart analyze --fatal-infos` must pass. Formatter page width is 100
+  (`formatter.page_width` in `analysis_options.yaml`).
 - Tooling that proves CI, auth, CRUD, or sync belongs in `tool/*.dart`.
 - Do not add MongoDB or Supabase.
 - PowerSync bucket storage is `type: postgresql`.

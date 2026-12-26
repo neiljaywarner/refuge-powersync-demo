@@ -186,9 +186,7 @@ Future<SecureTokenCertificates> fetchSecureTokenCertificates({
 }) async {
   final target = url ?? Uri.parse(secureTokenCertificateUrl);
   final ownsClient = client == null;
-  final http =
-      client ??
-      _ipv4Client(onBadCertificate: onBadCertificate, lookup: lookupIpv4);
+  final http = client ?? _ipv4Client(onBadCertificate: onBadCertificate, lookup: lookupIpv4);
   final attempt = _CertificateRead(http, target, clock ?? DateTime.now);
   final reading = attempt.run();
   reading.ignore();
@@ -398,8 +396,7 @@ bool _repeatedMaxAge(List<String> fields) {
 int? _maxAgeArgument(String raw) {
   final quoted =
       raw.length >= 2 &&
-      ((raw.startsWith('"') && raw.endsWith('"')) ||
-          (raw.startsWith("'") && raw.endsWith("'")));
+      ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")));
   final text = quoted ? raw.substring(1, raw.length - 1).trim() : raw;
   return int.tryParse(text);
 }
@@ -422,8 +419,7 @@ HttpClient _ipv4Client({
 
 /// ADR 0006: the supported VPS is IPv4-only. Certificate egress is IPv4.
 /// An IPv6-only path is not a supported deployment.
-Future<List<InternetAddress>> _lookupIpv4(String host) =>
-    InternetAddress.lookup(host, type: .IPv4);
+Future<List<InternetAddress>> _lookupIpv4(String host) => InternetAddress.lookup(host, type: .IPv4);
 
 /// Returns a task before DNS or TCP so a timeout can cancel the attempt.
 ///
@@ -612,12 +608,10 @@ class _TlsSocket extends Stream<Uint8List> implements Socket {
   void writeln([Object? object = '']) => write('$object\n');
 
   @override
-  void writeCharCode(int charCode) =>
-      add(_encoding.encode(String.fromCharCode(charCode)));
+  void writeCharCode(int charCode) => add(_encoding.encode(String.fromCharCode(charCode)));
 
   @override
-  void addError(Object error, [StackTrace? stackTrace]) =>
-      _fail(error, stackTrace);
+  void addError(Object error, [StackTrace? stackTrace]) => _fail(error, stackTrace);
 
   @override
   Future<void> addStream(Stream<List<int>> stream) async {
@@ -658,8 +652,7 @@ class _TlsSocket extends Stream<Uint8List> implements Socket {
   InternetAddress get remoteAddress => _raw.remoteAddress;
 
   @override
-  bool setOption(SocketOption option, bool enabled) =>
-      _raw.setOption(option, enabled);
+  bool setOption(SocketOption option, bool enabled) => _raw.setOption(option, enabled);
 
   @override
   Uint8List getRawOption(RawSocketOption option) => _raw.getRawOption(option);
@@ -769,8 +762,7 @@ RSAPublicKey _publicKey(String certificatePem) {
 }
 
 Uint8List _hexToBytes(String hex) => Uint8List.fromList([
-  for (var i = 0; i < hex.length; i += 2)
-    int.parse(hex.substring(i, i + 2), radix: 16),
+  for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16),
 ]);
 
 Map<String, Object?> _jsonObject(String part) {

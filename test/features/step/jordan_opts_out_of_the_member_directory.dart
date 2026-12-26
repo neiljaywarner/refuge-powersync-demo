@@ -6,9 +6,7 @@ import 'package:refuge_powersync_demo/src/features/member/member_profiles.dart';
 
 /// Usage: Jordan opts out of the member directory
 Future<void> jordanOptsOutOfTheMemberDirectory(WidgetTester tester) async {
-  await tester.tap(
-    find.ancestor(of: find.text('Jordan'), matching: find.byType(TextButton)),
-  );
+  await tester.tap(find.ancestor(of: find.text('Jordan'), matching: find.byType(TextButton)));
   await tester.pumpAndSettle();
   await tester.tap(find.byType(MemberProfileButton));
   await tester.pumpAndSettle();

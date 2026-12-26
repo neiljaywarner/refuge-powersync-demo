@@ -7,9 +7,7 @@ import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 Future<void> theCoursesOnlyDemoIsRunning(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [
-        featureConfigProvider.overrideWithValue(FeatureConfig.coursesOnly),
-      ],
+      overrides: [featureConfigProvider.overrideWithValue(FeatureConfig.coursesOnly)],
       child: const RefugePowerSyncDemoApp(),
     ),
   );

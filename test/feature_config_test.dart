@@ -58,14 +58,10 @@ void main() {
     expect(config.syncTables, isEmpty);
   });
 
-  testWidgets('courses-only rail does not show community or messages', (
-    tester,
-  ) async {
+  testWidgets('courses-only rail does not show community or messages', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          featureConfigProvider.overrideWithValue(FeatureConfig.coursesOnly),
-        ],
+        overrides: [featureConfigProvider.overrideWithValue(FeatureConfig.coursesOnly)],
         child: const MaterialApp(home: ModuleRail()),
       ),
     );
@@ -74,14 +70,10 @@ void main() {
     expect(find.text('Messages'), findsNothing);
   });
 
-  testWidgets('community-only rail shows community and messages', (
-    tester,
-  ) async {
+  testWidgets('community-only rail shows community and messages', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
-        ],
+        overrides: [featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly)],
         child: const MaterialApp(home: ModuleRail()),
       ),
     );
@@ -90,15 +82,11 @@ void main() {
     expect(find.text('Courses'), findsNothing);
   });
 
-  testWidgets('community without messages hides the messages entry', (
-    tester,
-  ) async {
+  testWidgets('community without messages hides the messages entry', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          featureConfigProvider.overrideWithValue(
-            FeatureConfig.communityWithoutDirectMessages,
-          ),
+          featureConfigProvider.overrideWithValue(FeatureConfig.communityWithoutDirectMessages),
         ],
         child: const MaterialApp(home: ModuleRail()),
       ),

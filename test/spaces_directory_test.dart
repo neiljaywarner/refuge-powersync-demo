@@ -66,11 +66,7 @@ void main() {
   group('sortCommunitySpaces', () {
     test('orders by sortOrder ascending', () {
       final sorted = sortCommunitySpaces(unsortedSpaces);
-      expect(sorted.map((s) => s.title).toList(), [
-        'Reading table',
-        'Prayer',
-        'Study',
-      ]);
+      expect(sorted.map((s) => s.title).toList(), ['Reading table', 'Prayer', 'Study']);
       expect(sorted.map((s) => s.description).toList(), [
         'A shared reading table',
         'Requests and thanks',
@@ -106,9 +102,7 @@ void main() {
       overrides: [
         communitySpacesProvider.overrideWithValue(spaces),
         featureConfigProvider.overrideWithValue(FeatureConfig.communityOnly),
-        demoSessionProvider.overrideWith(
-          () => _FixedReflectionsSession(reflections),
-        ),
+        demoSessionProvider.overrideWith(() => _FixedReflectionsSession(reflections)),
       ],
       child: MaterialApp(
         theme: refugeTheme(SensoryMode.sage),
@@ -124,29 +118,24 @@ void main() {
     );
   }
 
-  testWidgets(
-    'directory lists spaces in sortOrder with titles and descriptions',
-    (tester) async {
-      await tester.pumpWidget(harness(spaces: unsortedSpaces));
-      await tester.pumpAndSettle();
+  testWidgets('directory lists spaces in sortOrder with titles and descriptions', (tester) async {
+    await tester.pumpWidget(harness(spaces: unsortedSpaces));
+    await tester.pumpAndSettle();
 
-      final titles = tester
-          .widgetList<Text>(find.byType(Text))
-          .map((w) => w.data)
-          .whereType<String>()
-          .where((t) => t == 'Reading table' || t == 'Prayer' || t == 'Study')
-          .toList();
-      expect(titles, ['Reading table', 'Prayer', 'Study']);
+    final titles = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((w) => w.data)
+        .whereType<String>()
+        .where((t) => t == 'Reading table' || t == 'Prayer' || t == 'Study')
+        .toList();
+    expect(titles, ['Reading table', 'Prayer', 'Study']);
 
-      expect(find.text('A shared reading table'), findsOneWidget);
-      expect(find.text('Requests and thanks'), findsOneWidget);
-      expect(find.text('Passages and questions'), findsOneWidget);
-    },
-  );
+    expect(find.text('A shared reading table'), findsOneWidget);
+    expect(find.text('Requests and thanks'), findsOneWidget);
+    expect(find.text('Passages and questions'), findsOneWidget);
+  });
 
-  testWidgets('tapping a space filters reflections; clear restores all', (
-    tester,
-  ) async {
+  testWidgets('tapping a space filters reflections; clear restores all', (tester) async {
     await tester.pumpWidget(harness(spaces: demoCommunitySpacesFixture));
     await tester.pumpAndSettle();
 
@@ -154,18 +143,14 @@ void main() {
     expect(find.text('Prayer beta'), findsOneWidget);
     expect(find.text('Study gamma'), findsOneWidget);
 
-    await tester.tap(
-      find.byKey(const Key('spaces_directory_card_space-prayer')),
-    );
+    await tester.tap(find.byKey(const Key('spaces_directory_card_space-prayer')));
     await tester.pumpAndSettle();
 
     expect(find.text('Prayer beta'), findsOneWidget);
     expect(find.text('Note alpha'), findsNothing);
     expect(find.text('Study gamma'), findsNothing);
 
-    await tester.tap(
-      find.byKey(const Key('spaces_directory_card_space-prayer')),
-    );
+    await tester.tap(find.byKey(const Key('spaces_directory_card_space-prayer')));
     await tester.pumpAndSettle();
 
     expect(find.text('Note alpha'), findsOneWidget);
@@ -201,10 +186,7 @@ class _FilteredReflectionList extends ConsumerWidget {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final note in visible)
-          Text(note.body, key: Key('body_${note.id}')),
-      ],
+      children: [for (final note in visible) Text(note.body, key: Key('body_${note.id}'))],
     );
   }
 }
