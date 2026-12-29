@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart' as pg;
 import 'package:serverpod/serverpod.dart';
 
+import '../auth/demo_token.dart';
 import 'powersync_bearer.dart';
 
 const _columns = {
@@ -928,6 +929,13 @@ Future<CrudHttpResult> applyBatch({
     return CrudHttpResult(400, {'error': error.message});
   } on ArgumentError catch (error) {
     return CrudHttpResult(400, {'error': '${error.message}'});
+  }
+  // Every pre-prod demo visitor shares [preProdDemoUserId], so a write from it
+  // would change saved posts and votes for everyone else. Refuse the batch
+  // before any SQL runs. 403 is a conclusive reject for the client, which
+  // drops the queued write instead of retrying it (neiljaywarner/refuge#1239).
+  if (claims.subject == preProdDemoUserId) {
+    return const CrudHttpResult(403, {'error': 'demo session is read-only'});
   }
   final receiptId = _uploadReceiptId(claims.subject, operations, uploadId);
   try {
