@@ -53,6 +53,16 @@ void main() {
 
       expect(find.text('Sign in required'), findsNothing);
 
+      await tester.ensureVisible(find.byKey(const Key('feed_composer_field')));
+      await tester.enterText(
+        find.byKey(const Key('feed_composer_field')),
+        'Dark-box reflection after sign-in.',
+      );
+      await tester.ensureVisible(find.byKey(const Key('feed_composer_send')));
+      await tester.tap(find.byKey(const Key('feed_composer_send')));
+      await tester.pumpAndSettle();
+      expect(find.text('Dark-box reflection after sign-in.'), findsOneWidget);
+
       await tester.tap(find.byKey(const Key('bottom_nav_tab_messages')));
       await tester.pump();
       expect(find.text('Send a message'), findsOneWidget);
