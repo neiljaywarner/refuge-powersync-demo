@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:serverpod_cloud_storage/serverpod_cloud_storage.dart';
@@ -11,6 +12,9 @@ import 'src/generated/serverpod.dart';
 import 'src/web/routes/crud_route.dart';
 import 'src/web/routes/demo_token_route.dart';
 import 'src/web/routes/health_route.dart';
+import 'src/push/fcm_delivery.dart';
+import 'src/push/push_api.dart';
+import 'src/web/routes/push_route.dart';
 import 'src/web/routes/root.dart';
 import 'src/web/routes/token_route.dart';
 
@@ -62,6 +66,26 @@ void run(List<String> args) async {
 
   // Start the server.
   await pod.start();
+  unawaited(_checkPushCredentials());
+}
+
+Future<void> _checkPushCredentials() async {
+  final file = Platform.environment['FCM_SERVICE_ACCOUNT_FILE'];
+  if (file == null || file.trim().isEmpty) {
+    stderr.writeln('Direct-message push disabled: FCM_SERVICE_ACCOUNT_FILE is not configured.');
+    return;
+  }
+  final delivery = FcmServiceAccountDelivery.fromEnvironment(Platform.environment);
+  if (delivery == null) {
+    stderr.writeln('Direct-message push disabled: FCM service-account file could not be loaded.');
+    return;
+  }
+  final ok = await delivery.checkAuthentication();
+  stderr.writeln(
+    ok
+        ? 'Direct-message push: FCM service-account file loaded; OAuth token mint succeeded.'
+        : 'Direct-message push: FCM service-account file loaded; OAuth token mint failed.',
+  );
 }
 
 /// Leaves Serverpod RPC sessions unauthenticated so HTTP routes (`POST /batch`,
@@ -101,6 +125,15 @@ void registerRefugeRoutes(
     allowPreProdDemo: allowPreProdDemo,
     clock: clock,
   );
+  final push = PushService(
+    projectId: settings.projectId,
+    loadCertificates: loadCertificates ?? fetchSecureTokenCertificates,
+    environment: Platform.environment,
+    clock: clock,
+  );
+  pod.webServer.addRoute(PushRoute(push, pushRegisterPath), pushRegisterPath);
+  pod.webServer.addRoute(PushRoute(push, pushDirectMessagePath), pushDirectMessagePath);
+
   pod.webServer.addRoute(
     CrudRoute(
       jwtKeyB64Url: settings.jwtKeyB64Url,

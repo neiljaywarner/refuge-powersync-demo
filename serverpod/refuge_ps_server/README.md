@@ -69,3 +69,27 @@ that must encrypt without checking the server certificate, or `disable` to
 turn TLS off.
 
 Press `Q` to stop the server and quit.
+
+
+## Direct-message push (neiljaywarner/refuge#1240)
+
+The preprod gateway already routes /api/* to this Serverpod service.
+POST `/api/push/register` accepts {enabled, schedule, fcmToken} and
+POST `/api/push/direct-message` accepts only {messageId}. Both require a
+Firebase ID token in Authorization: Bearer ... . The server reads the message
+from Firestore using that token and requires the caller to be its sender.
+
+push_devices and push_deliveries are created idempotently on the first
+authenticated push request in Serverpod's internal database (serverpod_db).
+This database is separate from the PowerSync publication database. Do not add
+these tables to PowerSync or the /batch allowlist.
+
+Set FCM_SERVICE_ACCOUNT_FILE to the path of a read-only mounted service-account
+file. Only the preprod server receives this credential. Without a readable,
+valid file, delivery returns sent: 0. Startup checks the configured file and
+OAuth authentication and logs only whether each step succeeded.
+
+Back up serverpod/compose.yaml, the internal database, and the previous server
+image before deploying. Rebuild and recreate only the serverpod service after
+merging; do not change the existing .env. Roll back by restoring the backed-up
+Compose file and previous image. The additive tables can remain for a later retry.
