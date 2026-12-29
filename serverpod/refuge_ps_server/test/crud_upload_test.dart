@@ -454,6 +454,25 @@ void main() {
     expect(route.databaseTarget, isNull);
   });
 
+  test('the shared pre-prod demo member cannot write through /batch', () async {
+    for (final op in [
+      _put('sanctuary_spaces', 'space-1', _space()),
+      _delete('sanctuary_reflections', 'reflection-1'),
+    ]) {
+      final result = await applyBatch(
+        database: const GuardSql(),
+        authorization: 'Bearer ${tokenFor('demo-preprod-member')}',
+        rawBody: jsonEncode({
+          'crud': [op],
+        }),
+        jwtKeyB64Url: _key,
+        now: _now,
+      );
+      expect(result.status, 403);
+      expect(result.body, {'error': 'demo session is read-only'});
+    }
+  });
+
   test('a missing token is 401 before the body is read', () async {
     var read = false;
     final result = await receiveBatch(
