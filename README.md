@@ -14,6 +14,18 @@ or deploy targets. See
 (or [`refuge-demo#122`](https://github.com/neiljaywarner/refuge-demo/issues/122))
 for how the repositories relate.
 
+## Repository Ownership Boundary
+
+Maintainers should direct changes to the canonical repository and branch below:
+
+| Component | Canonical Repo & Branch | Status |
+|---|---|---|
+| Serverpod + PowerSync gateway, Caddy config, `POST /api/auth/demo-token` | `neiljaywarner/refuge-powersync-demo` (`main`) | Active pre-prod backend until fold-back (#63) |
+| Belong v1.1 Flutter client (Option B behind `BackendMode`) | `neiljaywarner/refuge` (`develop`) | Active client (do not double-build screens here) |
+| Shared calm UI, core, and course packages | `neiljaywarner/refuge-demo` (`main`, `packages/`) | Canonical shared packages |
+
+- PRs #199 and #200 require review and disposition against `neiljaywarner/refuge` Option B.
+
 ## Architecture
 
 Self-hosted Postgres 16 (`wal_level=logical`) and PowerSync Open Edition
