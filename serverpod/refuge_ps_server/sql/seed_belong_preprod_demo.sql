@@ -12,6 +12,61 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
+-- Belong tables synced on the pre-prod stack. Created here when missing so the
+-- seed also runs on a fresh stack. Shapes match the live pre-prod schema.
+CREATE TABLE IF NOT EXISTS belong_posts (
+  id text PRIMARY KEY,
+  author_id text NOT NULL,
+  space_key text NOT NULL,
+  data text NOT NULL,
+  created_at text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS belong_comments (
+  id text PRIMARY KEY,
+  author_id text NOT NULL,
+  post_id text NOT NULL,
+  parent_comment_id text,
+  data text NOT NULL,
+  created_at text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS belong_saved_posts (
+  id text PRIMARY KEY,
+  user_id text NOT NULL,
+  post_id text NOT NULL,
+  data text NOT NULL,
+  saved_at text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feature_votes (
+  id text PRIMARY KEY,
+  votes integer NOT NULL,
+  voter_ids text NOT NULL,
+  updated_at text NOT NULL
+);
+
+-- Let PowerSync replicate the Belong tables when the roles and publication exist.
+DO $$
+DECLARE
+  t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'belong_posts', 'belong_comments', 'belong_saved_posts', 'feature_votes'
+  ] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync_role') THEN
+      EXECUTE format('GRANT SELECT ON %I TO powersync_role', t);
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'refuge_app') THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO refuge_app', t);
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'powersync')
+       AND NOT EXISTS (
+         SELECT 1 FROM pg_publication_tables
+         WHERE pubname = 'powersync' AND schemaname = 'public' AND tablename = t
+       ) THEN
+      EXECUTE format('ALTER PUBLICATION powersync ADD TABLE public.%I', t);
+    END IF;
+  END LOOP;
+END $$;
+
 CREATE TABLE IF NOT EXISTS sanctuary_spaces (
   id text PRIMARY KEY,
   slug text NOT NULL UNIQUE,
@@ -92,21 +147,6 @@ INSERT INTO feature_votes (id, votes, voter_ids, updated_at) VALUES
    '2026-12-25 12:00:00.000Z')
 ON CONFLICT (id) DO NOTHING;
 
-CREATE TABLE IF NOT EXISTS belong_posts (
-  id text PRIMARY KEY,
-  author_id text NOT NULL,
-  space_key text NOT NULL,
-  data text NOT NULL,
-  created_at text NOT NULL
-);
-CREATE TABLE IF NOT EXISTS belong_comments (
-  id text PRIMARY KEY,
-  author_id text NOT NULL,
-  post_id text NOT NULL,
-  parent_comment_id text,
-  data text NOT NULL,
-  created_at text NOT NULL
-);
 
 INSERT INTO belong_posts (id, author_id, space_key, data, created_at) VALUES
   ('belong-sample-post-01', 'belong-sample-author-a', 'notes',
