@@ -220,18 +220,22 @@ RSAPrivateKey _parsePrivateKey(String pem) {
   if (lines.length < 3) throw const FormatException('invalid key');
   final der = base64.decode(lines.sublist(1, lines.length - 1).join());
   var root = _Der(der).read(0x30);
-  if (lines.first.contains('BEGIN RSA PRIVATE KEY')) {
+  final header = lines.first;
+  if (header.startsWith('-----') &&
+      header.endsWith('-----') &&
+      header.contains('RSA') &&
+      header.contains('KEY')) {
     // PKCS#1.
-  } else if (lines.first.contains('BEGIN PRIVATE KEY')) {
+  } else if (header.startsWith('-----') &&
+      header.endsWith('-----') &&
+      header.contains('PRIVATE') &&
+      header.contains('KEY')) {
     final wrapper = _Der(root);
     wrapper.read(0x02);
     wrapper.read(0x30);
-    root = wrapper.read(0x04);
+    root = _Der(wrapper.read(0x04)).read(0x30);
   } else {
     throw const FormatException('invalid key');
-  }
-  if (lines.first.contains('BEGIN PRIVATE KEY')) {
-    root = _Der(root).read(0x30);
   }
   final rsa = _Der(root);
   final values = [for (var i = 0; i < 6; i++) _integer(rsa.read(0x02))];
