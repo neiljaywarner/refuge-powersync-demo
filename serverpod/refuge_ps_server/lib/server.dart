@@ -2,12 +2,14 @@ import 'dart:io';
 
 import 'package:serverpod_cloud_storage/serverpod_cloud_storage.dart';
 
+import 'src/auth/demo_token.dart';
 import 'src/auth/firebase_id_token.dart';
 import 'src/cache_busting.dart';
 import 'src/crud/crud_gateway.dart';
 import 'src/crud/powersync_bearer.dart';
 import 'src/generated/serverpod.dart';
 import 'src/web/routes/crud_route.dart';
+import 'src/web/routes/demo_token_route.dart';
 import 'src/web/routes/health_route.dart';
 import 'src/web/routes/root.dart';
 import 'src/web/routes/token_route.dart';
@@ -70,7 +72,7 @@ Future<AuthenticationInfo?> routeHandledAuthentication(
   String key,
 ) async => null;
 
-/// Binds `GET /healthz`, `POST /api/auth/token`, and `POST /batch` on [pod].
+/// Binds `GET /healthz`, `POST /api/auth/token`, `POST /api/auth/demo-token`, and `POST /batch` on [pod].
 ///
 /// Tests inject [database], [loadCertificates], and [clock] so the shared
 /// contract suite exercises the production routes without live Google calls.
@@ -82,6 +84,7 @@ void registerRefugeRoutes(
   CrudDatabaseTarget? databaseTarget,
   Future<SecureTokenCertificates> Function()? loadCertificates,
   DateTime Function()? clock,
+  String? allowPreProdDemo,
 }) {
   final settings = _resolvedMintSettings(projectId, jwtKeyB64Url);
   pod.webServer.addRoute(HealthRoute(), '/healthz');
@@ -92,6 +95,12 @@ void registerRefugeRoutes(
     loadCertificates: loadCertificates,
     clock: clock,
   );
+  registerPreProdDemoTokenRoute(
+    pod,
+    jwtKeyB64Url: settings.jwtKeyB64Url,
+    allowPreProdDemo: allowPreProdDemo,
+    clock: clock,
+  );
   pod.webServer.addRoute(
     CrudRoute(
       jwtKeyB64Url: settings.jwtKeyB64Url,
@@ -100,6 +109,28 @@ void registerRefugeRoutes(
       clock: clock,
     ),
     '/batch',
+  );
+}
+
+/// Binds `POST /api/auth/demo-token`.
+///
+/// The route answers 404 unless [allowPreProdDemo], or `ALLOW_PREPROD_DEMO`
+/// from the process environment when it is omitted, is `true`.
+void registerPreProdDemoTokenRoute(
+  Serverpod pod, {
+  required String jwtKeyB64Url,
+  String? allowPreProdDemo,
+  DateTime Function()? clock,
+}) {
+  pod.webServer.addRoute(
+    DemoTokenRoute(
+      enabled: preProdDemoEnabled(
+        allowPreProdDemo ?? Platform.environment[preProdDemoFlag],
+      ),
+      jwtKeyB64Url: jwtKeyB64Url,
+      clock: clock,
+    ),
+    '/api/auth/demo-token',
   );
 }
 
