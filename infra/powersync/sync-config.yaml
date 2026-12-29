@@ -7,8 +7,12 @@ streams:
     queries:
       - SELECT id, slug, title, description, sort_order, created_at FROM sanctuary_spaces
       - SELECT id, space_id, author_id, author_name, body, created_at FROM sanctuary_reflections
+      - SELECT id, author_id, space_key, data, created_at FROM belong_posts
+      - SELECT id, author_id, post_id, parent_comment_id, data, created_at FROM belong_comments
       - SELECT id, reflection_id, parent_comment_id, author_id, author_name, body, created_at FROM sanctuary_comments
+      - SELECT id, votes, voter_ids, updated_at FROM feature_votes
   member_private:
     auto_subscribe: true
     queries:
       - SELECT id, sender_id, recipient_id, sender_name, body, created_at FROM direct_messages WHERE sender_id = auth.user_id() OR recipient_id = auth.user_id()
+      - SELECT id, user_id, post_id, data, saved_at FROM belong_saved_posts WHERE user_id = auth.user_id()
