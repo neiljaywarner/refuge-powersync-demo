@@ -5,6 +5,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/src/auth/auth_session.dart';
 import 'package:refuge_powersync_demo/src/auth/sign_in_wall.dart';
 import 'package:refuge_powersync_demo/src/sensory/sensory_settings_drawer.dart';
+import 'package:refuge_powersync_demo/src/ui/demo_screen.dart';
+import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
 
 void main() {
   testWidgets('SignInWall supports password visibility toggle and keyboard submit', (tester) async {
@@ -36,6 +38,35 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(signedIn, isNotNull);
+  });
+
+  testWidgets('RefugeDemoScreen sign-in card supports password toggle and keyboard submit', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [demoSignedInProvider.overrideWithValue(false)],
+        child: const MaterialApp(home: RefugeDemoScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final emailField = find.byKey(const Key('sign_in_email_field'));
+    final passwordField = find.byKey(const Key('sign_in_password_field'));
+    expect(tester.widget<TextField>(emailField).textInputAction, TextInputAction.next);
+    expect(tester.widget<TextField>(passwordField).textInputAction, TextInputAction.done);
+    expect(tester.widget<TextField>(passwordField).obscureText, isTrue);
+
+    await tester.tap(find.byKey(const Key('sign_in_password_visibility_toggle')));
+    await tester.pump();
+    expect(tester.widget<TextField>(passwordField).obscureText, isFalse);
+
+    await tester.enterText(emailField, 'member@example.com');
+    await tester.enterText(passwordField, 'valid-pass');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('sign_in_submit_button')), findsNothing);
   });
 
   testWidgets('SensorySettingsDrawer shows readable text-size labels and close button', (
