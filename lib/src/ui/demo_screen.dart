@@ -28,6 +28,7 @@ import 'demo_session.dart';
 import 'feed/feed_widgets.dart';
 import 'moderation/moderation_controls.dart';
 import 'refuge_theme.dart';
+import 'sync_recovery_banner.dart';
 
 /// refuge_ui demo home. Paint comes from the active theme.
 class RefugeDemoScreen extends HookConsumerWidget {
@@ -140,6 +141,13 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 ),
                 Text(bundled.welcomeTitle, style: theme.textTheme.titleMedium),
                 Text(bundled.copy['welcomeBody'] ?? '', style: theme.textTheme.bodyMedium),
+                if (session.offline) ...[
+                  metrics.gapBox,
+                  SyncRecoveryBanner(
+                    isOffline: session.offline,
+                    onReconnect: () => sessionNotifier.setOffline(value: false),
+                  ),
+                ],
                 metrics.gapBox,
                 const WeeklyStudyCard(),
                 metrics.gapBox,
@@ -264,10 +272,12 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   const ToneFilterRow(),
                   metrics.gapBox,
                   if (feedReflections.isEmpty)
-                    const EmptyStateCard(
+                    EmptyStateCard(
                       icon: Icons.notes_outlined,
                       title: 'No notes yet',
-                      message: 'Send a note to see the double tap land once.',
+                      message: devChrome
+                          ? 'Send a note to see the double tap land once.'
+                          : 'Share a reflection to start the conversation.',
                     )
                   else
                     for (final note in feedReflections) ...[
