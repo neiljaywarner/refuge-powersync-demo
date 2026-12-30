@@ -32,7 +32,15 @@ class SensorySettingsDrawer extends ConsumerWidget {
         child: SafeArea(
           child: ListView(
             children: [
-              const ListTile(title: Text('Sensory settings')),
+              ListTile(
+                title: const Text('Sensory settings'),
+                trailing: IconButton(
+                  key: const Key('close_sensory_drawer_button'),
+                  tooltip: 'Close sensory settings',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ),
               if (saveFailure != null)
                 MaterialBanner(
                   key: const Key('sensory_save_error_banner'),
@@ -78,18 +86,18 @@ class SensorySettingsDrawer extends ConsumerWidget {
                   ),
                 ),
               const Divider(),
-              ListTile(title: Text('Font scale (${scale.name})')),
+              ListTile(title: Text('Text size (${_fontScaleLabel(scale)})')),
               for (final pick in FontScale.values)
                 Semantics(
                   identifier: _fontScaleSemanticsId(pick),
                   button: true,
-                  label: pick.name,
-                  hint: 'Sets the in-app font scale to ${pick.name}',
+                  label: _fontScaleLabel(pick),
+                  hint: 'Sets the in-app text size to ${_fontScaleLabel(pick)}',
                   selected: scale == pick,
                   excludeSemantics: true,
                   onTap: () => persistSensoryFontScale(context, pick),
                   child: ListTile(
-                    title: Text(pick.name),
+                    title: Text(_fontScaleLabel(pick)),
                     selected: scale == pick,
                     trailing: scale == pick ? const Icon(Icons.check) : null,
                     onTap: () => persistSensoryFontScale(context, pick),
@@ -130,6 +138,14 @@ class SensorySettingsDrawer extends ConsumerWidget {
     );
   }
 }
+
+/// Human-readable label for each [FontScale] step.
+String _fontScaleLabel(FontScale scale) => switch (scale) {
+  FontScale.small => 'Standard',
+  FontScale.medium => 'Medium',
+  FontScale.large => 'Large',
+  FontScale.largest => 'Largest (Clarity)',
+};
 
 /// V1 Slice 4 font-scale ids mapped onto V2 [FontScale] steps.
 String _fontScaleSemanticsId(FontScale scale) => switch (scale) {
