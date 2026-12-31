@@ -110,6 +110,7 @@ services:
       PS_JWK_K: ${PS_JWK_K:?set PS_JWK_K}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:?set FIREBASE_PROJECT_ID}
       ALLOW_PREPROD_DEMO: ${ALLOW_PREPROD_DEMO:-false}
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE}
       DATABASE_HOST: postgres
       DATABASE_PORT: "5432"
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
@@ -126,6 +127,8 @@ services:
       - "127.0.0.1:${SERVERPOD_API_PORT:-8180}:8080"
       - "127.0.0.1:${SERVERPOD_INSIGHTS_PORT:-8181}:8081"
       - "127.0.0.1:${SERVERPOD_WEB_PORT:-8182}:8082"
+    volumes:
+      - /opt/refuge-ps-serverpod-secrets/fcm_service_account.json:/run/secrets/fcm_service_account.json:ro
     networks:
       - serverpod_net
 
