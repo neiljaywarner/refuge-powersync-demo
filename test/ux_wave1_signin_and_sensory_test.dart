@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:refuge_powersync_demo/src/auth/auth_session.dart';
 import 'package:refuge_powersync_demo/src/auth/sign_in_wall.dart';
+import 'package:refuge_powersync_demo/src/features/feature_config.dart';
 import 'package:refuge_powersync_demo/src/sensory/sensory_settings_drawer.dart';
 import 'package:refuge_powersync_demo/src/ui/demo_screen.dart';
-import 'package:refuge_powersync_demo/src/ui/demo_session.dart';
+import 'package:refuge_ui/refuge_ui.dart';
+import 'package:refuge_powersync_demo/src/ui/refuge_theme.dart';
 
 void main() {
   testWidgets('SignInWall supports password visibility toggle and keyboard submit', (tester) async {
@@ -46,7 +48,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [demoSignedInProvider.overrideWithValue(false)],
-        child: const MaterialApp(home: RefugeDemoScreen()),
+        child: MaterialApp(theme: refugeTheme(SensoryMode.sage), home: const RefugeDemoScreen()),
       ),
     );
     await tester.pumpAndSettle();
