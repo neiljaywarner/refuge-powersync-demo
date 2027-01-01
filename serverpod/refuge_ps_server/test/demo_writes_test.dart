@@ -69,9 +69,8 @@ CREATE TABLE IF NOT EXISTS feature_votes (
   updated_at text NOT NULL);
 ''';
 
-/// Starts the real web routes (demo-token, token, /batch) on a loopback port.
-Future<int> _startRoutes(
-  CrudSql database, {
+/// Starts the real demo-token and token routes on a loopback port.
+Future<int> _startRoutes({
   required String allowPreProdDemo,
 }) async {
   final endpoint = ServerConfig(
@@ -88,7 +87,6 @@ Future<int> _startRoutes(
     pod,
     projectId: 'demo-project',
     jwtKeyB64Url: _key,
-    database: database,
     loadCertificates: () async => throw StateError('no certificate fetch in this test'),
     clock: () => _now,
     allowPreProdDemo: allowPreProdDemo,
@@ -96,6 +94,36 @@ Future<int> _startRoutes(
   await pod.start();
   addTearDown(() => pod.shutdown(exitProcess: false));
   return pod.webServer.port!;
+}
+
+/// Serves `POST /batch` through [applyBatch] on a loopback port.
+Future<int> _startBatch(
+  CrudSql database, {
+  required bool demoWritesEnabled,
+}) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => server.close(force: true));
+  server.listen((request) async {
+    try {
+      final raw = await utf8.decoder.bind(request).join();
+      final result = await applyBatch(
+        database: database,
+        authorization: request.headers.value(HttpHeaders.authorizationHeader),
+        rawBody: raw,
+        jwtKeyB64Url: _key,
+        now: _now,
+        demoWritesEnabled: demoWritesEnabled,
+      );
+      request.response.statusCode = result.status;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode(result.body));
+    } on Object catch (error, stack) {
+      request.response.statusCode = 500;
+      request.response.write('$error\n$stack');
+    }
+    await request.response.close();
+  });
+  return server.port;
 }
 
 Future<({int status, Map<String, Object?> body})> _call(
@@ -193,6 +221,9 @@ void main() {
     });
 
     setUp(() async {
+      for (final statement in _belongTablesSql.split(';')) {
+        if (statement.trim().isNotEmpty) await db.execute(statement, {});
+      }
       for (final table in ['belong_posts', 'belong_comments', 'belong_saved_posts']) {
         await db.execute('DELETE FROM $table', {});
       }
@@ -216,11 +247,12 @@ void main() {
     }) => _call(port, '/batch', token: token, body: {'uploadId': ?uploadId, 'crud': crud});
 
     test('demo-token sign-in works and the demo session writes its own rows', () async {
-      final port = await _startRoutes(db, allowPreProdDemo: 'true');
-      final minted = await _call(port, '/api/auth/demo-token');
+      final authPort = await _startRoutes(allowPreProdDemo: 'true');
+      final minted = await _call(authPort, '/api/auth/demo-token');
       expect(minted.status, 200);
       expect(minted.body['userId'], preProdDemoUserId);
       final token = minted.body['token']! as String;
+      final port = await _startBatch(db, demoWritesEnabled: true);
 
       final posted = await batch(port, token, [
         _put('belong_posts', 'demo-post-1', _post(preProdDemoUserId)),
@@ -266,7 +298,7 @@ void main() {
     });
 
     test('a demo session cannot edit or delete another user rows', () async {
-      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final port = await _startBatch(db, demoWritesEnabled: true);
       final token = _tokenFor(preProdDemoUserId);
       final steal = await batch(port, token, [
         _put('belong_posts', 'member-post', _post(preProdDemoUserId)),
@@ -300,7 +332,7 @@ void main() {
     });
 
     test('a real member cannot edit demo rows and demo cannot vote', () async {
-      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final port = await _startBatch(db, demoWritesEnabled: true);
       final demo = _tokenFor(preProdDemoUserId);
       await batch(port, demo, [
         _put('belong_posts', 'demo-post-2', _post(preProdDemoUserId)),
@@ -332,7 +364,7 @@ void main() {
     });
 
     test('unauthenticated /batch gets 401', () async {
-      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final port = await _startBatch(db, demoWritesEnabled: true);
       final none = await batch(port, null, [
         _put('belong_posts', 'anon-post', _post(preProdDemoUserId)),
       ]);
@@ -345,9 +377,10 @@ void main() {
     });
 
     test('demo writes and the demo endpoint are off when ALLOW_PREPROD_DEMO is off', () async {
-      final port = await _startRoutes(db, allowPreProdDemo: 'false');
-      final minted = await _call(port, '/api/auth/demo-token');
+      final authPort = await _startRoutes(allowPreProdDemo: 'false');
+      final minted = await _call(authPort, '/api/auth/demo-token');
       expect(minted.status, 404);
+      final port = await _startBatch(db, demoWritesEnabled: false);
       final refused = await batch(port, _tokenFor(preProdDemoUserId), [
         _put('belong_posts', 'demo-off-post', _post(preProdDemoUserId)),
       ], uploadId: 'off-1');
@@ -357,7 +390,7 @@ void main() {
     });
 
     test('real member writes still work while demo writes are enabled', () async {
-      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final port = await _startBatch(db, demoWritesEnabled: true);
       final result = await batch(port, _tokenFor('member-b'), [
         _put('belong_posts', 'member-b-post', _post('member-b')),
       ], uploadId: 'real-1');
@@ -366,7 +399,7 @@ void main() {
     });
 
     test('demo rows older than the retention window are purged on the next demo upload', () async {
-      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final port = await _startBatch(db, demoWritesEnabled: true);
       final old = _now.subtract(const Duration(hours: 30));
       final recent = _now.subtract(const Duration(hours: 2));
       for (final (id, at) in [('old-demo', old), ('recent-demo', recent)]) {
