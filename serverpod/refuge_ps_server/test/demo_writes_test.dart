@@ -545,6 +545,32 @@ void main() {
       expect(await _rows(db, 'feature_votes', 'id = @id', {'id': 'planned-shared'}), 1);
     });
 
+    test('a partial demo vote PATCH keeps the stored demo vote and timestamp', () async {
+      final port = await _startBatch(db, demoWritesEnabled: true);
+      await db.execute(
+        'INSERT INTO feature_votes (id, votes, voter_ids, updated_at) '
+        "VALUES ('planned-partial', 2, '[\"member-a\",\"demo-preprod-member\"]', @t)",
+        {'t': _iso(_now)},
+      );
+      final demo = _tokenFor(preProdDemoUserId);
+      final patched = await batch(port, demo, [
+        {
+          'op': 'PATCH',
+          'table': 'feature_votes',
+          'id': 'planned-partial',
+          'opData': {'votes': 9},
+        },
+      ], uploadId: 'vote-partial');
+      expect(patched.status, 200, reason: '${patched.body}');
+      final row = await db.query(
+        "SELECT votes, voter_ids, updated_at FROM feature_votes WHERE id = 'planned-partial'",
+        {},
+      );
+      expect(row.single.first, 2);
+      expect(_ids(row.single[1]), {'member-a', preProdDemoUserId});
+      expect(row.single[2], _iso(_now));
+    });
+
     test('a demo session writes and deletes only its own care reaction', () async {
       final port = await _startBatch(db, demoWritesEnabled: true);
       final demo = _tokenFor(preProdDemoUserId);

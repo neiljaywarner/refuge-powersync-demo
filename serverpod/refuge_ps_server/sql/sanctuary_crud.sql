@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS public.direct_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.belong_care_reactions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  post_id TEXT NOT NULL,
+  reaction_type TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 -- Completed POST /batch results. A retry returns the stored count and does
 -- not run those operations again. Stop before creating the table when the
 -- publication would publish every new table.
@@ -102,6 +110,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_spaces TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_reflections TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_comments TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.direct_messages TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.belong_care_reactions TO refuge_app;
 GRANT SELECT, INSERT ON public.crud_upload_receipts TO refuge_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON public.crud_upload_receipts FROM refuge_app;
 

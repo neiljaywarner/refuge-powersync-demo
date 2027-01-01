@@ -5,7 +5,8 @@ Pre-prod only. This applies to the belong-dev Serverpod stack, where
 
 ## Decision
 
-Demo sessions may write their own posts, comments, saved posts, direct messages, and care reactions, and may change only their own feature vote, through
+Demo sessions may write their own posts, comments, saved posts, direct messages,
+and care reactions, and may change only their own feature vote, through
 `POST /batch`. This replaces the blanket refusal added for refuge#1239.
 
 ## Scope
@@ -14,9 +15,9 @@ Demo sessions may write their own posts, comments, saved posts, direct messages,
   the Belong client pins that id, so per-visitor ids are not possible without
   a client change. Demo writes are scoped to rows owned by that subject.
 - A demo batch may touch only `belong_posts`, `belong_comments`,
-  `belong_saved_posts`, and `direct_messages`. Any other table, including
-  `feature_votes` and the sanctuary tables, is refused with 403
-  `demo session cannot write this table`.
+  `belong_saved_posts`, `direct_messages`, `feature_votes`, and
+  `belong_care_reactions`. Any other table, including the sanctuary tables,
+  is refused with 403 `demo session cannot write this table`.
 - `direct_messages` is owned by `sender_id`. A demo session can insert, edit,
   and delete only messages it sent. It cannot change or delete a message sent
   by a real member, and it cannot insert a message that names another sender.
@@ -42,9 +43,11 @@ Demo sessions may write their own posts, comments, saved posts, direct messages,
 
 ## Reset
 
-Demo-authored rows, including direct messages the demo member sent, expire after 24 hours.
+Demo-authored rows, including direct messages the demo member sent and care reactions,
+expire after 24 hours.
 Before each demo upload the server
-deletes rows in the three Belong tables whose owner is `demo-preprod-member`
+deletes rows in the Belong tables, including `belong_care_reactions`,
+whose owner is `demo-preprod-member`
 and whose `created_at` or `saved_at` is an ISO UTC timestamp older than 24
 hours. Seeded sample rows are never removed. No scheduled job or extra VPS
 change is needed. To clear demo content immediately, run as the database owner
@@ -56,6 +59,7 @@ DELETE FROM belong_comments WHERE author_id = 'demo-preprod-member';
 DELETE FROM belong_saved_posts
  WHERE user_id = 'demo-preprod-member'
    AND id NOT LIKE 'belong-sample-saved-demo-preprod-member-%';
+DELETE FROM belong_care_reactions WHERE user_id = 'demo-preprod-member';
 ```
 
 ## Known limit

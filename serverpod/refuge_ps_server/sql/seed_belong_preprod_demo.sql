@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS feature_votes (
   voter_ids text NOT NULL,
   updated_at text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS belong_care_reactions (
+  id text PRIMARY KEY,
+  user_id text NOT NULL,
+  post_id text NOT NULL,
+  reaction_type text NOT NULL,
+  created_at text NOT NULL
+);
 
 -- Let PowerSync replicate the Belong tables when the roles and publication exist.
 DO $$
@@ -49,7 +56,8 @@ DECLARE
   t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'belong_posts', 'belong_comments', 'belong_saved_posts', 'feature_votes'
+    'belong_posts', 'belong_comments', 'belong_saved_posts', 'feature_votes',
+    'belong_care_reactions'
   ] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync_role') THEN
       EXECUTE format('GRANT SELECT ON %I TO powersync_role', t);

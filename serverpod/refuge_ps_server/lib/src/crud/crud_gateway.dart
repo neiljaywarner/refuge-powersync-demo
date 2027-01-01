@@ -1544,11 +1544,17 @@ Future<void> purgeExpiredDemoRows(
       },
     );
   }
-  await database.execute(
-    'DELETE FROM public.belong_care_reactions WHERE user_id = @demo '
-    'AND created_at ~ @iso AND created_at < @cutoff',
-    {'demo': preProdDemoUserId, 'iso': isoUtc, 'cutoff': cutoff},
+  final reactions = await database.query(
+    "SELECT to_regclass('public.belong_care_reactions') IS NOT NULL",
+    const {},
   );
+  if (reactions.single.first == true) {
+    await database.execute(
+      'DELETE FROM public.belong_care_reactions WHERE user_id = @demo '
+      'AND created_at ~ @iso AND created_at < @cutoff',
+      {'demo': preProdDemoUserId, 'iso': isoUtc, 'cutoff': cutoff},
+    );
+  }
   // direct_messages.created_at is timestamptz, set by the server on insert.
   await database.execute(
     'DELETE FROM public.direct_messages WHERE sender_id = @demo '
@@ -1572,33 +1578,38 @@ Future<CrudHttpResult> _mergeDemoVote(
   CrudBatchOp operation,
   String subject,
 ) async {
-  final incoming = operation.data?['voter_ids'];
-  final wanted = _voterIds(incoming).contains(subject);
-  final rows = await database.query(
-    'SELECT voter_ids FROM public.feature_votes WHERE id = @id FOR UPDATE',
-    {'id': operation.id},
-  );
-  final stored = rows.isEmpty ? <String>[] : _voterIds(rows.single.first);
+  final data = operation.data ?? const <String, Object?>{};
+  final hasVoters = data.containsKey('voter_ids');
+  var rows = await _lockedVote(database, operation.id);
+  if (rows.isEmpty) {
+    final wanted = hasVoters && _voterIds(data['voter_ids']).contains(subject);
+    if (!wanted) return const CrudHttpResult(200, {'applied': 0});
+    final inserted = await _executeWrite(
+      database,
+      'INSERT INTO public.feature_votes (id, votes, voter_ids, updated_at) '
+      'VALUES (@id, 1, @voters, @stamp) ON CONFLICT (id) DO NOTHING',
+      {
+        'id': operation.id,
+        'voters': jsonEncode([subject]),
+        'stamp': data['updated_at']?.toString() ?? '',
+      },
+    );
+    if (inserted > 0) return const CrudHttpResult(200, {'applied': 1});
+    rows = await _lockedVote(database, operation.id);
+    if (rows.isEmpty) return const CrudHttpResult(200, {'applied': 0});
+  }
+  final stored = _voterIds(rows.single.first);
+  final wanted = hasVoters
+      ? _voterIds(data['voter_ids']).contains(subject)
+      : stored.contains(subject);
   final merged = [
     for (final voter in stored)
       if (voter != subject) voter,
     if (wanted) subject,
   ];
-  final stamp = operation.data?['updated_at']?.toString() ?? '';
-  if (rows.isEmpty) {
-    if (!wanted) return const CrudHttpResult(200, {'applied': 0});
-    await database.execute(
-      'INSERT INTO public.feature_votes (id, votes, voter_ids, updated_at) '
-      'VALUES (@id, @votes, @voters, @stamp)',
-      {
-        'id': operation.id,
-        'votes': merged.length,
-        'voters': jsonEncode(merged),
-        'stamp': stamp,
-      },
-    );
-    return const CrudHttpResult(200, {'applied': 1});
-  }
+  final stamp = data.containsKey('updated_at')
+      ? data['updated_at']?.toString() ?? ''
+      : rows.single[1]?.toString() ?? '';
   await database.execute(
     'UPDATE public.feature_votes SET votes = @votes, voter_ids = @voters, '
     'updated_at = @stamp WHERE id = @id',
@@ -1611,6 +1622,12 @@ Future<CrudHttpResult> _mergeDemoVote(
   );
   return const CrudHttpResult(200, {'applied': 1});
 }
+
+Future<List<List<Object?>>> _lockedVote(CrudSql database, String id) => database.query(
+  'SELECT voter_ids, updated_at FROM public.feature_votes '
+  'WHERE id = @id FOR UPDATE',
+  {'id': id},
+);
 
 List<String> _voterIds(Object? raw) {
   if (raw == null) return const [];
