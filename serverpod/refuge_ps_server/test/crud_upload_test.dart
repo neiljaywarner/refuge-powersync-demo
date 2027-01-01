@@ -35,9 +35,11 @@ void main() {
       'auxano_lesson_reflections',
       'belong_posts',
       'belong_comments',
+      'belong_care_reactions',
     });
     expect(ownerColumn('belong_posts'), 'author_id');
     expect(ownerColumn('belong_comments'), 'author_id');
+    expect(ownerColumn('belong_care_reactions'), 'user_id');
     expect(ownerColumn('belong_saved_posts'), 'user_id');
     expect(ownerColumn('feature_votes'), isNull);
     expect(ownerColumn('sanctuary_reflections'), 'author_id');
