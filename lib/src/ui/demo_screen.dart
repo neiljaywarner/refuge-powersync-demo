@@ -418,10 +418,13 @@ class _SignInWallCard extends HookConsumerWidget {
     final metrics = RefugeMetrics.of(context);
     final emailController = useTextEditingController();
     final passwordController = useTextEditingController();
+    final obscurePassword = useState(true);
     final errorMessage = useState<String?>(null);
     final busy = useState(false);
 
     Future<void> submit() async {
+      // Keyboard submit (Done) bypasses the disabled button, so guard re-entry here.
+      if (busy.value) return;
       final email = emailController.text.trim();
       final password = passwordController.text;
       if (email.isEmpty || !email.contains('@')) {
@@ -471,6 +474,8 @@ class _SignInWallCard extends HookConsumerWidget {
                   key: const Key('sign_in_email_field'),
                   controller: emailController,
                   keyboardType: TextInputType.emailAddress,
+                  textInputAction: .next,
+                  autofillHints: const [AutofillHints.email],
                   decoration: const InputDecoration(labelText: 'Email'),
                 ),
               ),
@@ -483,8 +488,23 @@ class _SignInWallCard extends HookConsumerWidget {
                 child: TextField(
                   key: const Key('sign_in_password_field'),
                   controller: passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Password'),
+                  obscureText: obscurePassword.value,
+                  textInputAction: .done,
+                  onSubmitted: (_) => submit(),
+                  autofillHints: const [AutofillHints.password],
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    suffixIcon: IconButton(
+                      key: const Key('sign_in_password_visibility_toggle'),
+                      tooltip: obscurePassword.value ? 'Show password' : 'Hide password',
+                      onPressed: () => obscurePassword.value = !obscurePassword.value,
+                      icon: Icon(
+                        obscurePassword.value
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               if (errorMessage.value != null) ...[
