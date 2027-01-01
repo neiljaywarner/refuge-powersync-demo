@@ -27,6 +27,19 @@ const _columns = {
     'body',
   ],
   'direct_messages': ['id', 'sender_id', 'recipient_id', 'sender_name', 'body'],
+  'feature_votes': ['id', 'votes', 'voter_ids', 'updated_at'],
+  'belong_saved_posts': ['id', 'user_id', 'post_id', 'data', 'saved_at'],
+  'auxano_lesson_progress': ['id', 'lesson_id', 'completed', 'completed_at'],
+  'auxano_lesson_reflections': ['id', 'lesson_id', 'body', 'updated_at'],
+  'belong_posts': ['id', 'author_id', 'space_key', 'data', 'created_at'],
+  'belong_comments': [
+    'id',
+    'author_id',
+    'post_id',
+    'parent_comment_id',
+    'data',
+    'created_at',
+  ],
 };
 
 const _required = {
@@ -34,6 +47,12 @@ const _required = {
   'sanctuary_reflections': ['space_id', 'author_id', 'author_name', 'body'],
   'sanctuary_comments': ['reflection_id', 'author_id', 'author_name', 'body'],
   'direct_messages': ['sender_id', 'recipient_id', 'sender_name', 'body'],
+  'feature_votes': ['votes', 'voter_ids', 'updated_at'],
+  'belong_saved_posts': ['user_id', 'post_id', 'data', 'saved_at'],
+  'auxano_lesson_progress': ['lesson_id', 'completed'],
+  'auxano_lesson_reflections': ['lesson_id', 'body', 'updated_at'],
+  'belong_posts': ['author_id', 'space_key', 'data', 'created_at'],
+  'belong_comments': ['author_id', 'post_id', 'data', 'created_at'],
 };
 
 /// Tables a client may write. Anything else is rejected.
@@ -385,7 +404,10 @@ final class CrudHttpResult {
 String? ownerColumn(String table) => switch (table) {
   'sanctuary_reflections' || 'sanctuary_comments' => 'author_id',
   'direct_messages' => 'sender_id',
-  'sanctuary_spaces' => null,
+  'sanctuary_spaces' || 'feature_votes' => null,
+  'auxano_lesson_progress' || 'auxano_lesson_reflections' => null,
+  'belong_saved_posts' => 'user_id',
+  'belong_posts' || 'belong_comments' => 'author_id',
   _ => throw ArgumentError('unknown table'),
 };
 
@@ -849,6 +871,7 @@ Future<CrudHttpResult> receiveBatch({
   PowerSyncBearerVerifier verifier = const Hs256PowerSyncBearer(),
   DateTime? now,
   DateTime Function()? clock,
+  bool demoWritesEnabled = false,
 }) async {
   DateTime? current() => clock?.call() ?? now;
   try {
@@ -879,6 +902,7 @@ Future<CrudHttpResult> receiveBatch({
     jwtKeyB64Url: jwtKeyB64Url,
     verifier: verifier,
     now: current(),
+    demoWritesEnabled: demoWritesEnabled,
   );
 }
 
@@ -907,6 +931,7 @@ Future<CrudHttpResult> applyBatch({
   required String jwtKeyB64Url,
   PowerSyncBearerVerifier verifier = const Hs256PowerSyncBearer(),
   DateTime? now,
+  bool demoWritesEnabled = false,
 }) async {
   final PowerSyncClaims claims;
   try {
@@ -930,16 +955,21 @@ Future<CrudHttpResult> applyBatch({
   } on ArgumentError catch (error) {
     return CrudHttpResult(400, {'error': '${error.message}'});
   }
-  // Every pre-prod demo visitor shares [preProdDemoUserId], so a write from it
-  // would change saved posts and votes for everyone else. Refuse the batch
-  // before any SQL runs. 403 is a conclusive reject for the client, which
-  // drops the queued write instead of retrying it (neiljaywarner/refuge#1239).
-  if (claims.subject == preProdDemoUserId) {
-    return const CrudHttpResult(403, {'error': 'demo session is read-only'});
+  // Pre-prod demo writes (neiljaywarner/refuge#1329). Every demo visitor shares
+  // [preProdDemoUserId], and the client pins that id, so demo writes are scoped
+  // to rows the demo member owns and to the Belong feed tables only. While
+  // [demoWritesEnabled] is false (ALLOW_PREPROD_DEMO off) the demo member stays
+  // read-only, as before. 403 is a conclusive reject for the client, which
+  // drops the queued write instead of retrying it.
+  final demo = claims.subject == preProdDemoUserId;
+  if (demo) {
+    final refusal = demoWriteRefusal(operations, enabled: demoWritesEnabled);
+    if (refusal != null) return refusal;
   }
   final receiptId = _uploadReceiptId(claims.subject, operations, uploadId);
   try {
     await verifySanctuaryTables(database);
+    if (demo) await purgeExpiredDemoRows(database, now: now ?? DateTime.now());
     final applied = await _applyClaimed(
       database,
       receiptId: receiptId,
@@ -1425,4 +1455,73 @@ Iterable<String> _splitStatements(String sql) sync* {
   }
   final tail = current.toString().trim();
   if (tail.isNotEmpty) yield tail;
+}
+
+/// Belong tables a pre-prod demo session may write (neiljaywarner/refuge#1329).
+const demoWritableTables = {'belong_posts', 'belong_comments', 'belong_saved_posts'};
+
+/// Prefix of the seeded sample saved posts owned by [preProdDemoUserId].
+const demoSeedSavedPostPrefix = 'belong-sample-saved-demo-preprod-member-';
+
+/// How long a demo-authored row stays before the next demo upload purges it.
+const demoRowRetention = Duration(hours: 24);
+
+/// Why a demo batch is refused, or null when every op is allowed.
+///
+/// Demo sessions may write only [demoWritableTables]. Ownership of each row is
+/// still checked against the caller by the normal owner guards, so a demo
+/// session can never change a row owned by a real member. Seeded sample saved
+/// posts are shared by every demo visitor and stay read-only.
+CrudHttpResult? demoWriteRefusal(
+  List<CrudBatchOp> operations, {
+  required bool enabled,
+}) {
+  if (!enabled) {
+    return const CrudHttpResult(403, {'error': 'demo session is read-only'});
+  }
+  for (final operation in operations) {
+    if (!demoWritableTables.contains(operation.table)) {
+      return const CrudHttpResult(403, {
+        'error': 'demo session cannot write this table',
+      });
+    }
+    if (operation.table == 'belong_saved_posts' &&
+        operation.id.startsWith(demoSeedSavedPostPrefix)) {
+      return const CrudHttpResult(403, {
+        'error': 'sample saved posts are read-only for demo sessions',
+      });
+    }
+  }
+  return null;
+}
+
+/// Deletes demo-authored rows older than [demoRowRetention].
+///
+/// This is the scheduled-style reset: it runs before each demo upload, so demo
+/// posts, comments, and saves expire about a day after they were written.
+/// Seeded sample rows are never removed. Rows whose timestamp is not an ISO
+/// UTC string are left alone.
+Future<void> purgeExpiredDemoRows(
+  CrudSql database, {
+  required DateTime now,
+}) async {
+  final cutoff = now.toUtc().subtract(demoRowRetention).toIso8601String();
+  const isoUtc = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$';
+  const targets = [
+    ('belong_posts', 'author_id', 'created_at'),
+    ('belong_comments', 'author_id', 'created_at'),
+    ('belong_saved_posts', 'user_id', 'saved_at'),
+  ];
+  for (final (table, owner, stamp) in targets) {
+    await database.execute(
+      'DELETE FROM public.$table WHERE $owner = @demo AND $stamp ~ @iso '
+      'AND $stamp < @cutoff AND id NOT LIKE @seed',
+      {
+        'demo': preProdDemoUserId,
+        'iso': isoUtc,
+        'cutoff': cutoff,
+        'seed': '$demoSeedSavedPostPrefix%',
+      },
+    );
+  }
 }

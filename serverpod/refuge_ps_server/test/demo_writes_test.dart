@@ -1,0 +1,394 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:refuge_ps_server/server.dart';
+import 'package:refuge_ps_server/src/auth/demo_token.dart';
+import 'package:refuge_ps_server/src/crud/crud_gateway.dart';
+import 'package:refuge_ps_server/src/crud/powersync_bearer.dart';
+import 'package:refuge_ps_server/src/generated/serverpod.dart' as app;
+import 'package:serverpod/serverpod.dart';
+import 'package:test/test.dart';
+
+import 'integration/test_tools/serverpod_test_tools.dart';
+
+/// Test-only HS256 key material (32 decoded bytes). Not a deployed secret.
+const _key = 'c2VjcmV0LWtleS1tYXRlcmlhbC0zMi1ieXRlcyEhISE';
+final _now = DateTime.utc(2027, 1, 1, 12);
+
+String _tokenFor(String subject) =>
+    signPowerSyncBearer(subject: subject, keyB64Url: _key, now: _now);
+
+Map<String, Object?> _put(String table, String id, Map<String, Object?> data) => {
+  'op': 'PUT',
+  'table': table,
+  'id': id,
+  'opData': data,
+};
+
+Map<String, Object?> _delete(String table, String id) => {
+  'op': 'DELETE',
+  'table': table,
+  'id': id,
+};
+
+String _iso(DateTime time) => time.toUtc().toIso8601String();
+
+Map<String, Object?> _post(String author, {DateTime? at}) => {
+  'author_id': author,
+  'space_key': 'notes',
+  'data': jsonEncode({'content': 'hello', 'authorId': author}),
+  'created_at': _iso(at ?? _now),
+};
+
+Map<String, Object?> _comment(String author, String postId) => {
+  'author_id': author,
+  'post_id': postId,
+  'data': jsonEncode({'content': 'a comment', 'authorId': author}),
+  'created_at': _iso(_now),
+};
+
+Map<String, Object?> _saved(String user, String postId) => {
+  'user_id': user,
+  'post_id': postId,
+  'data': jsonEncode({'id': postId, 'isSaved': true}),
+  'saved_at': _iso(_now),
+};
+
+const _belongTablesSql = '''
+CREATE TABLE IF NOT EXISTS belong_posts (
+  id text PRIMARY KEY, author_id text NOT NULL, space_key text NOT NULL,
+  data text NOT NULL, created_at text NOT NULL);
+CREATE TABLE IF NOT EXISTS belong_comments (
+  id text PRIMARY KEY, author_id text NOT NULL, post_id text NOT NULL,
+  parent_comment_id text, data text NOT NULL, created_at text NOT NULL);
+CREATE TABLE IF NOT EXISTS belong_saved_posts (
+  id text PRIMARY KEY, user_id text NOT NULL, post_id text NOT NULL,
+  data text NOT NULL, saved_at text NOT NULL);
+CREATE TABLE IF NOT EXISTS feature_votes (
+  id text PRIMARY KEY, votes integer NOT NULL, voter_ids text NOT NULL,
+  updated_at text NOT NULL);
+''';
+
+/// Starts the real web routes (demo-token, token, /batch) on a loopback port.
+Future<int> _startRoutes(
+  CrudSql database, {
+  required String allowPreProdDemo,
+}) async {
+  final endpoint = ServerConfig(
+    port: 0,
+    publicScheme: 'http',
+    publicHost: 'localhost',
+    publicPort: 0,
+  );
+  final pod = app.Serverpod(
+    [],
+    config: ServerpodConfig(apiServer: endpoint, webServer: endpoint),
+  );
+  registerRefugeRoutes(
+    pod,
+    projectId: 'demo-project',
+    jwtKeyB64Url: _key,
+    database: database,
+    loadCertificates: () async => throw StateError('no certificate fetch in this test'),
+    clock: () => _now,
+    allowPreProdDemo: allowPreProdDemo,
+  );
+  await pod.start();
+  addTearDown(() => pod.shutdown(exitProcess: false));
+  return pod.webServer.port!;
+}
+
+Future<({int status, Map<String, Object?> body})> _call(
+  int port,
+  String path, {
+  String? token,
+  Object? body,
+}) async {
+  final client = HttpClient();
+  try {
+    final request = await client.postUrl(Uri.parse('http://127.0.0.1:$port$path'));
+    if (token != null) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
+    request.headers.contentType = ContentType.json;
+    if (body != null) request.write(jsonEncode(body));
+    final response = await request.close();
+    final raw = await utf8.decoder.bind(response).join();
+    final decoded = raw.isEmpty ? <String, Object?>{} : jsonDecode(raw);
+    return (
+      status: response.statusCode,
+      body: decoded is Map ? decoded.cast<String, Object?>() : <String, Object?>{},
+    );
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<int> _rows(CrudSql db, String table, String where, Map<String, Object?> p) async {
+  final rows = await db.query('SELECT count(*)::int FROM $table WHERE $where', p);
+  return rows.single.single as int;
+}
+
+void main() {
+  group('demo write policy (unit)', () {
+    CrudBatchOp op(String table, String id) =>
+        CrudBatchOp(op: 'PUT', table: table, id: id, data: const {});
+
+    test('disabled keeps the demo member read-only', () {
+      final refusal = demoWriteRefusal([op('belong_posts', 'p1')], enabled: false);
+      expect(refusal?.status, 403);
+      expect(refusal?.body, {'error': 'demo session is read-only'});
+    });
+
+    test('enabled allows posts, comments, and saves', () {
+      for (final table in demoWritableTables) {
+        expect(demoWriteRefusal([op(table, 'row-1')], enabled: true), isNull);
+      }
+    });
+
+    test('enabled refuses tables outside the Belong feed', () {
+      for (final table in [
+        'feature_votes',
+        'direct_messages',
+        'sanctuary_reflections',
+        'sanctuary_spaces',
+      ]) {
+        final refusal = demoWriteRefusal([op(table, 'row-1')], enabled: true);
+        expect(refusal?.status, 403, reason: table);
+        expect(refusal?.body, {'error': 'demo session cannot write this table'});
+      }
+    });
+
+    test('enabled refuses one bad op inside an otherwise valid batch', () {
+      final refusal = demoWriteRefusal(
+        [op('belong_posts', 'p1'), op('feature_votes', 'v1')],
+        enabled: true,
+      );
+      expect(refusal?.status, 403);
+    });
+
+    test('seeded sample saved posts stay read-only', () {
+      final refusal = demoWriteRefusal(
+        [op('belong_saved_posts', '${demoSeedSavedPostPrefix}01')],
+        enabled: true,
+      );
+      expect(refusal?.status, 403);
+    });
+  });
+
+  withServerpod('demo writes on real Postgres', (sessionBuilder, endpoints) {
+    late CrudSql db;
+
+    setUpAll(() async {
+      db = SessionCrudSql(sessionBuilder.build());
+      await bootstrapSanctuaryTables(db);
+      for (final statement in _belongTablesSql.split(';')) {
+        if (statement.trim().isNotEmpty) await db.execute(statement, {});
+      }
+    });
+
+    setUp(() async {
+      for (final table in ['belong_posts', 'belong_comments', 'belong_saved_posts']) {
+        await db.execute('DELETE FROM $table', {});
+      }
+      await db.execute(
+        "INSERT INTO belong_posts (id, author_id, space_key, data, created_at) "
+        "VALUES ('member-post', 'member-a', 'notes', '{}', @t)",
+        {'t': _iso(_now)},
+      );
+      await db.execute(
+        'INSERT INTO belong_saved_posts (id, user_id, post_id, data, saved_at) '
+        "VALUES ('${demoSeedSavedPostPrefix}01', @demo, 'member-post', '{}', @t)",
+        {'demo': preProdDemoUserId, 't': _iso(_now)},
+      );
+    });
+
+    Future<({int status, Map<String, Object?> body})> batch(
+      int port,
+      String? token,
+      List<Map<String, Object?>> crud, {
+      String? uploadId,
+    }) => _call(port, '/batch', token: token, body: {'uploadId': ?uploadId, 'crud': crud});
+
+    test('demo-token sign-in works and the demo session writes its own rows', () async {
+      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final minted = await _call(port, '/api/auth/demo-token');
+      expect(minted.status, 200);
+      expect(minted.body['userId'], preProdDemoUserId);
+      final token = minted.body['token']! as String;
+
+      final posted = await batch(port, token, [
+        _put('belong_posts', 'demo-post-1', _post(preProdDemoUserId)),
+      ], uploadId: 'demo-1');
+      expect(posted.status, 200, reason: '${posted.body}');
+      final commented = await batch(port, token, [
+        _put('belong_comments', 'demo-comment-1', _comment(preProdDemoUserId, 'demo-post-1')),
+      ], uploadId: 'demo-2');
+      expect(commented.status, 200, reason: '${commented.body}');
+      final saved = await batch(port, token, [
+        _put(
+          'belong_saved_posts',
+          'demo-saved-1',
+          _saved(preProdDemoUserId, 'member-post'),
+        ),
+      ], uploadId: 'demo-3');
+      expect(saved.status, 200, reason: '${saved.body}');
+
+      expect(
+        await _rows(db, 'belong_posts', 'id = @id AND author_id = @a', {
+          'id': 'demo-post-1',
+          'a': preProdDemoUserId,
+        }),
+        1,
+      );
+      expect(await _rows(db, 'belong_comments', 'id = @id', {'id': 'demo-comment-1'}), 1);
+      expect(await _rows(db, 'belong_saved_posts', 'id = @id', {'id': 'demo-saved-1'}), 1);
+
+      final edited = await batch(port, token, [
+        {
+          'op': 'PATCH',
+          'table': 'belong_posts',
+          'id': 'demo-post-1',
+          'opData': {'space_key': 'study'},
+        },
+      ], uploadId: 'demo-4');
+      expect(edited.status, 200);
+      final removed = await batch(port, token, [
+        _delete('belong_comments', 'demo-comment-1'),
+      ], uploadId: 'demo-5');
+      expect(removed.status, 200);
+      expect(await _rows(db, 'belong_comments', 'id = @id', {'id': 'demo-comment-1'}), 0);
+    });
+
+    test('a demo session cannot edit or delete another user rows', () async {
+      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final token = _tokenFor(preProdDemoUserId);
+      final steal = await batch(port, token, [
+        _put('belong_posts', 'member-post', _post(preProdDemoUserId)),
+      ], uploadId: 'steal-1');
+      expect(steal.status, 403, reason: '${steal.body}');
+      final patch = await batch(port, token, [
+        {
+          'op': 'PATCH',
+          'table': 'belong_posts',
+          'id': 'member-post',
+          'opData': {'space_key': 'study'},
+        },
+      ], uploadId: 'steal-2');
+      expect(patch.status, 200);
+      expect(patch.body, {'applied': 0});
+      final remove = await batch(port, token, [
+        _delete('belong_posts', 'member-post'),
+      ], uploadId: 'steal-3');
+      expect(remove.body['applied'] ?? 0, 0);
+      final forged = await batch(port, token, [
+        _put('belong_posts', 'forged-post', _post('member-a')),
+      ], uploadId: 'steal-4');
+      expect(forged.status, 403);
+
+      final rows = await db.query(
+        "SELECT author_id, space_key FROM belong_posts WHERE id = 'member-post'",
+        {},
+      );
+      expect(rows.single, ['member-a', 'notes']);
+      expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'forged-post'}), 0);
+    });
+
+    test('a real member cannot edit demo rows and demo cannot vote', () async {
+      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final demo = _tokenFor(preProdDemoUserId);
+      await batch(port, demo, [
+        _put('belong_posts', 'demo-post-2', _post(preProdDemoUserId)),
+      ], uploadId: 'member-1');
+      final member = await batch(port, _tokenFor('member-a'), [
+        _delete('belong_posts', 'demo-post-2'),
+      ], uploadId: 'member-2');
+      expect(member.body['applied'] ?? 0, 0);
+      expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'demo-post-2'}), 1);
+
+      final vote = await batch(port, demo, [
+        _put('feature_votes', 'planned-x', {
+          'votes': 9,
+          'voter_ids': '[]',
+          'updated_at': _iso(_now),
+        }),
+      ], uploadId: 'member-3');
+      expect(vote.status, 403);
+      final seed = await batch(port, demo, [
+        _delete('belong_saved_posts', '${demoSeedSavedPostPrefix}01'),
+      ], uploadId: 'member-4');
+      expect(seed.status, 403);
+      expect(
+        await _rows(db, 'belong_saved_posts', 'id = @id', {
+          'id': '${demoSeedSavedPostPrefix}01',
+        }),
+        1,
+      );
+    });
+
+    test('unauthenticated /batch gets 401', () async {
+      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final none = await batch(port, null, [
+        _put('belong_posts', 'anon-post', _post(preProdDemoUserId)),
+      ]);
+      expect(none.status, 401);
+      final bad = await batch(port, 'not-a-token', [
+        _put('belong_posts', 'anon-post', _post(preProdDemoUserId)),
+      ]);
+      expect(bad.status, 401);
+      expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'anon-post'}), 0);
+    });
+
+    test('demo writes and the demo endpoint are off when ALLOW_PREPROD_DEMO is off', () async {
+      final port = await _startRoutes(db, allowPreProdDemo: 'false');
+      final minted = await _call(port, '/api/auth/demo-token');
+      expect(minted.status, 404);
+      final refused = await batch(port, _tokenFor(preProdDemoUserId), [
+        _put('belong_posts', 'demo-off-post', _post(preProdDemoUserId)),
+      ], uploadId: 'off-1');
+      expect(refused.status, 403);
+      expect(refused.body, {'error': 'demo session is read-only'});
+      expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'demo-off-post'}), 0);
+    });
+
+    test('real member writes still work while demo writes are enabled', () async {
+      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final result = await batch(port, _tokenFor('member-b'), [
+        _put('belong_posts', 'member-b-post', _post('member-b')),
+      ], uploadId: 'real-1');
+      expect(result.status, 200);
+      expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'member-b-post'}), 1);
+    });
+
+    test('demo rows older than the retention window are purged on the next demo upload', () async {
+      final port = await _startRoutes(db, allowPreProdDemo: 'true');
+      final old = _now.subtract(const Duration(hours: 30));
+      final recent = _now.subtract(const Duration(hours: 2));
+      for (final (id, at) in [('old-demo', old), ('recent-demo', recent)]) {
+        await db.execute(
+          'INSERT INTO belong_posts (id, author_id, space_key, data, created_at) '
+          "VALUES (@id, @a, 'notes', '{}', @t)",
+          {'id': id, 'a': preProdDemoUserId, 't': _iso(at)},
+        );
+      }
+      await db.execute(
+        'INSERT INTO belong_posts (id, author_id, space_key, data, created_at) '
+        "VALUES ('old-member', 'member-a', 'notes', '{}', @t)",
+        {'t': _iso(old)},
+      );
+      final result = await batch(port, _tokenFor(preProdDemoUserId), [
+        _put('belong_posts', 'demo-post-3', _post(preProdDemoUserId)),
+      ], uploadId: 'purge-1');
+      expect(result.status, 200);
+      expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'old-demo'}), 0);
+      expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'recent-demo'}), 1);
+      expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'old-member'}), 1);
+      expect(
+        await _rows(db, 'belong_saved_posts', 'id = @id', {
+          'id': '${demoSeedSavedPostPrefix}01',
+        }),
+        1,
+      );
+    });
+  });
+}

@@ -110,6 +110,9 @@ void registerRefugeRoutes(
       database: database,
       databaseTarget: databaseTarget,
       clock: clock,
+      demoWritesEnabled: preProdDemoEnabled(
+        allowPreProdDemo ?? Platform.environment[preProdDemoFlag],
+      ),
     ),
     '/batch',
   );
