@@ -83,13 +83,18 @@ Future<int> _startRoutes({
     [],
     config: ServerpodConfig(apiServer: endpoint, webServer: endpoint),
   );
-  registerRefugeRoutes(
+  registerPowerSyncTokenRoute(
     pod,
     projectId: 'demo-project',
     jwtKeyB64Url: _key,
     loadCertificates: () async => throw StateError('no certificate fetch in this test'),
     clock: () => _now,
+  );
+  registerPreProdDemoTokenRoute(
+    pod,
+    jwtKeyB64Url: _key,
     allowPreProdDemo: allowPreProdDemo,
+    clock: () => _now,
   );
   await pod.start();
   addTearDown(() => pod.shutdown(exitProcess: false));
@@ -221,6 +226,7 @@ void main() {
     });
 
     setUp(() async {
+      await bootstrapSanctuaryTables(db);
       for (final statement in _belongTablesSql.split(';')) {
         if (statement.trim().isNotEmpty) await db.execute(statement, {});
       }
