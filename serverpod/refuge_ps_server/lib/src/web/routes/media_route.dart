@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -17,7 +18,17 @@ class MediaUploadRoute extends Route {
 
   @override
   Future<Result> handleCall(Session session, Request request) async {
-    final body = await _readBody(request);
+    // Reject unauthenticated callers before reading the body.
+    if (request.headers.authorization?.headerValue == null) {
+      return _json(401, {'error': 'Sign in is required to upload media.'});
+    }
+    final _BodyRead read;
+    try {
+      read = await _readBody(request);
+    } on TimeoutException {
+      return _json(408, {'error': 'Upload body timed out.'});
+    }
+    final body = read.body;
     if (body == null) return _json(413, {'error': 'Upload body is too large.'});
     final result = await store.upload(
       authorization: request.headers.authorization?.headerValue,
@@ -69,17 +80,59 @@ class MediaFileRoute extends Route {
         bytes,
         mimeType: MimeType.parse(result.contentType ?? 'application/octet-stream'),
       ),
+      headers: Headers.fromMap({
+        'x-content-type-options': ['nosniff'],
+      }),
     );
   }
 }
 
-Future<String?> _readBody(Request request) async {
+/// Longest time an upload body may take to arrive.
+const mediaBodyTimeout = Duration(seconds: 60);
+
+final class _BodyRead {
+  const _BodyRead(this.body);
+
+  /// Null when the body passed [mediaMaxBodyBytes].
+  final String? body;
+}
+
+/// Reads the body with a byte cap and a total deadline.
+///
+/// On overflow or timeout the subscription is cancelled without awaiting it,
+/// because cancellation can wait for the unread upload (see token_route.dart).
+Future<_BodyRead> _readBody(Request request) async {
   final builder = BytesBuilder(copy: false);
-  await for (final chunk in request.read()) {
-    if (builder.length + chunk.length > mediaMaxBodyBytes) return null;
-    builder.add(chunk);
-  }
-  return utf8.decode(builder.takeBytes(), allowMalformed: true);
+  final done = Completer<_BodyRead>();
+  StreamSubscription<Uint8List>? subscription;
+  subscription = request.read().listen(
+    (chunk) {
+      if (done.isCompleted) return;
+      if (builder.length + chunk.length > mediaMaxBodyBytes) {
+        done.complete(const _BodyRead(null));
+        final active = subscription;
+        if (active != null) unawaited(active.cancel());
+        return;
+      }
+      builder.add(chunk);
+    },
+    onError: (Object error, StackTrace stack) {
+      if (!done.isCompleted) done.completeError(error, stack);
+    },
+    onDone: () {
+      if (!done.isCompleted) {
+        done.complete(_BodyRead(utf8.decode(builder.takeBytes(), allowMalformed: true)));
+      }
+    },
+    cancelOnError: true,
+  );
+  return done.future.timeout(
+    mediaBodyTimeout,
+    onTimeout: () {
+      unawaited(subscription?.cancel());
+      throw TimeoutException('upload body timeout');
+    },
+  );
 }
 
 Response _json(int status, Map<String, Object?> body) => Response(

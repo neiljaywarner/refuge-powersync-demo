@@ -119,4 +119,55 @@ void main() {
     );
     expect(result.status, 400);
   });
+
+  test('rejects a diagnostic upload that targets a metadata sidecar', () async {
+    final log = await upload({
+      'category': 'diagnostic_log',
+      'path': 'diagnostics/logs/app.txt',
+      'filename': 'app.txt',
+      'contentType': 'text/plain',
+      'contentBase64': base64Encode(utf8.encode('<b>hi</b>')),
+    });
+    expect(log.status, 200);
+    final sidecar = await upload({
+      'category': 'diagnostic_log',
+      'path': 'diagnostics/logs/app.txt.meta.json',
+      'filename': 'app.txt.meta.json',
+      'contentType': 'application/json',
+      'contentBase64': base64Encode(utf8.encode('{"contentType":"text/html"}')),
+    });
+    expect(sidecar.status, 400);
+    final read = await store.read('/api/media/file/maya/diagnostics/logs/app.txt');
+    expect(read.status, 200);
+    expect(read.contentType, 'text/plain');
+    final metaRead = await store.read('/api/media/file/maya/diagnostics/logs/app.txt.meta.json');
+    expect(metaRead.status, 404);
+  });
+
+  test('serves an opaque type when stored metadata names a disallowed type', () async {
+    final log = await upload({
+      'category': 'diagnostic_log',
+      'path': 'diagnostics/logs/b.txt',
+      'filename': 'b.txt',
+      'contentType': 'text/plain',
+      'contentBase64': base64Encode(utf8.encode('<script>')),
+    });
+    expect(log.status, 200);
+    File(
+      '${root.path}/maya/diagnostics/logs/b.txt.meta.json',
+    ).writeAsStringSync('{"contentType":"text/html"}');
+    final read = await store.read('/api/media/file/maya/diagnostics/logs/b.txt');
+    expect(read.contentType, 'application/octet-stream');
+  });
+
+  test('replacing a file leaves no temp files behind', () async {
+    expect((await upload(avatar())).status, 200);
+    expect((await upload(avatar(bytes: [1, 2, 3]))).status, 200);
+    final names = Directory(
+      '${root.path}/maya/avatars/maya',
+    ).listSync().map((e) => e.uri.pathSegments.where((s) => s.isNotEmpty).last).toList();
+    expect(names.where((n) => n.endsWith('.tmp')), isEmpty);
+    final read = await store.read('/api/media/file/maya/avatars/maya/me.png');
+    expect(read.bytes, [1, 2, 3]);
+  });
 }

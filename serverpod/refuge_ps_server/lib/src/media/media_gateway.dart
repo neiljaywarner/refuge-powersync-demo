@@ -109,8 +109,13 @@ class MediaStore {
 
     final spec = _categories[category];
     if (spec == null) return _error(400, 'Unknown media category.');
-    if (!_safeFilename(filename)) return _error(400, 'Invalid media filename.');
-    if (!_safePath(path) || !path.startsWith(spec.prefix) || !path.endsWith('/$filename')) {
+    if (!_safeFilename(filename) || _isMetadataName(filename)) {
+      return _error(400, 'Invalid media filename.');
+    }
+    if (!_safePath(path) ||
+        !path.startsWith(spec.prefix) ||
+        !path.endsWith('/$filename') ||
+        _isMetadataName(path)) {
       return _error(400, 'Invalid media path.');
     }
     if (category == 'avatar' && !path.startsWith('avatars/$subject/')) {
@@ -133,8 +138,11 @@ class MediaStore {
 
     final file = _fileFor(subject, path);
     await file.parent.create(recursive: true);
-    await file.writeAsBytes(bytes, flush: true);
-    await File('${file.path}.meta.json').writeAsString(jsonEncode({'contentType': contentType}));
+    await _writeAtomically(file, bytes);
+    await _writeAtomically(
+      File('${file.path}.meta.json'),
+      utf8.encode(jsonEncode({'contentType': contentType})),
+    );
     return MediaJsonResult(200, {'url': '$publicBaseUrl$mediaFilePrefix$subject/$path'});
   }
 
@@ -170,16 +178,25 @@ class MediaStore {
     if (slash <= 0) return const MediaFileResult(404);
     final owner = rest.substring(0, slash);
     final path = rest.substring(slash + 1);
-    if (!_segment.hasMatch(owner) || !_safePath(path)) return const MediaFileResult(404);
+    if (!_segment.hasMatch(owner) || !_safePath(path) || _isMetadataName(path)) {
+      return const MediaFileResult(404);
+    }
 
     final file = _fileFor(owner, path);
     if (!file.existsSync()) return const MediaFileResult(404);
+    // Serve only types the upload allowlist accepts, whatever the metadata says.
     var contentType = 'application/octet-stream';
     final meta = File('${file.path}.meta.json');
     if (meta.existsSync()) {
-      final parsed = jsonDecode(await meta.readAsString());
-      if (parsed is Map && parsed['contentType'] is String) {
-        contentType = parsed['contentType'] as String;
+      try {
+        final parsed = jsonDecode(await meta.readAsString());
+        if (parsed is Map &&
+            parsed['contentType'] is String &&
+            _allowedServedTypes.contains(parsed['contentType'])) {
+          contentType = parsed['contentType'] as String;
+        }
+      } on FormatException {
+        // Fall back to the opaque type.
       }
     }
     return MediaFileResult(200, bytes: await file.readAsBytes(), contentType: contentType);
@@ -214,6 +231,29 @@ String? _subject(
     return _segment.hasMatch(subject) ? subject : null;
   } on JwtException {
     return null;
+  }
+}
+
+const _allowedServedTypes = {
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'text/plain',
+  'application/json',
+};
+
+/// Metadata sidecars are `<file>.meta.json`; uploads may never use that suffix.
+bool _isMetadataName(String name) => name.toLowerCase().endsWith('.meta.json');
+
+/// Writes [bytes] to a sibling temp file, then renames it over [target].
+Future<void> _writeAtomically(File target, List<int> bytes) async {
+  final temp = File('${target.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+  try {
+    await temp.writeAsBytes(bytes, flush: true);
+    await temp.rename(target.path);
+  } finally {
+    if (temp.existsSync()) await temp.delete();
   }
 }
 

@@ -120,8 +120,11 @@ services:
       SERVERPOD_DATABASE_NAME: ${SERVERPOD_DATABASE_NAME:-refuge_ps}
       SERVERPOD_DATABASE_USER: ${SERVERPOD_DATABASE_USER:-postgres}
       SERVERPOD_DATABASE_REQUIRE_SSL: "false"
+      MEDIA_ROOT: /data/media_store
       SERVERPOD_DATABASE_PASSWORD: ${SERVERPOD_DATABASE_PASSWORD:?set SERVERPOD_DATABASE_PASSWORD}
       SERVERPOD_PASSWORD_database: ${SERVERPOD_DATABASE_PASSWORD:?set SERVERPOD_DATABASE_PASSWORD}
+    volumes:
+      - media_store:/data/media_store
     ports:
       - "127.0.0.1:${SERVERPOD_API_PORT:-8180}:8080"
       - "127.0.0.1:${SERVERPOD_INSIGHTS_PORT:-8181}:8081"
@@ -139,3 +142,5 @@ volumes:
     name: refuge_ps_serverpod_pgdata
   serverpod_pgdata:
     name: refuge_ps_serverpod_internal_pgdata
+  media_store:
+    name: refuge_ps_serverpod_media_store
