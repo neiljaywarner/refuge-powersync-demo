@@ -147,7 +147,12 @@ Future<({int status, Map<String, Object?> body})> _call(
     if (body != null) request.write(jsonEncode(body));
     final response = await request.close();
     final raw = await utf8.decoder.bind(response).join();
-    final decoded = raw.isEmpty ? <String, Object?>{} : jsonDecode(raw);
+    Object? decoded;
+    try {
+      decoded = raw.isEmpty ? <String, Object?>{} : jsonDecode(raw);
+    } on FormatException {
+      decoded = {'raw': raw};
+    }
     return (
       status: response.statusCode,
       body: decoded is Map ? decoded.cast<String, Object?>() : <String, Object?>{},
