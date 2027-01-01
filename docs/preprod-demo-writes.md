@@ -5,7 +5,7 @@ Pre-prod only. This applies to the belong-dev Serverpod stack, where
 
 ## Decision
 
-Demo sessions may write their own posts, comments, saved posts, and direct messages through
+Demo sessions may write their own posts, comments, saved posts, direct messages, and care reactions, and may change only their own feature vote, through
 `POST /batch`. This replaces the blanket refusal added for refuge#1239.
 
 ## Scope
@@ -20,14 +20,16 @@ Demo sessions may write their own posts, comments, saved posts, and direct messa
 - `direct_messages` is owned by `sender_id`. A demo session can insert, edit,
   and delete only messages it sent. It cannot change or delete a message sent
   by a real member, and it cannot insert a message that names another sender.
-- `feature_votes` stays refused for demo sessions. Each row is a shared tally
-  (`votes` plus `voter_ids`) with no owner column, so a demo write would
-  replace other members' votes. Scoping a vote to the demo member needs a
-  server-side aggregate (neiljaywarner/refuge#1206), which is outside this
-  change.
-- Care reactions have no Postgres table. They are still Firestore, or
-  local-only in the client, so there is no server row for a demo session to
-  own. Adding that table is neiljaywarner/refuge#1258.
+- `feature_votes` is a shared tally with no owner column. A demo PUT or PATCH
+  does not replace the row. The server keeps every stored voter except
+  `demo-preprod-member`, and adds that id only when the incoming `voter_ids`
+  includes it. `votes` is recomputed from the merged list. A demo DELETE of a
+  tally is refused with 403.
+- `belong_care_reactions` stores one row per member reaction, owned by
+  `user_id`. A demo session can insert and delete only its own rows. The
+  pre-prod app role cannot create tables, so deploy creates this table and
+  grants it before the new server starts. The Belong client does not upload
+  reactions yet, so this only allows the write if a client sends it.
 - The normal owner guards still apply. A PUT, PATCH, or DELETE only affects a
   row whose owner column equals the caller, and an insert must name the caller
   as owner. A demo session therefore cannot change a real member's rows, and a

@@ -33,6 +33,12 @@ Map<String, Object?> _delete(String table, String id) => {
 
 String _iso(DateTime time) => time.toUtc().toIso8601String();
 
+Set<String> _ids(Object? raw) {
+  final decoded = raw is String ? jsonDecode(raw) : raw;
+  if (decoded is! List) return {};
+  return {for (final item in decoded) '$item'};
+}
+
 Map<String, Object?> _post(String author, {DateTime? at}) => {
   'author_id': author,
   'space_key': 'notes',
@@ -194,7 +200,6 @@ void main() {
 
     test('enabled refuses tables outside the demo write scope', () {
       for (final table in [
-        'feature_votes',
         'sanctuary_reflections',
         'sanctuary_spaces',
       ]) {
@@ -206,7 +211,7 @@ void main() {
 
     test('enabled refuses one bad op inside an otherwise valid batch', () {
       final refusal = demoWriteRefusal(
-        [op('direct_messages', 'dm-1'), op('feature_votes', 'v1')],
+        [op('direct_messages', 'dm-1'), op('sanctuary_spaces', 'v1')],
         enabled: true,
       );
       expect(refusal?.status, 403);
@@ -361,7 +366,7 @@ void main() {
       expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'forged-post'}), 0);
     });
 
-    test('a real member cannot edit demo rows and demo cannot vote', () async {
+    test('a real member cannot edit demo rows', () async {
       final port = await _startBatch(db, demoWritesEnabled: true);
       final demo = _tokenFor(preProdDemoUserId);
       await batch(port, demo, [
@@ -373,14 +378,6 @@ void main() {
       expect(member.body['applied'] ?? 0, 0);
       expect(await _rows(db, 'belong_posts', 'id = @id', {'id': 'demo-post-2'}), 1);
 
-      final vote = await batch(port, demo, [
-        _put('feature_votes', 'planned-x', {
-          'votes': 9,
-          'voter_ids': '[]',
-          'updated_at': _iso(_now),
-        }),
-      ], uploadId: 'member-3');
-      expect(vote.status, 403);
       final seed = await batch(port, demo, [
         _delete('belong_saved_posts', '${demoSeedSavedPostPrefix}01'),
       ], uploadId: 'member-4');
@@ -498,6 +495,119 @@ void main() {
       expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'old-demo-dm'}), 0);
       expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'recent-demo-dm'}), 1);
       expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'old-member-dm'}), 1);
+    });
+
+    test('a demo vote changes only the demo member in a shared tally', () async {
+      final port = await _startBatch(db, demoWritesEnabled: true);
+      await db.execute(
+        'INSERT INTO feature_votes (id, votes, voter_ids, updated_at) '
+        "VALUES ('planned-shared', 2, '[\"member-a\",\"member-b\"]', @t)",
+        {'t': _iso(_now)},
+      );
+      final demo = _tokenFor(preProdDemoUserId);
+      final voted = await batch(port, demo, [
+        _put('feature_votes', 'planned-shared', {
+          'votes': 1,
+          'voter_ids': '["demo-preprod-member"]',
+          'updated_at': _iso(_now),
+        }),
+      ], uploadId: 'vote-1');
+      expect(voted.status, 200, reason: '${voted.body}');
+      var row = await db.query(
+        "SELECT votes, voter_ids FROM feature_votes WHERE id = 'planned-shared'",
+        {},
+      );
+      expect(row.single.first, 3);
+      expect(_ids(row.single[1]), {'member-a', 'member-b', preProdDemoUserId});
+
+      final removed = await batch(port, demo, [
+        _put('feature_votes', 'planned-shared', {
+          'votes': 0,
+          'voter_ids': '[]',
+          'updated_at': _iso(_now),
+        }),
+      ], uploadId: 'vote-2');
+      expect(removed.status, 200, reason: '${removed.body}');
+      row = await db.query(
+        "SELECT votes, voter_ids FROM feature_votes WHERE id = 'planned-shared'",
+        {},
+      );
+      expect(row.single.first, 2);
+      expect(_ids(row.single[1]), {'member-a', 'member-b'});
+
+      final deleted = await batch(port, demo, [
+        _delete('feature_votes', 'planned-shared'),
+      ], uploadId: 'vote-3');
+      expect(deleted.status, 403);
+      expect(await _rows(db, 'feature_votes', 'id = @id', {'id': 'planned-shared'}), 1);
+    });
+
+    test('a demo session writes and deletes only its own care reaction', () async {
+      final port = await _startBatch(db, demoWritesEnabled: true);
+      final demo = _tokenFor(preProdDemoUserId);
+      final saved = await batch(port, demo, [
+        _put('belong_care_reactions', 'demo-reaction-1', {
+          'user_id': preProdDemoUserId,
+          'post_id': 'member-post',
+          'reaction_type': 'praying',
+          'created_at': _iso(_now),
+        }),
+      ], uploadId: 'react-1');
+      expect(saved.status, 200, reason: '${saved.body}');
+      expect(
+        await _rows(db, 'belong_care_reactions', 'id = @id', {'id': 'demo-reaction-1'}),
+        1,
+      );
+      final removed = await batch(port, demo, [
+        _delete('belong_care_reactions', 'demo-reaction-1'),
+      ], uploadId: 'react-2');
+      expect(removed.status, 200, reason: '${removed.body}');
+      expect(
+        await _rows(db, 'belong_care_reactions', 'id = @id', {'id': 'demo-reaction-1'}),
+        0,
+      );
+    });
+
+    test('a demo session cannot change or forge another member care reaction', () async {
+      final port = await _startBatch(db, demoWritesEnabled: true);
+      await db.execute(
+        'INSERT INTO belong_care_reactions '
+        '(id, user_id, post_id, reaction_type, created_at) '
+        "VALUES ('member-reaction-1', 'member-a', 'member-post', 'praying', @t)",
+        {'t': _iso(_now)},
+      );
+      final demo = _tokenFor(preProdDemoUserId);
+      final steal = await batch(port, demo, [
+        _put('belong_care_reactions', 'member-reaction-1', {
+          'user_id': preProdDemoUserId,
+          'post_id': 'member-post',
+          'reaction_type': 'support',
+          'created_at': _iso(_now),
+        }),
+      ], uploadId: 'react-steal-1');
+      expect(steal.status, 403, reason: '${steal.body}');
+      final remove = await batch(port, demo, [
+        _delete('belong_care_reactions', 'member-reaction-1'),
+      ], uploadId: 'react-steal-2');
+      expect(remove.status, anyOf(200, 403));
+      final forged = await batch(port, demo, [
+        _put('belong_care_reactions', 'forged-reaction', {
+          'user_id': 'member-a',
+          'post_id': 'member-post',
+          'reaction_type': 'praying',
+          'created_at': _iso(_now),
+        }),
+      ], uploadId: 'react-steal-3');
+      expect(forged.status, 403, reason: '${forged.body}');
+      final row = await db.query(
+        "SELECT user_id, reaction_type FROM belong_care_reactions WHERE id = 'member-reaction-1'",
+        {},
+      );
+      expect(row.single, ['member-a', 'praying']);
+      expect(
+        await _rows(db, 'belong_care_reactions', 'id = @id', {'id': 'forged-reaction'}),
+        0,
+      );
     });
 
     test('unauthenticated /batch gets 401', () async {
