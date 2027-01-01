@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS belong_saved_posts (
 CREATE TABLE IF NOT EXISTS feature_votes (
   id text PRIMARY KEY, votes integer NOT NULL, voter_ids text NOT NULL,
   updated_at text NOT NULL);
+CREATE TABLE IF NOT EXISTS direct_messages (
+  id text PRIMARY KEY, sender_id text NOT NULL, recipient_id text NOT NULL,
+  sender_name text NOT NULL, body text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now());
 ''';
 
 /// Starts the real demo-token and token routes on a loopback port.
