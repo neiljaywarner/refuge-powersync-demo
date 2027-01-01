@@ -858,12 +858,12 @@ void main() {
       final first = bootstrapSanctuaryTables(sql);
       final second = bootstrapSanctuaryTables(sql);
       await Future.wait([first, second]);
-      expect(sql.executes, 14);
+      expect(sql.executes, 16);
 
       final failing = _SchemaCounter(failFirst: true);
       await expectLater(bootstrapSanctuaryTables(failing), throwsStateError);
       await bootstrapSanctuaryTables(failing);
-      expect(failing.executes, 15);
+      expect(failing.executes, 17);
     },
   );
 
