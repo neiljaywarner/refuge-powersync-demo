@@ -181,6 +181,11 @@ void main() {
 
     setUpAll(() async {
       db = SessionCrudSql(sessionBuilder.build());
+      final roles = await db.query(
+        "SELECT 1 FROM pg_roles WHERE rolname = 'refuge_app'",
+        {},
+      );
+      if (roles.isEmpty) await db.execute('CREATE ROLE refuge_app', {});
       await bootstrapSanctuaryTables(db);
       for (final statement in _belongTablesSql.split(';')) {
         if (statement.trim().isNotEmpty) await db.execute(statement, {});
