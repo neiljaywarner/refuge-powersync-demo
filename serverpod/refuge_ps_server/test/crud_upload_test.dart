@@ -35,9 +35,11 @@ void main() {
       'auxano_lesson_reflections',
       'belong_posts',
       'belong_comments',
+      'belong_care_reactions',
     });
     expect(ownerColumn('belong_posts'), 'author_id');
     expect(ownerColumn('belong_comments'), 'author_id');
+    expect(ownerColumn('belong_care_reactions'), 'user_id');
     expect(ownerColumn('belong_saved_posts'), 'user_id');
     expect(ownerColumn('feature_votes'), isNull);
     expect(ownerColumn('sanctuary_reflections'), 'author_id');
@@ -856,12 +858,12 @@ void main() {
       final first = bootstrapSanctuaryTables(sql);
       final second = bootstrapSanctuaryTables(sql);
       await Future.wait([first, second]);
-      expect(sql.executes, 14);
+      expect(sql.executes, 16);
 
       final failing = _SchemaCounter(failFirst: true);
       await expectLater(bootstrapSanctuaryTables(failing), throwsStateError);
       await bootstrapSanctuaryTables(failing);
-      expect(failing.executes, 15);
+      expect(failing.executes, 17);
     },
   );
 

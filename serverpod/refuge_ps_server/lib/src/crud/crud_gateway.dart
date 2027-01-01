@@ -40,6 +40,7 @@ const _columns = {
     'data',
     'created_at',
   ],
+  'belong_care_reactions': ['id', 'user_id', 'post_id', 'reaction_type', 'created_at'],
 };
 
 const _required = {
@@ -53,6 +54,7 @@ const _required = {
   'auxano_lesson_reflections': ['lesson_id', 'body', 'updated_at'],
   'belong_posts': ['author_id', 'space_key', 'data', 'created_at'],
   'belong_comments': ['author_id', 'post_id', 'data', 'created_at'],
+  'belong_care_reactions': ['user_id', 'post_id', 'reaction_type', 'created_at'],
 };
 
 /// Tables a client may write. Anything else is rejected.
@@ -408,6 +410,7 @@ String? ownerColumn(String table) => switch (table) {
   'auxano_lesson_progress' || 'auxano_lesson_reflections' => null,
   'belong_saved_posts' => 'user_id',
   'belong_posts' || 'belong_comments' => 'author_id',
+  'belong_care_reactions' => 'user_id',
   _ => throw ArgumentError('unknown table'),
 };
 
@@ -559,6 +562,14 @@ CREATE TABLE IF NOT EXISTS public.direct_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.belong_care_reactions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  post_id TEXT NOT NULL,
+  reaction_type TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 -- Completed POST /batch results. A retry returns the stored count and does
 -- not run those operations again. Stop before creating the table when the
 -- publication would publish every new table.
@@ -610,6 +621,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_spaces TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_reflections TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.sanctuary_comments TO refuge_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.direct_messages TO refuge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.belong_care_reactions TO refuge_app;
 GRANT SELECT, INSERT ON public.crud_upload_receipts TO refuge_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON public.crud_upload_receipts FROM refuge_app;
 
@@ -969,6 +981,7 @@ Future<CrudHttpResult> applyBatch({
   final receiptId = _uploadReceiptId(claims.subject, operations, uploadId);
   try {
     await verifySanctuaryTables(database);
+    await _ensureCareReactionsTable(database);
     if (demo) await purgeExpiredDemoRows(database, now: now ?? DateTime.now());
     final applied = await _applyClaimed(
       database,
@@ -1064,12 +1077,20 @@ Future<CrudHttpResult> _applyOp(
 ) {
   final data = operation.data;
   if (data == null) {
+    if (subject == preProdDemoUserId && operation.table == 'feature_votes') {
+      return Future.value(
+        const CrudHttpResult(403, {'error': 'demo session cannot delete a shared vote tally'}),
+      );
+    }
     return _delete(
       database,
       table: operation.table,
       id: operation.id,
       subject: subject,
     );
+  }
+  if (subject == preProdDemoUserId && operation.table == 'feature_votes') {
+    return _mergeDemoVote(database, operation, subject);
   }
   return _write(
     database,
@@ -1463,6 +1484,8 @@ const demoWritableTables = {
   'belong_comments',
   'belong_saved_posts',
   'direct_messages',
+  'feature_votes',
+  'belong_care_reactions',
 };
 
 /// Prefix of the seeded sample saved posts owned by [preProdDemoUserId].
@@ -1530,6 +1553,17 @@ Future<void> purgeExpiredDemoRows(
       },
     );
   }
+  final reactions = await database.query(
+    "SELECT to_regclass('public.belong_care_reactions') IS NOT NULL",
+    const {},
+  );
+  if (reactions.single.first == true) {
+    await database.execute(
+      'DELETE FROM public.belong_care_reactions WHERE user_id = @demo '
+      'AND created_at ~ @iso AND created_at < @cutoff',
+      {'demo': preProdDemoUserId, 'iso': isoUtc, 'cutoff': cutoff},
+    );
+  }
   // direct_messages.created_at is timestamptz, set by the server on insert.
   await database.execute(
     'DELETE FROM public.direct_messages WHERE sender_id = @demo '
@@ -1539,4 +1573,91 @@ Future<void> purgeExpiredDemoRows(
       'cutoff': cutoff,
     },
   );
+}
+
+/// Applies a demo vote without replacing other members' votes.
+///
+/// `feature_votes` is one shared tally per feature. The client sends the whole
+/// row, so a demo write keeps every stored voter except the demo member and
+/// then adds the demo member only when the incoming `voter_ids` includes it.
+/// `votes` is recomputed from the merged voter list. A missing row is created
+/// with only the demo member when that member voted.
+Future<CrudHttpResult> _mergeDemoVote(
+  CrudSql database,
+  CrudBatchOp operation,
+  String subject,
+) async {
+  final data = operation.data ?? const <String, Object?>{};
+  final hasVoters = data.containsKey('voter_ids');
+  var rows = await _lockedVote(database, operation.id);
+  if (rows.isEmpty) {
+    final wanted = hasVoters && _voterIds(data['voter_ids']).contains(subject);
+    if (!wanted) return const CrudHttpResult(200, {'applied': 0});
+    final inserted = await _executeWrite(
+      database,
+      'INSERT INTO public.feature_votes (id, votes, voter_ids, updated_at) '
+      'VALUES (@id, 1, @voters, @stamp) ON CONFLICT (id) DO NOTHING',
+      {
+        'id': operation.id,
+        'voters': jsonEncode([subject]),
+        'stamp': data['updated_at']?.toString() ?? '',
+      },
+    );
+    if (inserted > 0) return const CrudHttpResult(200, {'applied': 1});
+    rows = await _lockedVote(database, operation.id);
+    if (rows.isEmpty) return const CrudHttpResult(200, {'applied': 0});
+  }
+  final stored = _voterIds(rows.single.first);
+  final wanted = hasVoters
+      ? _voterIds(data['voter_ids']).contains(subject)
+      : stored.contains(subject);
+  final merged = [
+    for (final voter in stored)
+      if (voter != subject) voter,
+    if (wanted) subject,
+  ];
+  final stamp = data.containsKey('updated_at')
+      ? data['updated_at']?.toString() ?? ''
+      : rows.single[1]?.toString() ?? '';
+  await database.execute(
+    'UPDATE public.feature_votes SET votes = @votes, voter_ids = @voters, '
+    'updated_at = @stamp WHERE id = @id',
+    {
+      'id': operation.id,
+      'votes': merged.length,
+      'voters': jsonEncode(merged),
+      'stamp': stamp,
+    },
+  );
+  return const CrudHttpResult(200, {'applied': 1});
+}
+
+Future<List<List<Object?>>> _lockedVote(CrudSql database, String id) => database.query(
+  'SELECT voter_ids, updated_at FROM public.feature_votes '
+  'WHERE id = @id FOR UPDATE',
+  {'id': id},
+);
+
+List<String> _voterIds(Object? raw) {
+  if (raw == null) return const [];
+  final decoded = raw is String ? jsonDecode(raw) : raw;
+  if (decoded is! List) return const [];
+  return [for (final item in decoded) '$item'];
+}
+
+/// Creates the per-member care reaction table when the connection may do so.
+///
+/// The pre-prod app role cannot create tables, so deploy creates this table
+/// first. A refused create is ignored and the later write reports the error.
+Future<void> _ensureCareReactionsTable(CrudSql database) async {
+  try {
+    await database.execute(
+      'CREATE TABLE IF NOT EXISTS public.belong_care_reactions ('
+      'id TEXT PRIMARY KEY, user_id TEXT NOT NULL, post_id TEXT NOT NULL, '
+      'reaction_type TEXT NOT NULL, created_at TEXT NOT NULL)',
+      const {},
+    );
+  } on Object {
+    // Deploy owns table creation when this role cannot create tables.
+  }
 }
