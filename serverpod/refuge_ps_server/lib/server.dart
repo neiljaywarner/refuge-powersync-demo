@@ -10,7 +10,9 @@ import 'src/crud/powersync_bearer.dart';
 import 'src/generated/serverpod.dart';
 import 'src/web/routes/crud_route.dart';
 import 'src/web/routes/demo_token_route.dart';
+import 'src/media/media_gateway.dart';
 import 'src/web/routes/health_route.dart';
+import 'src/web/routes/media_route.dart';
 import 'src/web/routes/root.dart';
 import 'src/web/routes/token_route.dart';
 
@@ -101,6 +103,7 @@ void registerRefugeRoutes(
     allowPreProdDemo: allowPreProdDemo,
     clock: clock,
   );
+  registerMediaRoutes(pod, jwtKeyB64Url: settings.jwtKeyB64Url, clock: clock);
   pod.webServer.addRoute(
     CrudRoute(
       jwtKeyB64Url: settings.jwtKeyB64Url,
@@ -791,4 +794,34 @@ String? _lookupVar(
   if (environment.containsKey(name)) return environment[name];
   if (file.containsKey(name)) return file[name];
   return null;
+}
+
+/// Binds `POST /api/media/upload`, `DELETE /api/media`, and `GET /api/media/file/**`.
+///
+/// Files are stored under `MEDIA_ROOT` (default `media_store` beside the server).
+/// Returned URLs start with `MEDIA_PUBLIC_BASE_URL` (default the pre-prod origin).
+void registerMediaRoutes(
+  Serverpod pod, {
+  required String jwtKeyB64Url,
+  DateTime Function()? clock,
+  String? mediaRoot,
+  String? publicBaseUrl,
+}) {
+  final base = (publicBaseUrl ?? Platform.environment['MEDIA_PUBLIC_BASE_URL'] ?? '').trim();
+  final store = MediaStore(
+    root: Directory(mediaRoot ?? Platform.environment['MEDIA_ROOT'] ?? 'media_store'),
+    publicBaseUrl: (base.isEmpty ? 'https://belong-dev.refugesite.com' : base).replaceAll(
+      RegExp(r'/+$'),
+      '',
+    ),
+  );
+  pod.webServer.addRoute(
+    MediaUploadRoute(store: store, jwtKeyB64Url: jwtKeyB64Url, clock: clock),
+    '/api/media/upload',
+  );
+  pod.webServer.addRoute(
+    MediaDeleteRoute(store: store, jwtKeyB64Url: jwtKeyB64Url, clock: clock),
+    '/api/media',
+  );
+  pod.webServer.addRoute(MediaFileRoute(store: store), '/api/media/file/**');
 }
