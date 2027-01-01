@@ -225,6 +225,12 @@ void main() {
       );
       if (roles.isEmpty) await db.execute('CREATE ROLE refuge_app', {});
       await bootstrapSanctuaryTables(db);
+      // The cached bootstrap does not rerun after a rolled-back test.
+      await db.execute(
+        'CREATE TABLE IF NOT EXISTS public.crud_upload_receipts ('
+        'id TEXT PRIMARY KEY, subject TEXT NOT NULL, applied INTEGER NOT NULL)',
+        {},
+      );
       for (final statement in _belongTablesSql.split(';')) {
         if (statement.trim().isNotEmpty) await db.execute(statement, {});
       }
@@ -232,6 +238,12 @@ void main() {
 
     setUp(() async {
       await bootstrapSanctuaryTables(db);
+      // The cached bootstrap does not rerun after a rolled-back test.
+      await db.execute(
+        'CREATE TABLE IF NOT EXISTS public.crud_upload_receipts ('
+        'id TEXT PRIMARY KEY, subject TEXT NOT NULL, applied INTEGER NOT NULL)',
+        {},
+      );
       for (final statement in _belongTablesSql.split(';')) {
         if (statement.trim().isNotEmpty) await db.execute(statement, {});
       }
