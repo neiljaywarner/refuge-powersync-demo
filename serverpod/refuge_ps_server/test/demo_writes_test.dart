@@ -184,10 +184,13 @@ void main() {
       }
     });
 
-    test('enabled refuses tables outside the Belong feed', () {
+    test('enabled allows a demo direct message', () {
+      expect(demoWriteRefusal([op('direct_messages', 'dm-1')], enabled: true), isNull);
+    });
+
+    test('enabled refuses tables outside the demo write scope', () {
       for (final table in [
         'feature_votes',
-        'direct_messages',
         'sanctuary_reflections',
         'sanctuary_spaces',
       ]) {
@@ -199,7 +202,7 @@ void main() {
 
     test('enabled refuses one bad op inside an otherwise valid batch', () {
       final refusal = demoWriteRefusal(
-        [op('belong_posts', 'p1'), op('feature_votes', 'v1')],
+        [op('direct_messages', 'dm-1'), op('feature_votes', 'v1')],
         enabled: true,
       );
       expect(refusal?.status, 403);
@@ -384,6 +387,113 @@ void main() {
         }),
         1,
       );
+    });
+
+    test('a demo session writes, edits, and deletes only its own direct messages', () async {
+      final port = await _startBatch(db, demoWritesEnabled: true);
+      final demo = _tokenFor(preProdDemoUserId);
+      final sent = await batch(port, demo, [
+        _put('direct_messages', 'demo-dm-1', {
+          'sender_id': preProdDemoUserId,
+          'recipient_id': 'member-a',
+          'sender_name': 'Demo',
+          'body': 'hello from demo',
+        }),
+      ], uploadId: 'dm-1');
+      expect(sent.status, 200, reason: '${sent.body}');
+      expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'demo-dm-1'}), 1);
+
+      final edited = await batch(port, demo, [
+        {
+          'op': 'PATCH',
+          'table': 'direct_messages',
+          'id': 'demo-dm-1',
+          'opData': {'body': 'edited by demo'},
+        },
+      ], uploadId: 'dm-2');
+      expect(edited.status, 200, reason: '${edited.body}');
+      final body = await db.query(
+        "SELECT body FROM direct_messages WHERE id = 'demo-dm-1'",
+        {},
+      );
+      expect(body.single.single, 'edited by demo');
+
+      final removed = await batch(port, demo, [
+        _delete('direct_messages', 'demo-dm-1'),
+      ], uploadId: 'dm-3');
+      expect(removed.status, 200, reason: '${removed.body}');
+      expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'demo-dm-1'}), 0);
+    });
+
+    test('a demo session cannot change or forge another sender direct message', () async {
+      final port = await _startBatch(db, demoWritesEnabled: true);
+      await db.execute(
+        'INSERT INTO direct_messages (id, sender_id, recipient_id, sender_name, body) '
+        "VALUES ('member-dm-1', 'member-a', 'member-b', 'Member', 'private')",
+        {},
+      );
+      final demo = _tokenFor(preProdDemoUserId);
+      final steal = await batch(port, demo, [
+        _put('direct_messages', 'member-dm-1', {
+          'sender_id': preProdDemoUserId,
+          'recipient_id': 'member-b',
+          'sender_name': 'Demo',
+          'body': 'stolen',
+        }),
+      ], uploadId: 'dm-steal-1');
+      expect(steal.status, 403, reason: '${steal.body}');
+      final patch = await batch(port, demo, [
+        {
+          'op': 'PATCH',
+          'table': 'direct_messages',
+          'id': 'member-dm-1',
+          'opData': {'body': 'changed'},
+        },
+      ], uploadId: 'dm-steal-2');
+      if (patch.status == 200) expect(patch.body, {'applied': 0});
+      final remove = await batch(port, demo, [
+        _delete('direct_messages', 'member-dm-1'),
+      ], uploadId: 'dm-steal-3');
+      expect(remove.body['applied'] ?? 0, 0);
+      final forged = await batch(port, demo, [
+        _put('direct_messages', 'forged-dm', {
+          'sender_id': 'member-a',
+          'recipient_id': 'member-b',
+          'sender_name': 'Member',
+          'body': 'forged',
+        }),
+      ], uploadId: 'dm-steal-4');
+      expect(forged.status, 403, reason: '${forged.body}');
+
+      final rows = await db.query(
+        "SELECT sender_id, body FROM direct_messages WHERE id = 'member-dm-1'",
+        {},
+      );
+      expect(rows.single, ['member-a', 'private']);
+      expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'forged-dm'}), 0);
+    });
+
+    test('demo direct messages older than the retention window are purged', () async {
+      final port = await _startBatch(db, demoWritesEnabled: true);
+      await db.execute(
+        'INSERT INTO direct_messages '
+        '(id, sender_id, recipient_id, sender_name, body, created_at) VALUES '
+        "('old-demo-dm', @demo, 'member-a', 'Demo', 'old', @old), "
+        "('recent-demo-dm', @demo, 'member-a', 'Demo', 'recent', @recent), "
+        "('old-member-dm', 'member-a', 'member-b', 'Member', 'keep', @old)",
+        {
+          'demo': preProdDemoUserId,
+          'old': _now.subtract(const Duration(hours: 30)).toIso8601String(),
+          'recent': _now.subtract(const Duration(hours: 2)).toIso8601String(),
+        },
+      );
+      final result = await batch(port, _tokenFor(preProdDemoUserId), [
+        _put('belong_posts', 'demo-post-dm-purge', _post(preProdDemoUserId)),
+      ], uploadId: 'dm-purge-1');
+      expect(result.status, 200, reason: '${result.body}');
+      expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'old-demo-dm'}), 0);
+      expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'recent-demo-dm'}), 1);
+      expect(await _rows(db, 'direct_messages', 'id = @id', {'id': 'old-member-dm'}), 1);
     });
 
     test('unauthenticated /batch gets 401', () async {

@@ -1458,7 +1458,12 @@ Iterable<String> _splitStatements(String sql) sync* {
 }
 
 /// Belong tables a pre-prod demo session may write (neiljaywarner/refuge#1329).
-const demoWritableTables = {'belong_posts', 'belong_comments', 'belong_saved_posts'};
+const demoWritableTables = {
+  'belong_posts',
+  'belong_comments',
+  'belong_saved_posts',
+  'direct_messages',
+};
 
 /// Prefix of the seeded sample saved posts owned by [preProdDemoUserId].
 const demoSeedSavedPostPrefix = 'belong-sample-saved-demo-preprod-member-';
@@ -1498,7 +1503,8 @@ CrudHttpResult? demoWriteRefusal(
 /// Deletes demo-authored rows older than [demoRowRetention].
 ///
 /// This is the scheduled-style reset: it runs before each demo upload, so demo
-/// posts, comments, and saves expire about a day after they were written.
+/// posts, comments, saves, and direct messages expire about a day after they
+/// were written.
 /// Seeded sample rows are never removed. Rows whose timestamp is not an ISO
 /// UTC string are left alone.
 Future<void> purgeExpiredDemoRows(
@@ -1524,4 +1530,13 @@ Future<void> purgeExpiredDemoRows(
       },
     );
   }
+  // direct_messages.created_at is timestamptz, set by the server on insert.
+  await database.execute(
+    'DELETE FROM public.direct_messages WHERE sender_id = @demo '
+    'AND created_at < @cutoff::timestamptz',
+    {
+      'demo': preProdDemoUserId,
+      'cutoff': cutoff,
+    },
+  );
 }
