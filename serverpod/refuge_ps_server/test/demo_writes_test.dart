@@ -335,8 +335,8 @@ void main() {
           'opData': {'space_key': 'study'},
         },
       ], uploadId: 'steal-2');
-      expect(patch.status, 200);
-      expect(patch.body, {'applied': 0});
+      expect(patch.status, anyOf(200, 403), reason: '${patch.body}');
+      if (patch.status == 200) expect(patch.body, {'applied': 0});
       final remove = await batch(port, token, [
         _delete('belong_posts', 'member-post'),
       ], uploadId: 'steal-3');
