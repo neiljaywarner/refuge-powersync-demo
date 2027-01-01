@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:refuge_ps_server/src/auth/demo_token.dart';
 import 'package:refuge_ps_server/src/crud/crud_gateway.dart';
 import 'package:refuge_ps_server/src/crud/powersync_bearer.dart';
 import 'package:serverpod/serverpod.dart';
@@ -16,7 +17,10 @@ class CrudRoute extends Route {
     CrudDatabaseTarget? databaseTarget,
     this.verifier = const Hs256PowerSyncBearer(),
     DateTime Function()? clock,
-  }) : databaseTarget = database == null
+    bool? demoWritesEnabled,
+  }) : demoWritesEnabled =
+           demoWritesEnabled ?? preProdDemoEnabled(Platform.environment[preProdDemoFlag]),
+       databaseTarget = database == null
            ? databaseTarget ?? crudDatabaseTarget(Platform.environment)
            : databaseTarget,
        _clock = clock ?? DateTime.now,
@@ -39,6 +43,12 @@ class CrudRoute extends Route {
 
   final DateTime Function() _clock;
 
+  /// Whether demo sessions may write their own Belong rows.
+  ///
+  /// Defaults to `ALLOW_PREPROD_DEMO=true` in the process environment, the
+  /// same flag that enables `POST /api/auth/demo-token`.
+  final bool demoWritesEnabled;
+
   @override
   Future<Result> handleCall(Session session, Request request) async {
     final executor = database;
@@ -56,6 +66,7 @@ class CrudRoute extends Route {
       jwtKeyB64Url: jwtKeyB64Url,
       verifier: verifier,
       clock: _clock,
+      demoWritesEnabled: demoWritesEnabled,
     );
     final challenge = crudAuthenticateHeader(result.status);
     return Response(

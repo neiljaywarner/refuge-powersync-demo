@@ -29,7 +29,17 @@ void main() {
       'sanctuary_reflections',
       'sanctuary_comments',
       'direct_messages',
+      'feature_votes',
+      'belong_saved_posts',
+      'auxano_lesson_progress',
+      'auxano_lesson_reflections',
+      'belong_posts',
+      'belong_comments',
     });
+    expect(ownerColumn('belong_posts'), 'author_id');
+    expect(ownerColumn('belong_comments'), 'author_id');
+    expect(ownerColumn('belong_saved_posts'), 'user_id');
+    expect(ownerColumn('feature_votes'), isNull);
     expect(ownerColumn('sanctuary_reflections'), 'author_id');
     expect(ownerColumn('sanctuary_comments'), 'author_id');
     expect(ownerColumn('direct_messages'), 'sender_id');
@@ -454,7 +464,7 @@ void main() {
     expect(route.databaseTarget, isNull);
   });
 
-  test('the shared pre-prod demo member cannot write through /batch', () async {
+  test('the shared pre-prod demo member stays read-only by default', () async {
     for (final op in [
       _put('sanctuary_spaces', 'space-1', _space()),
       _delete('sanctuary_reflections', 'reflection-1'),
