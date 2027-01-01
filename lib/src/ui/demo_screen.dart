@@ -40,14 +40,18 @@ class RefugeDemoScreen extends HookConsumerWidget {
     final tenant = ref.watch(tenantPackProvider);
     final bundled = ref.watch(bundledTenantPackProvider);
     final authSession = useState<AuthSession?>(null);
-    final signedIn = ref.watch(demoSignedInProvider) || (authSession.value?.isSignedIn ?? false);
+    final signedIn =
+        ref.watch(demoSignedInProvider) ||
+        (authSession.value?.isSignedIn ?? false);
     final session = ref.watch(demoSessionProvider);
     final moderation = ref.watch(moderationProvider);
     final mode = ref.watch(sensoryModeProvider);
     final fontScale = ref.watch(fontScaleProvider);
     final theme = Theme.of(context);
     final metrics = RefugeMetrics.of(context);
-    final next = mode == SensoryMode.contrast ? SensoryMode.sage : SensoryMode.contrast;
+    final next = mode == SensoryMode.contrast
+        ? SensoryMode.sage
+        : SensoryMode.contrast;
     final sessionNotifier = ref.read(demoSessionProvider.notifier);
     final tab = ref.watch(belongTabProvider);
     final devChrome = ref.watch(devChromeEnabledProvider);
@@ -57,7 +61,11 @@ class RefugeDemoScreen extends HookConsumerWidget {
         reflections: session.visibleReflections,
         selectedSpaceId: selectedSpaceId,
       ))
-        if (!moderation.hidesAuthor(viewerId: session.personaId, authorId: note.authorId)) note,
+        if (!moderation.hidesAuthor(
+          viewerId: session.personaId,
+          authorId: note.authorId,
+        ))
+          note,
     ];
 
     return Scaffold(
@@ -93,7 +101,8 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   child: LiveSyncStatusChip(
                     state: session.effectiveSyncState,
                     pendingCount: session.effectivePendingCount,
-                    onTap: () => sessionNotifier.setOffline(value: !session.offline),
+                    onTap: () =>
+                        sessionNotifier.setOffline(value: !session.offline),
                   ),
                 ),
               ),
@@ -110,7 +119,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
               children: [
                 if (signedIn) const AccountPausedBanner(),
                 if (fontScale == FontScale.largest) ...[
-                  _AboutBelongButton(tenantName: tenant.displayName, iconOnly: false),
+                  _AboutBelongButton(
+                    tenantName: tenant.displayName,
+                    iconOnly: false,
+                  ),
                   metrics.gapBox,
                 ],
                 Wrap(
@@ -122,8 +134,12 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         Semantics(
                           identifier: 'persona_${person.id}',
                           child: TextButton(
-                            onPressed: () => sessionNotifier.selectPersona(person.id),
-                            child: Text(person.label, style: theme.textTheme.labelLarge),
+                            onPressed: () =>
+                                sessionNotifier.selectPersona(person.id),
+                            child: Text(
+                              person.label,
+                              style: theme.textTheme.labelLarge,
+                            ),
                           ),
                         ),
                     Semantics(
@@ -133,13 +149,19 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       hint: 'Switches to the next sensory theme',
                       child: TextButton(
                         onPressed: () => persistSensoryMode(context, next),
-                        child: Text(next.label, style: theme.textTheme.labelLarge),
+                        child: Text(
+                          next.label,
+                          style: theme.textTheme.labelLarge,
+                        ),
                       ),
                     ),
                   ],
                 ),
                 Text(bundled.welcomeTitle, style: theme.textTheme.titleMedium),
-                Text(bundled.copy['welcomeBody'] ?? '', style: theme.textTheme.bodyMedium),
+                Text(
+                  bundled.copy['welcomeBody'] ?? '',
+                  style: theme.textTheme.bodyMedium,
+                ),
                 metrics.gapBox,
                 const WeeklyStudyCard(),
                 metrics.gapBox,
@@ -148,7 +170,9 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     onSignedIn: (result) {
                       authSession.value = result;
                       final uid = result.userId ?? result.email ?? '';
-                      sessionNotifier.selectPersona(personaIdForFirebaseUid(uid));
+                      sessionNotifier.selectPersona(
+                        personaIdForFirebaseUid(uid),
+                      );
                     },
                   )
                 else ...[
@@ -157,7 +181,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       identifier: RefugeSemantics.feedTab,
                       header: true,
                       label: tenant.feedTitle,
-                      child: Text(tenant.feedTitle, style: theme.textTheme.titleLarge),
+                      child: Text(
+                        tenant.feedTitle,
+                        style: theme.textTheme.titleLarge,
+                      ),
                     ),
                     Semantics(
                       identifier: 'vote_feedback_button',
@@ -173,16 +200,27 @@ class RefugeDemoScreen extends HookConsumerWidget {
                             context: context,
                             isScrollControlled: true,
                             builder: (sheetContext) {
-                              final keyboardInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
-                              final screenHeight = MediaQuery.sizeOf(sheetContext).height;
+                              final keyboardInset = MediaQuery.viewInsetsOf(
+                                sheetContext,
+                              ).bottom;
+                              final screenHeight = MediaQuery.sizeOf(
+                                sheetContext,
+                              ).height;
                               final closedHeight = screenHeight * 0.85;
                               final sheetHeight = keyboardInset > 0
-                                  ? (screenHeight - keyboardInset).clamp(0.0, closedHeight)
+                                  ? (screenHeight - keyboardInset).clamp(
+                                      0.0,
+                                      closedHeight,
+                                    )
                                   : closedHeight;
                               return ProviderScope(
                                 overrides: [
-                                  voteFeedbackSessionProvider.overrideWithValue(voteSession),
-                                  voteFeedbackProvider.overrideWith(VoteFeedbackController.new),
+                                  voteFeedbackSessionProvider.overrideWithValue(
+                                    voteSession,
+                                  ),
+                                  voteFeedbackProvider.overrideWith(
+                                    VoteFeedbackController.new,
+                                  ),
                                 ],
                                 child: Padding(
                                   padding: .only(bottom: keyboardInset),
@@ -195,7 +233,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                             },
                           );
                         },
-                        child: Text('Vote & Feedback', style: theme.textTheme.labelLarge),
+                        child: Text(
+                          'Vote & Feedback',
+                          style: theme.textTheme.labelLarge,
+                        ),
                       ),
                     ),
                   ],
@@ -203,8 +244,13 @@ class RefugeDemoScreen extends HookConsumerWidget {
                 ],
                 metrics.gapBox,
                 const CalmMediaPost(),
-                if (tab == BelongTab.notifications) ...[metrics.gapBox, const NotificationsPanel()],
-                if (tab == BelongTab.messages && config.messagesEnabled && signedIn) ...[
+                if (tab == BelongTab.notifications) ...[
+                  metrics.gapBox,
+                  const NotificationsPanel(),
+                ],
+                if (tab == BelongTab.messages &&
+                    config.messagesEnabled &&
+                    signedIn) ...[
                   metrics.gapBox,
                   if (session.messages.isEmpty)
                     EmptyStateCard(
@@ -219,7 +265,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       Text(message.body, style: theme.textTheme.bodyLarge),
                   TextButton(
                     onPressed: sessionNotifier.sendMessage,
-                    child: Text('Send a message', style: theme.textTheme.labelLarge),
+                    child: Text(
+                      'Send a message',
+                      style: theme.textTheme.labelLarge,
+                    ),
                   ),
                 ],
                 if (tab == BelongTab.search) ...[
@@ -283,7 +332,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                         ))
                           Padding(
                             padding: metrics.nestedPadding,
-                            child: Text(comment.body, style: theme.textTheme.bodyMedium),
+                            child: Text(
+                              comment.body,
+                              style: theme.textTheme.bodyMedium,
+                            ),
                           ),
                       metrics.gapBox,
                     ],
@@ -294,7 +346,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       label: 'Reflection composer',
                       child: TextButton(
                         onPressed: sessionNotifier.repeatReflection,
-                        child: Text('Send the same note twice', style: theme.textTheme.labelLarge),
+                        child: Text(
+                          'Send the same note twice',
+                          style: theme.textTheme.labelLarge,
+                        ),
                       ),
                     ),
                   if (config.showsComments)
@@ -302,7 +357,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                       identifier: 'add_reply_button',
                       child: TextButton(
                         onPressed: sessionNotifier.addReply,
-                        child: Text('Add a reply', style: theme.textTheme.labelLarge),
+                        child: Text(
+                          'Add a reply',
+                          style: theme.textTheme.labelLarge,
+                        ),
                       ),
                     ),
                 ],
@@ -314,7 +372,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                     label: 'Sync inspector',
                     child: TextButton(
                       onPressed: () => _showSyncInspector(context, session),
-                      child: Text('Sync inspector', style: theme.textTheme.titleSmall),
+                      child: Text(
+                        'Sync inspector',
+                        style: theme.textTheme.titleSmall,
+                      ),
                     ),
                   ),
                   for (final entry in session.crud)
@@ -322,7 +383,10 @@ class RefugeDemoScreen extends HookConsumerWidget {
                   for (final dead in session.deadLetters) ...[
                     Text(dead.line, style: theme.textTheme.bodySmall),
                     if (!dead.isLocalError && dead.inspectorMessage.isNotEmpty)
-                      Text(dead.inspectorMessage, style: theme.textTheme.bodySmall),
+                      Text(
+                        dead.inspectorMessage,
+                        style: theme.textTheme.bodySmall,
+                      ),
                   ],
                 ],
               ],
@@ -357,7 +421,8 @@ void _showSyncInspector(BuildContext context, DemoSession session) {
             metrics.gapBox,
             if (session.crud.isEmpty && session.deadLetters.isEmpty)
               Text('Nothing queued.', style: theme.textTheme.bodyMedium),
-            for (final entry in session.crud) Text(entry.line, style: theme.textTheme.bodySmall),
+            for (final entry in session.crud)
+              Text(entry.line, style: theme.textTheme.bodySmall),
             for (final dead in session.deadLetters) ...[
               Text(dead.line, style: theme.textTheme.bodySmall),
               if (!dead.isLocalError && dead.inspectorMessage.isNotEmpty)
@@ -378,7 +443,11 @@ class _AboutBelongButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    void openAbout() => showAboutTenantDialog(context, tenantName: tenantName, buildStamp: '0.1.0');
+    void openAbout() => showAboutTenantDialog(
+      context,
+      tenantName: tenantName,
+      buildStamp: '0.1.0',
+    );
     return Semantics(
       identifier: 'about_belong_info_button',
       button: true,
@@ -391,7 +460,10 @@ class _AboutBelongButton extends StatelessWidget {
             )
           : TextButton(
               onPressed: openAbout,
-              child: Text('About Belong', style: Theme.of(context).textTheme.labelLarge),
+              child: Text(
+                'About Belong',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
             ),
     );
   }
@@ -416,25 +488,34 @@ class _SignInWallCard extends HookConsumerWidget {
       final email = emailController.text.trim();
       final password = passwordController.text;
       if (email.isEmpty || !email.contains('@')) {
-        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(.invalidEmail);
+        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(
+          .invalidEmail,
+        );
         return;
       }
       if (password.isEmpty) {
-        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(.wrongPassword);
+        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(
+          .wrongPassword,
+        );
         return;
       }
       busy.value = true;
       errorMessage.value = null;
       try {
-        final session = await ref.read(authGatewayProvider).signInWithEmail(email, password);
+        final session = await ref
+            .read(authGatewayProvider)
+            .signInWithEmail(email, password);
         if (!context.mounted) return;
         onSignedIn(session);
       } on AuthException catch (error) {
         if (!context.mounted) return;
-        errorMessage.value = const AuthErrorCopy.tenantDefault().messageForException(error);
+        errorMessage.value = const AuthErrorCopy.tenantDefault()
+            .messageForException(error);
       } catch (_) {
         if (!context.mounted) return;
-        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(.unknown);
+        errorMessage.value = const AuthErrorCopy.tenantDefault().messageFor(
+          .unknown,
+        );
       } finally {
         if (context.mounted) busy.value = false;
       }
@@ -505,7 +586,9 @@ class _SignInWallCard extends HookConsumerWidget {
                   liveRegion: true,
                   child: Text(
                     errorMessage.value!,
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
                   ),
                 ),
               ],
